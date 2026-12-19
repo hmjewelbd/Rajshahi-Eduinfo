@@ -35,6 +35,7 @@ export default defineConfig(() => {
           background_color: '#0A7267',
           display: 'standalone',
           orientation: 'portrait-primary',
+          prefer_related_applications: false,
           start_url: basePath,
           scope: basePath,
           categories: ['education', 'reference'],

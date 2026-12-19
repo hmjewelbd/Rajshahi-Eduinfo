@@ -4,7 +4,19 @@
 
 ---
 
-## GitHub-এ অ্যাপটি অ্যাক্টিভ (লাইভ) করার সহজ নিয়ম (GitHub Pages)
+## GitHub Releases থেকে সরাসরি `.apk` ডাউনলোড করুন (১ ক্লিক)
+
+প্রতিবার `main` ব্রাঞ্চে কোড পুশ হলে `.github/workflows/android-release.yml` স্বয়ংক্রিয়ভাবে Android **`.apk`** তৈরি করে **Releases** সেকশনে প্রকাশ করে:
+
+1. আপনার GitHub রিপোজিটরি খুলে ডানপাশের **Releases** সেকশনে ক্লিক করুন।
+2. **রাজশাহী শিক্ষা (Android APK)** রিলিজের নিচে থাকা **`rajshahi-shikkha.apk`** ফাইলে ক্লিক করে মোবাইলে ডাউনলোড করুন।
+3. ডাউনলোড শেষে ফাইলটি ওপেন করে **Install** চাপলেই অ্যাপটি আপনার ফোনে ইনস্টল হয়ে যাবে।
+
+> *(প্রথমবার বিল্ড হতে ৩–৫ মিনিট সময় লাগে; স্ট্যাটাস দেখতে **Actions** ট্যাবে **Build & Release Android APK** চেক করুন।)*
+
+---
+
+## GitHub-এ ওয়েব অ্যাপটি অ্যাক্টিভ (লাইভ) করার নিয়ম (GitHub Pages)
 
 1. আপনার GitHub রিপোজিটরি খুলে **Settings** ট্যাবে যান।
 2. বাম পাশের মেনু থেকে **Pages** ক্লিক করুন।
@@ -12,8 +24,7 @@
 4. এরপর **Actions** ট্যাবে গিয়ে **Deploy Rajshahi Shikkha to GitHub Pages** ওয়ার্কফ্লোটি চালান (অথবা নতুন একটি কোড পুশ করুন)।
 5. ১–২ মিনিটের মধ্যেই **Settings → Pages** পেজে আপনার লাইভ লিংক (`https://your-username.github.io/your-repo/`) চলে আসবে!
 
-> **গুরুত্বপূর্ণ নোট:** GitHub Pages শুধু স্ট্যাটিক ফ্রন্টএন্ড চালায়। তাই ডিরেক্টরি, তুলনা, নোটস, নিউজ, ডে/নাইট মোড এবং PWA ইনস্টল GitHub Pages-এ চলবে। **প্রশ্নপত্র জেনারেটর (AI ব্যাকএন্ড সার্ভার)** সহ পুরো অ্যাপ একসাথে চালাতে Google AI Studio-এর **Publish** বাটনটি ব্যবহার করুন।
-> এছাড়া Google লগিন কাজ করার জন্য Firebase Console → **Authentication → Settings → Authorized domains**-এ আপনার GitHub Pages ডোমেইনটি (`your-username.github.io`) যোগ করে নেবেন।
+> **গুরুত্বপূর্ণ নোট:** **প্রশ্নপত্র জেনারেটর (AI ব্যাকএন্ড সার্ভার)** ও Google Popup লগিনের পূর্ণাঙ্গ সুবিধার জন্য Google AI Studio-এর **Publish** লিংকটি ব্যবহার করুন (GitHub Pages শুধু স্ট্যাটিক ফ্রন্টএন্ড চালায়)। Firebase Console → **Authentication → Settings → Authorized domains**-এ আপনার GitHub Pages ডোমেইনটি (`your-username.github.io`) যোগ করে নেবেন।
 
 ---
 
