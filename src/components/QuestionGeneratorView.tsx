@@ -77,6 +77,13 @@ export function QuestionGeneratorView({
           duration: duration.trim(),
         }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setError(
+          'এই সাইটে প্রশ্নপত্র তৈরির ব্যাকএন্ড সার্ভার সক্রিয় নেই (যেমন: স্ট্যাটিক GitHub Pages)। প্রশ্নপত্র জেনারেটর ব্যবহার করতে Publish করা লাইভ অ্যাপ লিংকটি ব্যবহার করুন।'
+        );
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error || 'প্রশ্নপত্র তৈরি করতে সমস্যা হয়েছে।');

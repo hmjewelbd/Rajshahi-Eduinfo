@@ -1,11 +1,16 @@
 import type { Institution, NewsArticle, Review, StudyNote } from '../types';
+import heroImg from '../assets/images/rajshahi_hero_campus_1797647787128.jpg';
+import coachingImg from '../assets/images/coaching_classroom_1797647787412.jpg';
+import notesImg from '../assets/images/rajshahi_library_notes_1797647788571.jpg';
+import campusImg from '../assets/images/madrasa_school_campus_1797647788302.jpg';
+import newsImg from '../assets/images/education_news_banner_1797647789569.jpg';
 
 export const IMAGE_ASSETS = {
-  hero: '/src/assets/images/rajshahi_hero_campus_1797647787128.jpg',
-  coaching: '/src/assets/images/coaching_classroom_1797647787412.jpg',
-  notes: '/src/assets/images/rajshahi_library_notes_1797647788571.jpg',
-  campus: '/src/assets/images/madrasa_school_campus_1797647788302.jpg',
-  news: '/src/assets/images/education_news_banner_1797647789569.jpg',
+  hero: heroImg,
+  coaching: coachingImg,
+  notes: notesImg,
+  campus: campusImg,
+  news: newsImg,
 } as const;
 
 export function getInstitutionImage(imageKey?: string, category?: string): string {
