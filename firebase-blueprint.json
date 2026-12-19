@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "Institution": {
+      "title": "Institution",
+      "description": "Educational institution in Rajshahi city (coaching center, school, college, madrasa, university, or other).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": ["coaching", "school", "college", "madrasa", "university", "other"]
+        },
+        "area": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "address": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "mapUrl": { "type": "string", "maxLength": 500 },
+        "courseFee": { "type": "number" },
+        "feeLabel": { "type": "string", "maxLength": 80 },
+        "hourlyFee": { "type": "number" },
+        "hourlyNote": { "type": "string", "maxLength": 120 },
+        "studyType": { "type": "string", "maxLength": 120 },
+        "headTeacher": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "batchSize": { "type": "string", "maxLength": 60 },
+        "schedule": { "type": "string", "maxLength": 120 },
+        "facilities": { "type": "array" },
+        "subjects": { "type": "array" },
+        "description": { "type": "string", "maxLength": 1200 },
+        "imageKey": { "type": "string", "maxLength": 60 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "area", "address", "phone", "headTeacher", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "User review and star rating for an educational institution.",
+      "type": "object",
+      "properties": {
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["institutionId", "rating", "comment", "authorId", "authorName", "createdAt", "updatedAt"]
+    },
+    "StudyNote": {
+      "title": "StudyNote",
+      "description": "Class-wise lecture sheets, books, handnotes, suggestions, and model tests uploaded for students.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "materialType": {
+          "type": "string",
+          "enum": ["lecture_sheet", "book", "handnote", "suggestion", "model_test"]
+        },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "contentText": { "type": "string", "maxLength": 15000 },
+        "resourceUrl": { "type": "string", "maxLength": 500 },
+        "uploaderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "classLevel", "subject", "materialType", "uploaderId", "createdAt", "updatedAt"]
+    },
+    "NewsArticle": {
+      "title": "NewsArticle",
+      "description": "Education news portal entry covering admission notices, exam routines, results, scholarships, and Rajshahi campus updates.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "category": {
+          "type": "string",
+          "enum": ["admission", "routine", "result", "scholarship", "campus", "notice"]
+        },
+        "source": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "publishedLabel": { "type": "string", "maxLength": 60 },
+        "excerpt": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "body": { "type": "string", "minLength": 10, "maxLength": 8000 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "source", "excerpt", "body", "authorId", "createdAt", "updatedAt"]
+    },
+    "SavedPaper": {
+      "title": "SavedPaper",
+      "description": "User-saved generated exam question paper.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "institutionHeader": { "type": "string", "maxLength": 160 },
+        "classLevel": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "paperType": { "type": "string", "maxLength": 60 },
+        "duration": { "type": "string", "maxLength": 60 },
+        "totalMarks": { "type": "number" },
+        "difficulty": { "type": "string", "maxLength": 40 },
+        "questions": { "type": "array" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "classLevel", "subject", "questions", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/institutions/{institutionId}": {
+      "schema": { "$ref": "#/entities/Institution" },
+      "description": "Public directory of educational institutions in Rajshahi."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public ratings and reviews linked to institutionId."
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyNote" },
+      "description": "Class-wise lecture sheets, books, and notes library."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "#/entities/NewsArticle" },
+      "description": "Education news portal articles."
+    },
+    "/savedPapers/{paperId}": {
+      "schema": { "$ref": "#/entities/SavedPaper" },
+      "description": "Private saved generated exam question papers owned by users."
+    }
+  }
+}

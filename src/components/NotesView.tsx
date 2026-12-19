@@ -1,0 +1,601 @@
+import { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import {
+  CLASS_LEVELS,
+  MATERIAL_LABELS,
+  toBengaliDigits,
+  type MaterialType,
+  type StudyNote,
+} from '../types';
+import { IMAGE_ASSETS } from '../data/seedData';
+
+export interface NewNoteInput {
+  title: string;
+  classLevel: string;
+  subject: string;
+  materialType: MaterialType;
+  authorName: string;
+  summary: string;
+  contentText: string;
+  resourceUrl: string;
+}
+
+interface Props {
+  notes: StudyNote[];
+  user: User | null;
+  isAdmin: boolean;
+  onAddNote: (data: NewNoteInput) => Promise<void>;
+  onDeleteNote: (id: string) => Promise<void>;
+  onRequireLogin: () => void;
+}
+
+export function NotesView({
+  notes,
+  user,
+  isAdmin,
+  onAddNote,
+  onDeleteNote,
+  onRequireLogin,
+}: Props) {
+  const [selectedClass, setSelectedClass] = useState('সকল শ্রেণি');
+  const [selectedType, setSelectedType] = useState<'all' | MaterialType>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeNote, setActiveNote] = useState<StudyNote | null>(null);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Add Form State
+  const [title, setTitle] = useState('');
+  const [classLevel, setClassLevel] = useState('৯ম-১০ম (SSC)');
+  const [subject, setSubject] = useState('');
+  const [materialType, setMaterialType] = useState<MaterialType>('lecture_sheet');
+  const [authorName, setAuthorName] = useState('');
+  const [summary, setSummary] = useState('');
+  const [contentText, setContentText] = useState('');
+  const [resourceUrl, setResourceUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return notes.filter((n) => {
+      if (selectedClass !== 'সকল শ্রেণি' && n.classLevel !== selectedClass) return false;
+      if (selectedType !== 'all' && n.materialType !== selectedType) return false;
+      if (!q) return true;
+      return (
+        n.title.toLowerCase().includes(q) ||
+        n.subject.toLowerCase().includes(q) ||
+        (n.summary || '').toLowerCase().includes(q) ||
+        n.classLevel.toLowerCase().includes(q)
+      );
+    });
+  }, [notes, selectedClass, selectedType, searchQuery]);
+
+  function handleOpenAdd() {
+    if (!user) {
+      onRequireLogin();
+      return;
+    }
+    setAuthorName(user.displayName || '');
+    setShowAddForm(true);
+  }
+
+  function handleTextFilePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 200 * 1024) {
+      setFormError('ফাইলটি বড়। সরাসরি পাঠ্য নোট (.txt/.md) ২০০ KB-এর নিচে দিন অথবা Google Drive/PDF লিংক ব্যবহার করুন।');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const txt = typeof reader.result === 'string' ? reader.result : '';
+      setContentText(txt.slice(0, 14500));
+      if (!title.trim()) {
+        setTitle(file.name.replace(/\.[^/.]+$/, ''));
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  async function handleSubmitNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (title.trim().length < 2 || subject.trim().length < 2) {
+      setFormError('শিরোনাম ও বিষয়ের নাম অবশ্যই লিখুন।');
+      return;
+    }
+    if (!contentText.trim() && !resourceUrl.trim()) {
+      setFormError('নোটের লেখা লিখুন অথবা PDF/Google Drive লিংক যুক্ত করুন।');
+      return;
+    }
+    if (resourceUrl.trim() && !/^https?:\/\//i.test(resourceUrl.trim())) {
+      setFormError('লিংকটি অবশ্যই https:// দিয়ে শুরু হতে হবে।');
+      return;
+    }
+
+    setFormError('');
+    setSaving(true);
+    try {
+      await onAddNote({
+        title: title.trim().slice(0, 180),
+        classLevel,
+        subject: subject.trim().slice(0, 80),
+        materialType,
+        authorName: (authorName.trim() || user?.displayName || 'শিক্ষক').slice(0, 100),
+        summary: summary.trim().slice(0, 1000),
+        contentText: contentText.trim().slice(0, 15000),
+        resourceUrl: resourceUrl.trim().slice(0, 500),
+      });
+      setTitle('');
+      setSubject('');
+      setSummary('');
+      setContentText('');
+      setResourceUrl('');
+      setShowAddForm(false);
+    } catch {
+      setFormError('নোট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCopyNote(note: StudyNote) {
+    const text = `${note.title}\nশ্রেণি: ${note.classLevel} | বিষয়: ${note.subject}\n\n${note.summary || ''}\n\n${note.contentText || ''}`.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(note.id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  function handleDownloadTxt(note: StudyNote) {
+    const content = `${note.title}\nশ্রেণি: ${note.classLevel}\nবিষয়: ${note.subject}\nলেখক: ${note.authorName || ''}\n\n${note.summary || ''}\n\n${note.contentText || ''}\n`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${note.title.slice(0, 40).replace(/\s+/g, '_')}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const inputCls =
+    'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
+
+  return (
+    <section className="space-y-6">
+      {/* Header Banner */}
+      <div className="relative overflow-hidden rounded-3xl bg-slate-900 text-white min-h-[180px] flex items-end">
+        <img
+          src={IMAGE_ASSETS.notes}
+          alt="লেকচার শীট ও নোটস লাইব্রেরি"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/20" />
+        <div className="relative z-10 p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-4 w-full">
+          <div className="space-y-1.5 max-w-xl">
+            <p className="text-xs font-semibold text-teal-300">শ্রেণিভিত্তিক শিক্ষা ভান্ডার</p>
+            <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
+              লেকচার শীট, বই ও হ্যান্ডনোট লাইব্রেরি
+            </h2>
+            <p className="text-sm text-white/85">
+              ৬ষ্ঠ থেকে বিশ্ববিদ্যালয় ভর্তি পর্যন্ত প্রয়োজনীয় নোটস, সাজেশন ও লেকচার শীট পড়ুন, ডাউনলোড করুন বা নিজস্ব নোট যুক্ত করুন।
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            নোট / শীট আপলোড করুন
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="বিষয়, অধ্যায় বা নোটের নাম খুঁজুন..."
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+          <select
+            value={selectedClass}
+            onChange={(e) => setSelectedClass(e.target.value)}
+            aria-label="শ্রেণি নির্বাচন করুন"
+            className="min-h-[44px] sm:w-56 rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+          >
+            {CLASS_LEVELS.map((cl) => (
+              <option key={cl} value={cl}>
+                {cl}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {(
+            [
+              { id: 'all', label: 'সব ধরন' },
+              { id: 'lecture_sheet', label: 'লেকচার শীট' },
+              { id: 'handnote', label: 'হ্যান্ডনোট' },
+              { id: 'book', label: 'বই / PDF' },
+              { id: 'suggestion', label: 'সাজেশন' },
+              { id: 'model_test', label: 'মডেল টেস্ট' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSelectedType(tab.id)}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                selectedType === tab.id
+                  ? 'bg-teal-700 text-white'
+                  : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A2825]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Results Count */}
+      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+        মোট {toBengaliDigits(filteredNotes.length)}টি স্টাডি ম্যাটেরিয়াল পাওয়া গেছে
+      </p>
+
+      {/* Notes Grid */}
+      {filteredNotes.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-10 text-center space-y-2">
+          <BookOpen className="w-8 h-8 mx-auto text-slate-400" />
+          <p className="font-semibold">কোনো নোট পাওয়া যায়নি</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            ফিল্টার পরিবর্তন করুন অথবা নতুন একটি লেকচার শীট যুক্ত করুন।
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredNotes.map((note) => (
+            <article
+              key={note.id}
+              className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-5 flex flex-col justify-between gap-4 hover:border-teal-500/60 dark:hover:border-teal-500/50 transition-colors"
+            >
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                    {MATERIAL_LABELS[note.materialType]}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{note.classLevel}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{note.subject}</span>
+                </div>
+                <h3 className="text-base font-bold leading-snug text-slate-900 dark:text-slate-100">
+                  {note.title}
+                </h3>
+                {note.summary && (
+                  <p className="text-sm text-slate-600 dark:text-slate-300 line-clamp-3 leading-relaxed">
+                    {note.summary}
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {note.authorName || 'শিক্ষক'}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {note.resourceUrl && (
+                    <a
+                      href={note.resourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[36px] px-3 rounded-lg bg-slate-100 dark:bg-[#1C2B28] text-xs font-semibold inline-flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-[#243734]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      লিংক
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveNote(note)}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                  >
+                    পড়ুন
+                  </button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Reader Modal */}
+      {activeNote && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm md:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setActiveNote(null)}
+        >
+          <div
+            className="animate-sheet-up w-full md:max-w-2xl max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-5 md:p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {MATERIAL_LABELS[activeNote.materialType]} · {activeNote.classLevel} · {activeNote.subject}
+                </p>
+                <h3 className="text-xl font-bold leading-snug">{activeNote.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveNote(null)}
+                aria-label="বন্ধ করুন"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-[#1C2B28] shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {activeNote.summary && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {activeNote.summary}
+              </p>
+            )}
+
+            {activeNote.contentText && (
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-4 text-sm leading-7 whitespace-pre-wrap text-slate-800 dark:text-slate-200">
+                {activeNote.contentText}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-[#223330]">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeNote.contentText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyNote(activeNote)}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734] text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      {copiedId === activeNote.id ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
+                      {copiedId === activeNote.id ? 'কপি হয়েছে' : 'কপি করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadTxt(activeNote)}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-4 h-4" />
+                      ডাউনলোড (.txt)
+                    </button>
+                  </>
+                )}
+                {activeNote.resourceUrl && (
+                  <a
+                    href={activeNote.resourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    PDF / ড্রাইভ খুলুন
+                  </a>
+                )}
+              </div>
+
+              {!activeNote.isSample && user && (activeNote.uploaderId === user.uid || isAdmin) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onDeleteNote(activeNote.id);
+                    setActiveNote(null);
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছুন
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload Modal */}
+      {showAddForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm md:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowAddForm(false)}
+        >
+          <div
+            className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+              <h3 className="text-lg font-bold">নতুন লেকচার শীট / নোট আপলোড করুন</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                aria-label="বন্ধ করুন"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitNote} className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1.5">শিরোনাম *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={180}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="যেমন: ৯ম-১০ম শ্রেণি জীববিজ্ঞান — কোষ বিভাজন শীট"
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">শ্রেণি *</label>
+                  <select
+                    value={classLevel}
+                    onChange={(e) => setClassLevel(e.target.value)}
+                    className={inputCls}
+                  >
+                    {CLASS_LEVELS.filter((c) => c !== 'সকল শ্রেণি').map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">ম্যাটেরিয়ালের ধরন *</label>
+                  <select
+                    value={materialType}
+                    onChange={(e) => setMaterialType(e.target.value as MaterialType)}
+                    className={inputCls}
+                  >
+                    {(Object.keys(MATERIAL_LABELS) as MaterialType[]).map((key) => (
+                      <option key={key} value={key}>
+                        {MATERIAL_LABELS[key]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">বিষয় *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="যেমন: গণিত, পদার্থবিজ্ঞান, বাংলা"
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">শিক্ষক / লেখকের নাম</label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    placeholder="আপনার নাম"
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1.5">সংক্ষিপ্ত বিবরণ</label>
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    placeholder="এই শীট বা বইটিতে কী কী অধ্যায় রয়েছে..."
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1.5">PDF / Google Drive লিংক (ঐচ্ছিক)</label>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={resourceUrl}
+                    onChange={(e) => setResourceUrl(e.target.value)}
+                    placeholder="https://drive.google.com/..."
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold">নোটের পূর্ণাঙ্গ লেখা (সরাসরি পড়ার জন্য)</label>
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline">
+                      <Upload className="w-3.5 h-3.5" />
+                      .txt / .md ফাইল লোড করুন
+                      <input
+                        type="file"
+                        accept=".txt,.md,text/plain"
+                        onChange={handleTextFilePick}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <textarea
+                    rows={6}
+                    maxLength={15000}
+                    value={contentText}
+                    onChange={(e) => setContentText(e.target.value)}
+                    placeholder="এখানে আপনার লেকচার নোট, সূত্রাবলি বা সাজেশন পেস্ট করুন..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  />
+                </div>
+              </div>
+
+              {formError && (
+                <p className="text-sm text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 rounded-xl px-3.5 py-2.5">
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(false)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 dark:border-[#2B403C] text-sm font-semibold"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[44px] px-6 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {saving ? 'আপলোড হচ্ছে...' : 'প্রকাশ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

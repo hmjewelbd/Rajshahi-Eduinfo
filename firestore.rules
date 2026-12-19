@@ -1,0 +1,289 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'hmjewelbd@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+    function isOptionalStringList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxItems &&
+        (data[field].size() == 0 || (data[field][0] is string && data[field][0].size() <= 100))
+      );
+    }
+    function isSafeUrl(url) {
+      return url == '' || url.matches('^https?://.*');
+    }
+
+    // Validation Blueprint: Institution
+    function isValidInstitution(data) {
+      return data.keys().hasAll(['name', 'category', 'area', 'address', 'phone', 'headTeacher', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'category', 'area', 'address', 'phone', 'mapUrl',
+          'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
+          'studyType', 'headTeacher', 'batchSize', 'schedule',
+          'facilities', 'subjects', 'description', 'imageKey',
+          'ownerId', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.category is string && data.category in ['coaching', 'school', 'college', 'madrasa', 'university', 'other']
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
+        && data.address is string && data.address.size() >= 4 && data.address.size() <= 300
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+        && data.headTeacher is string && data.headTeacher.size() >= 2 && data.headTeacher.size() <= 120
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isOptionalString(data, 'mapUrl', 500) && (!('mapUrl' in data) || isSafeUrl(data.mapUrl))
+        && isOptionalNumber(data, 'courseFee', 0, 5000000)
+        && isOptionalString(data, 'feeLabel', 80)
+        && isOptionalNumber(data, 'hourlyFee', 0, 200000)
+        && isOptionalString(data, 'hourlyNote', 120)
+        && isOptionalString(data, 'studyType', 120)
+        && isOptionalString(data, 'batchSize', 60)
+        && isOptionalString(data, 'schedule', 120)
+        && isOptionalStringList(data, 'facilities', 16)
+        && isOptionalStringList(data, 'subjects', 16)
+        && isOptionalString(data, 'description', 1200)
+        && isOptionalString(data, 'imageKey', 60)
+        && isOptionalString(data, 'createdByName', 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Review
+    function isValidReview(data) {
+      return data.keys().hasAll(['institutionId', 'rating', 'comment', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['institutionId', 'rating', 'comment', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 128 && data.institutionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 1000
+        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudyNote
+    function isValidStudyNote(data) {
+      return data.keys().hasAll(['title', 'classLevel', 'subject', 'materialType', 'uploaderId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'classLevel', 'subject', 'materialType',
+          'authorName', 'summary', 'contentText', 'resourceUrl',
+          'uploaderId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 60
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
+        && data.materialType is string && data.materialType in ['lecture_sheet', 'book', 'handnote', 'suggestion', 'model_test']
+        && data.uploaderId is string && data.uploaderId.size() <= 128 && data.uploaderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isOptionalString(data, 'authorName', 100)
+        && isOptionalString(data, 'summary', 1000)
+        && isOptionalString(data, 'contentText', 15000)
+        && isOptionalString(data, 'resourceUrl', 500) && (!('resourceUrl' in data) || isSafeUrl(data.resourceUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: NewsArticle
+    function isValidNewsArticle(data) {
+      return data.keys().hasAll(['title', 'category', 'source', 'excerpt', 'body', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'category', 'source', 'publishedLabel',
+          'excerpt', 'body', 'externalUrl', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 200
+        && data.category is string && data.category in ['admission', 'routine', 'result', 'scholarship', 'campus', 'notice']
+        && data.source is string && data.source.size() >= 2 && data.source.size() <= 100
+        && isOptionalString(data, 'publishedLabel', 60)
+        && data.excerpt is string && data.excerpt.size() >= 4 && data.excerpt.size() <= 400
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 8000
+        && isOptionalString(data, 'externalUrl', 500) && (!('externalUrl' in data) || isSafeUrl(data.externalUrl))
+        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SavedPaper
+    function isValidSavedPaper(data) {
+      return data.keys().hasAll(['title', 'classLevel', 'subject', 'questions', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'institutionHeader', 'classLevel', 'subject', 'topic',
+          'paperType', 'duration', 'totalMarks', 'difficulty', 'questions',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && isOptionalString(data, 'institutionHeader', 160)
+        && data.classLevel is string && data.classLevel.size() >= 1 && data.classLevel.size() <= 80
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100
+        && isOptionalString(data, 'topic', 160)
+        && isOptionalString(data, 'paperType', 60)
+        && isOptionalString(data, 'duration', 60)
+        && isOptionalNumber(data, 'totalMarks', 1, 500)
+        && isOptionalString(data, 'difficulty', 40)
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admins collection (read-only self check; managed via Firebase console)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Public directory of educational institutions (no personal user PII)
+    match /institutions/{institutionId} {
+      allow get: if isValidId(institutionId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(institutionId)
+        && isValidInstitution(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(institutionId)
+        && isValidInstitution(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'area', 'address', 'phone', 'mapUrl',
+          'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
+          'studyType', 'headTeacher', 'batchSize', 'schedule',
+          'facilities', 'subjects', 'description', 'imageKey', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(institutionId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Public reviews and ratings (no email/PII stored)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && (existing().authorId == request.auth.uid || isAdmin())
+        && incoming().authorId == existing().authorId
+        && incoming().institutionId == existing().institutionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(reviewId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // Public study notes, lecture sheets, and books library
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidStudyNote(incoming())
+        && incoming().uploaderId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidStudyNote(incoming())
+        && (existing().uploaderId == request.auth.uid || isAdmin())
+        && incoming().uploaderId == existing().uploaderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'classLevel', 'subject', 'materialType',
+          'authorName', 'summary', 'contentText', 'resourceUrl', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(noteId)
+        && (existing().uploaderId == request.auth.uid || isAdmin());
+    }
+
+    // Public education news portal
+    match /news/{newsId} {
+      allow get: if isValidId(newsId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(newsId)
+        && isValidNewsArticle(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(newsId)
+        && isValidNewsArticle(incoming())
+        && (existing().authorId == request.auth.uid || isAdmin())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'source', 'publishedLabel',
+          'excerpt', 'body', 'externalUrl', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(newsId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // Private saved generated exam question papers per user
+    match /savedPapers/{paperId} {
+      allow get: if isValidId(paperId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(paperId)
+        && isValidSavedPaper(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(paperId)
+        && isValidSavedPaper(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'institutionHeader', 'classLevel', 'subject', 'topic',
+          'paperType', 'duration', 'totalMarks', 'difficulty', 'questions', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(paperId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}
