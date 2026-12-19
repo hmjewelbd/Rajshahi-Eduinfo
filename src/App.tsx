@@ -63,6 +63,8 @@ import { InstitutionModal } from './components/InstitutionModal';
 import { AddInstitutionModal, type NewInstitutionInput } from './components/AddInstitutionModal';
 import { CompareView } from './components/CompareView';
 import { NotesView, type NewNoteInput } from './components/NotesView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { QuestionGeneratorView } from './components/QuestionGeneratorView';
 import { NewsView, type NewNewsInput } from './components/NewsView';
 
@@ -730,14 +732,17 @@ export default function App() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => (user ? setShowAddInstitution(true) : void handleLogin())}
-                  className="min-h-[48px] px-5 py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  প্রতিষ্ঠান যোগ করুন
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <PWAInstallButton />
+                  <button
+                    type="button"
+                    onClick={() => (user ? setShowAddInstitution(true) : void handleLogin())}
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    প্রতিষ্ঠান যোগ করুন
+                  </button>
+                </div>
               </div>
             </section>
 
@@ -1002,6 +1007,9 @@ export default function App() {
           onSubmit={handleAddInstitution}
         />
       )}
+
+      {/* Offline Mode Indicator */}
+      <OfflineIndicator />
 
       {/* Non-blocking Toast Notification */}
       {toast && (

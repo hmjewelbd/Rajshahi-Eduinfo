@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0F766E" />
+  <!-- Centered inside 72% safe zone for Android maskable cropping -->
+  <g transform="translate(256 256) scale(0.68) translate(-256 -256)">
+    <path d="M136 206 C136 132 376 132 376 206" fill="none" stroke="#FCD34D" stroke-width="16" stroke-linecap="round" opacity="0.9" />
+    <polygon points="256,120 364,168 256,216 148,168" fill="#FFFFFF" />
+    <path d="M196 196 L196 232 C196 248 316 248 316 232 L316 196" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linejoin="round" />
+    <line x1="354" y1="172" x2="354" y2="236" stroke="#FCD34D" stroke-width="14" stroke-linecap="round" />
+    <circle cx="354" cy="242" r="12" fill="#FCD34D" />
+    <path d="M256 290 C220 272 168 272 128 290 L128 386 C168 368 220 368 256 386 Z" fill="#FFFFFF" />
+    <path d="M256 290 C292 272 344 272 384 290 L384 386 C344 368 292 368 256 386 Z" fill="#E6FFFA" />
+    <line x1="256" y1="290" x2="256" y2="386" stroke="#0F766E" stroke-width="10" stroke-linecap="round" />
+  </g>
+</svg>
