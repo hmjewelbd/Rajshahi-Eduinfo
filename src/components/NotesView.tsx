@@ -20,6 +20,7 @@ import {
   type StudyNote,
 } from '../types';
 import { IMAGE_ASSETS } from '../data/seedData';
+import { saveBlobFile } from '../utils/fileExport';
 
 export interface NewNoteInput {
   title: string;
@@ -201,12 +202,8 @@ export function NotesView({
   function handleDownloadTxt(note: StudyNote) {
     const content = `${note.title}\nশ্রেণি: ${note.classLevel}\nবিষয়: ${note.subject}\nলেখক: ${note.authorName || ''}\n\n${note.summary || ''}\n\n${note.contentText || ''}\n`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${note.title.slice(0, 40).replace(/\s+/g, '_')}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const safeName = `${note.title.slice(0, 40).replace(/[\\/:*?"<>|\s]+/g, '_')}.txt`;
+    void saveBlobFile(blob, safeName, note.title);
   }
 
   const inputCls =

@@ -491,6 +491,38 @@ export default function App() {
   const LOCAL_SAVED_TOAST =
     'এই ডিভাইসে সংরক্ষিত হয়েছে! সব ডিভাইসে সিঙ্ক করতে ওয়েব ভার্সনে Google লগিন করুন।';
 
+  function normalizeHttpUrl(raw?: string): string {
+    const cleaned = (raw || '').replace(/[\r\n]+/g, '').trim();
+    if (!cleaned) return '';
+    if (!/^https?:\/\//i.test(cleaned)) return '';
+    return cleaned.replace(/^https?:\/\//i, (m) => m.toLowerCase()).slice(0, 500);
+  }
+
+  function sanitizeStringList(items?: string[]): string[] {
+    if (!Array.isArray(items)) return [];
+    return items
+      .map((s) => String(s || '').trim().slice(0, 100))
+      .filter(Boolean)
+      .slice(0, 16);
+  }
+
+  async function addDocWithTokenRetry(collectionName: string, payload: Record<string, unknown>) {
+    try {
+      return await addDoc(collection(db, collectionName), payload);
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code || '';
+      const message = err instanceof Error ? err.message : '';
+      if (
+        user &&
+        (code === 'permission-denied' || message.includes('Missing or insufficient permissions'))
+      ) {
+        await user.getIdToken(true);
+        return await addDoc(collection(db, collectionName), payload);
+      }
+      throw err;
+    }
+  }
+
   async function handleAddInstitution(data: NewInstitutionInput) {
     const imageKey =
       data.category === 'coaching'
@@ -498,11 +530,27 @@ export default function App() {
         : data.category === 'university'
         ? 'hero'
         : 'campus';
+    const cleanMapUrl = normalizeHttpUrl(data.mapUrl);
+    const cleanFacilities = sanitizeStringList(data.facilities);
+    const cleanSubjects = sanitizeStringList(data.subjects);
+    const safeCourseFee =
+      typeof data.courseFee === 'number' && Number.isFinite(data.courseFee)
+        ? Math.max(0, Math.min(data.courseFee, 5000000))
+        : 0;
+    const safeHourlyFee =
+      typeof data.hourlyFee === 'number' && Number.isFinite(data.hourlyFee)
+        ? Math.max(0, Math.min(data.hourlyFee, 200000))
+        : 0;
 
     if (!user) {
       const localItem: Institution = {
         id: `local-${Date.now()}`,
         ...data,
+        mapUrl: cleanMapUrl,
+        courseFee: safeCourseFee,
+        hourlyFee: safeHourlyFee,
+        facilities: cleanFacilities,
+        subjects: cleanSubjects,
         imageKey,
         ownerId: 'local-device',
         createdByName: 'এই ডিভাইস',
@@ -517,7 +565,23 @@ export default function App() {
     }
 
     const payload = {
-      ...data,
+      name: data.name.trim().slice(0, 160),
+      category: data.category,
+      area: data.area.trim().slice(0, 100),
+      address: data.address.trim().slice(0, 300),
+      phone: data.phone.trim().slice(0, 40),
+      mapUrl: cleanMapUrl,
+      courseFee: safeCourseFee,
+      feeLabel: (data.feeLabel || '').trim().slice(0, 80),
+      hourlyFee: safeHourlyFee,
+      hourlyNote: (data.hourlyNote || '').trim().slice(0, 120),
+      studyType: (data.studyType || '').trim().slice(0, 120),
+      headTeacher: data.headTeacher.trim().slice(0, 120),
+      batchSize: (data.batchSize || '').trim().slice(0, 60),
+      schedule: (data.schedule || '').trim().slice(0, 120),
+      facilities: cleanFacilities,
+      subjects: cleanSubjects,
+      description: (data.description || '').trim().slice(0, 1200),
       imageKey,
       ownerId: user.uid,
       createdByName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
@@ -525,10 +589,15 @@ export default function App() {
       updatedAt: serverTimestamp(),
     };
     try {
-      const ref = await addDoc(collection(db, 'institutions'), payload);
+      const ref = await addDocWithTokenRetry('institutions', payload);
       const created: Institution = {
         id: ref.id,
         ...data,
+        mapUrl: cleanMapUrl,
+        courseFee: safeCourseFee,
+        hourlyFee: safeHourlyFee,
+        facilities: cleanFacilities,
+        subjects: cleanSubjects,
         imageKey: payload.imageKey,
         ownerId: user.uid,
         createdByName: payload.createdByName,
@@ -649,16 +718,24 @@ export default function App() {
       return;
     }
 
+    const cleanResourceUrl = normalizeHttpUrl(data.resourceUrl);
     const payload = {
-      ...data,
+      title: data.title.trim().slice(0, 180),
+      classLevel: data.classLevel.trim().slice(0, 60),
+      subject: data.subject.trim().slice(0, 80),
+      materialType: data.materialType,
+      authorName: (data.authorName || '').trim().slice(0, 100),
+      summary: (data.summary || '').trim().slice(0, 1000),
+      contentText: (data.contentText || '').slice(0, 15000),
+      resourceUrl: cleanResourceUrl,
       uploaderId: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     try {
-      const ref = await addDoc(collection(db, 'notes'), payload);
+      const ref = await addDocWithTokenRetry('notes', payload);
       setRemoteNotes((prev) => [
-        { id: ref.id, ...data, uploaderId: user.uid },
+        { id: ref.id, ...data, resourceUrl: cleanResourceUrl, uploaderId: user.uid },
         ...prev,
       ]);
       showToast('লেকচার শীট / নোট প্রকাশিত হয়েছে!');
@@ -702,16 +779,23 @@ export default function App() {
       return;
     }
 
+    const cleanExternalUrl = normalizeHttpUrl(data.externalUrl);
     const payload = {
-      ...data,
+      title: data.title.trim().slice(0, 200),
+      category: data.category,
+      source: data.source.trim().slice(0, 100),
+      publishedLabel: (data.publishedLabel || '').trim().slice(0, 60),
+      excerpt: data.excerpt.trim().slice(0, 400),
+      body: data.body.trim().slice(0, 8000),
+      externalUrl: cleanExternalUrl,
       authorId: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     try {
-      const ref = await addDoc(collection(db, 'news'), payload);
+      const ref = await addDocWithTokenRetry('news', payload);
       setRemoteNews((prev) => [
-        { id: ref.id, ...data, authorId: user.uid },
+        { id: ref.id, ...data, externalUrl: cleanExternalUrl, authorId: user.uid },
         ...prev,
       ]);
       showToast('শিক্ষা সংবাদ প্রকাশিত হয়েছে!');
@@ -739,12 +823,13 @@ export default function App() {
     }
   }
 
-  async function handleSavePaper(paper: QuestionPaper) {
+  async function handleSavePaper(paper: QuestionPaper): Promise<string | undefined> {
     const cleanQuestions = paper.questions.slice(0, 60);
     if (!user) {
+      const localId = `local-${Date.now()}`;
       const localItem: QuestionPaper = {
         ...paper,
-        id: `local-${Date.now()}`,
+        id: localId,
         questions: cleanQuestions,
         ownerId: 'local-device',
       };
@@ -754,7 +839,7 @@ export default function App() {
         return next;
       });
       showToast(LOCAL_SAVED_TOAST);
-      return;
+      return localId;
     }
 
     const payload = {
@@ -773,9 +858,10 @@ export default function App() {
       updatedAt: serverTimestamp(),
     };
     try {
-      const ref = await addDoc(collection(db, 'savedPapers'), payload);
+      const ref = await addDocWithTokenRetry('savedPapers', payload);
       setRemotePapers((prev) => [{ ...paper, id: ref.id, ownerId: user.uid }, ...prev]);
       showToast('প্রশ্নপত্র আপনার অ্যাকাউন্টে সংরক্ষিত হয়েছে!');
+      return ref.id;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'savedPapers');
     }

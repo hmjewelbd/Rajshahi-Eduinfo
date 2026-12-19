@@ -80,14 +80,21 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
     try {
       const facilities = facilitiesText
         .split(',')
-        .map((s) => s.trim())
+        .map((s) => s.trim().slice(0, 100))
         .filter(Boolean)
         .slice(0, 16);
       const subjects = subjectsText
         .split(',')
-        .map((s) => s.trim())
+        .map((s) => s.trim().slice(0, 100))
         .filter(Boolean)
         .slice(0, 16);
+      const cleanMapUrl = mapUrl
+        .replace(/[\r\n]+/g, '')
+        .trim()
+        .replace(/^https?:\/\//i, (m) => m.toLowerCase())
+        .slice(0, 500);
+      const parsedCourseFee = Number(courseFee);
+      const parsedHourlyFee = Number(hourlyFee);
 
       await onSubmit({
         name: name.trim().slice(0, 160),
@@ -95,10 +102,16 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
         area: area.trim().slice(0, 100),
         address: address.trim().slice(0, 300),
         phone: phone.trim().slice(0, 40),
-        mapUrl: mapUrl.trim() ? mapUrl.trim().slice(0, 500) : '',
-        courseFee: courseFee ? Math.max(0, Math.min(Number(courseFee) || 0, 5000000)) : 0,
+        mapUrl: cleanMapUrl,
+        courseFee:
+          courseFee && Number.isFinite(parsedCourseFee)
+            ? Math.max(0, Math.min(parsedCourseFee, 5000000))
+            : 0,
         feeLabel: feeLabel.trim().slice(0, 80),
-        hourlyFee: hourlyFee ? Math.max(0, Math.min(Number(hourlyFee) || 0, 200000)) : 0,
+        hourlyFee:
+          hourlyFee && Number.isFinite(parsedHourlyFee)
+            ? Math.max(0, Math.min(parsedHourlyFee, 200000))
+            : 0,
         hourlyNote: hourlyNote.trim().slice(0, 120),
         studyType: studyType.trim().slice(0, 120),
         headTeacher: headTeacher.trim().slice(0, 120),
@@ -109,8 +122,13 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
         description: description.trim().slice(0, 1200),
       });
       onClose();
-    } catch {
-      setError('সংরক্ষণ করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+        setError('সংরক্ষণের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে লগআউট করে আবার Google লগিন করুন অথবা লিংক/তথ্য যাচাই করুন।');
+      } else {
+        setError('সংরক্ষণ করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      }
     } finally {
       setSaving(false);
     }

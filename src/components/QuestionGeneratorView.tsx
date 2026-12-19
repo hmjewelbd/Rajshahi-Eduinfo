@@ -25,12 +25,13 @@ import {
 } from '../types';
 import { buildOfflineQuestionPaper } from '../data/offlineQuestions';
 import { exportQuestionPaperDocx } from '../utils/exportDocx';
+import { isNativeCapacitor, saveBlobFile } from '../utils/fileExport';
 import { PaperFoldersPanel } from './PaperFoldersPanel';
 
 interface Props {
   user: User | null;
   savedPapers: QuestionPaper[];
-  onSavePaper: (paper: QuestionPaper) => Promise<void>;
+  onSavePaper: (paper: QuestionPaper) => Promise<string | undefined>;
   onDeletePaper: (id: string) => Promise<void>;
   onRequireLogin: () => void;
 }
@@ -39,6 +40,7 @@ const BANG_OPT = ['ক', 'খ', 'গ', 'ঘ'];
 const SET_OPTIONS = ['ক', 'খ', 'গ', 'ঘ', ''] as const;
 const FOLDERS_KEY = 'rajshahi_paper_folders_v1';
 const LOCAL_PAPERS_ARCHIVE_KEY = 'rajshahi_local_papers_meta_v1';
+const IMPORTED_PAPERS_KEY = 'rajshahi_imported_papers_v1';
 
 type FontChoice = 'Bornomala' | 'Noto Sans Bengali' | 'Hind Siliguri';
 
@@ -78,6 +80,27 @@ function writeFolderMetaMap(map: Record<string, { folderId?: string; folderName?
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(LOCAL_PAPERS_ARCHIVE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readImportedPapers(): QuestionPaper[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(IMPORTED_PAPERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as QuestionPaper[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeImportedPapers(items: QuestionPaper[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(IMPORTED_PAPERS_KEY, JSON.stringify(items));
   } catch {
     // ignore storage errors
   }
@@ -171,7 +194,7 @@ export function QuestionGeneratorView({
   const [folders, setFolders] = useState<PaperFolder[]>(() => readFolders());
   const [activeFolderId, setActiveFolderId] = useState('');
   const [folderMetaMap, setFolderMetaMap] = useState(() => readFolderMetaMap());
-  const [importedExtras, setImportedExtras] = useState<QuestionPaper[]>([]);
+  const [importedExtras, setImportedExtras] = useState<QuestionPaper[]>(() => readImportedPapers());
 
   // Form basics
   const [institutionHeader, setInstitutionHeader] = useState('');
@@ -368,7 +391,7 @@ export function QuestionGeneratorView({
     writeFolders(next);
   }
 
-  function handleExportBackup() {
+  async function handleExportBackup() {
     const payload = {
       app: 'রাজশাহী শিক্ষা প্রশ্নপত্র আর্কাইভ',
       exportedAt: new Date().toISOString(),
@@ -379,13 +402,13 @@ export function QuestionGeneratorView({
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `rajshahi_question_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatusMsg('সব ফোল্ডার ও প্রশ্নপত্রের ব্যাকআপ ফাইল ডাউনলোড হয়েছে!');
+    const filename = `rajshahi_question_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    const mode = await saveBlobFile(blob, filename, 'রাজশাহী শিক্ষা ব্যাকআপ');
+    setStatusMsg(
+      mode === 'shared'
+        ? 'ব্যাকআপ ফাইল শেয়ার/সেভ করার অপশন খোলা হয়েছে!'
+        : 'সব ফোল্ডার ও প্রশ্নপত্রের ব্যাকআপ ফাইল ডাউনলোড হয়েছে!'
+    );
   }
 
   function handleImportBackup(file: File) {
@@ -408,14 +431,46 @@ export function QuestionGeneratorView({
           writeFolderMetaMap(nextMap);
         }
         if (Array.isArray(parsed.papers)) {
-          setImportedExtras((prev) => [...parsed.papers, ...prev]);
+          const normalized = parsed.papers
+            .filter((p: QuestionPaper) => p && Array.isArray(p.questions))
+            .map((p: QuestionPaper, idx: number) => ({
+              ...p,
+              id: p.id ? (p.id.startsWith('imp-') ? p.id : `imp-${p.id}`) : `imp-${Date.now()}-${idx}`,
+            }));
+          const existingPaperIds = new Set([
+            ...importedExtras.map((p) => p.id),
+            ...savedPapers.map((p) => p.id ? `imp-${p.id}` : ''),
+          ]);
+          const mergedPapers = [
+            ...normalized.filter((p: QuestionPaper) => !existingPaperIds.has(p.id)),
+            ...importedExtras,
+          ];
+          setImportedExtras(mergedPapers);
+          writeImportedPapers(mergedPapers);
         }
-        setStatusMsg('ব্যাকআপ সফলভাবে রিস্টোর হয়েছে!');
+        setStatusMsg('ব্যাকআপ সফলভাবে রিস্টোর ও সংরক্ষিত হয়েছে!');
       } catch {
         setError('সঠিক JSON ব্যাকআপ ফাইল নয়। আবার চেষ্টা করুন।');
       }
     };
     reader.readAsText(file);
+  }
+
+  async function handleDeleteAnyPaper(id: string) {
+    if (id.startsWith('imp-')) {
+      const next = importedExtras.filter((p) => p.id !== id);
+      setImportedExtras(next);
+      writeImportedPapers(next);
+      setStatusMsg('সংরক্ষিত প্রশ্নপত্র মুছে ফেলা হয়েছে।');
+    } else {
+      await onDeletePaper(id);
+    }
+    if (folderMetaMap[id]) {
+      const nextMap = { ...folderMetaMap };
+      delete nextMap[id];
+      setFolderMetaMap(nextMap);
+      writeFolderMetaMap(nextMap);
+    }
   }
 
   function handleGenerateOffline() {
@@ -561,11 +616,12 @@ export function QuestionGeneratorView({
         includeAnswerKey,
         savedAt: new Date().toISOString(),
       };
-      await onSavePaper(enriched);
-      if (enriched.id) {
+      const savedId = (await onSavePaper(enriched)) || enriched.id;
+      if (savedId) {
+        setPaper((prev) => (prev ? { ...prev, id: savedId, folderId, folderName } : prev));
         const nextMap = {
           ...folderMetaMap,
-          [enriched.id]: { folderId, folderName, setCode: enriched.setCode },
+          [savedId]: { folderId, folderName, setCode: enriched.setCode },
         };
         setFolderMetaMap(nextMap);
         writeFolderMetaMap(nextMap);
@@ -601,12 +657,25 @@ export function QuestionGeneratorView({
         answerKeyNewPage,
         footerNote: footerNote.trim() || undefined,
       });
-      setStatusMsg(`Word (.docx) ডাউনলোড হয়েছে! ফন্ট: ${fontFamily} (${toBengaliDigits(fontSizePt)} pt)`);
+      setStatusMsg(`Word (.docx) তৈরি হয়েছে! ফন্ট: ${fontFamily} (${toBengaliDigits(fontSizePt)} pt)`);
     } catch (err) {
       console.error('DOCX export error:', err);
       setError('Word (.docx) ফাইল তৈরি করতে সমস্যা হয়েছে।');
     } finally {
       setExportingDocx(false);
+    }
+  }
+
+  function handlePrintPaper() {
+    if (isNativeCapacitor()) {
+      setStatusMsg(
+        'APK ভার্সনে সরাসরি প্রিন্ট সাপোর্ট না করলে উপরের “Word (.docx) ডাউনলোড” বাটনে চাপ দিয়ে ফাইলটি শেয়ার/সেভ করে প্রিন্ট করুন।'
+      );
+    }
+    try {
+      window.print();
+    } catch {
+      setError('এই ডিভাইসে সরাসরি প্রিন্ট চালু করা যায়নি। অনুগ্রহ করে Word (.docx) ফাইল ডাউনলোড করে প্রিন্ট করুন।');
     }
   }
 
@@ -1094,7 +1163,7 @@ export function QuestionGeneratorView({
               setShowAnswers(false);
               setStatusMsg(`“${sp.title}” লোড করা হয়েছে।`);
             }}
-            onDeletePaper={onDeletePaper}
+            onDeletePaper={handleDeleteAnyPaper}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
           />
@@ -1132,7 +1201,7 @@ export function QuestionGeneratorView({
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={handlePrintPaper}
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Printer className="w-4 h-4" />

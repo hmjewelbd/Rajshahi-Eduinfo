@@ -15,7 +15,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
     function isAdmin() {
       return isVerifiedUser() && (
@@ -37,7 +37,7 @@ service cloud.firestore {
       );
     }
     function isSafeUrl(url) {
-      return url == '' || url.matches('^https?://.*');
+      return url == '' || url.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$');
     }
 
     // Validation Blueprint: Institution
@@ -56,7 +56,7 @@ service cloud.firestore {
         && data.address is string && data.address.size() >= 4 && data.address.size() <= 300
         && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
         && data.headTeacher is string && data.headTeacher.size() >= 2 && data.headTeacher.size() <= 120
-        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
         && isOptionalString(data, 'mapUrl', 500) && (!('mapUrl' in data) || isSafeUrl(data.mapUrl))
         && isOptionalNumber(data, 'courseFee', 0, 5000000)
         && isOptionalString(data, 'feeLabel', 80)
@@ -78,10 +78,10 @@ service cloud.firestore {
     function isValidReview(data) {
       return data.keys().hasAll(['institutionId', 'rating', 'comment', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['institutionId', 'rating', 'comment', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
-        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 128 && data.institutionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 128 && data.institutionId.matches('^[a-zA-Z0-9_-]+$')
         && data.rating is number && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 1000
-        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_-]+$')
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -99,7 +99,7 @@ service cloud.firestore {
         && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 60
         && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
         && data.materialType is string && data.materialType in ['lecture_sheet', 'book', 'handnote', 'suggestion', 'model_test']
-        && data.uploaderId is string && data.uploaderId.size() <= 128 && data.uploaderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uploaderId is string && data.uploaderId.size() <= 128 && data.uploaderId.matches('^[a-zA-Z0-9_-]+$')
         && isOptionalString(data, 'authorName', 100)
         && isOptionalString(data, 'summary', 1000)
         && isOptionalString(data, 'contentText', 15000)
@@ -122,7 +122,7 @@ service cloud.firestore {
         && data.excerpt is string && data.excerpt.size() >= 4 && data.excerpt.size() <= 400
         && data.body is string && data.body.size() >= 10 && data.body.size() <= 8000
         && isOptionalString(data, 'externalUrl', 500) && (!('externalUrl' in data) || isSafeUrl(data.externalUrl))
-        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_-]+$')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -145,7 +145,7 @@ service cloud.firestore {
         && isOptionalNumber(data, 'totalMarks', 1, 500)
         && isOptionalString(data, 'difficulty', 40)
         && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60
-        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

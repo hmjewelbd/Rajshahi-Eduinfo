@@ -14,6 +14,7 @@ import {
   WidthType,
 } from 'docx';
 import { toBengaliDigits, type GeneratedQuestion, type QuestionPaper } from '../types';
+import { saveBlobFile } from './fileExport';
 
 export interface DocxExportOptions {
   paper: QuestionPaper;
@@ -774,15 +775,8 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
   });
 
   const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
   const safeName = `${paper.subject}_${paper.classLevel}${setCode ? `_Set-${setCode}` : ''}`
     .replace(/[\\/:*?"<>|\s]+/g, '_')
     .slice(0, 60);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${safeName}.docx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  await saveBlobFile(blob, `${safeName}.docx`, paper.title);
 }
