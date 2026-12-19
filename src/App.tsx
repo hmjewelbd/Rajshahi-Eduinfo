@@ -68,6 +68,35 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { QuestionGeneratorView } from './components/QuestionGeneratorView';
 import { NewsView, type NewNewsInput } from './components/NewsView';
 
+const LOCAL_KEYS = {
+  institutions: 'rajshahi_local_institutions',
+  reviews: 'rajshahi_local_reviews',
+  notes: 'rajshahi_local_notes',
+  news: 'rajshahi_local_news',
+  papers: 'rajshahi_local_papers',
+} as const;
+
+function readLocal<T>(key: string): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal<T>(key: string, items: T[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function InstitutionCard({
   institution,
   avgRating,
@@ -219,8 +248,25 @@ export default function App() {
   const [remoteReviews, setRemoteReviews] = useState<Review[]>([]);
   const [remoteNotes, setRemoteNotes] = useState<StudyNote[]>([]);
   const [remoteNews, setRemoteNews] = useState<NewsArticle[]>([]);
-  const [savedPapers, setSavedPapers] = useState<QuestionPaper[]>([]);
+  const [remotePapers, setRemotePapers] = useState<QuestionPaper[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+  // Local device persistence (for Android APK / offline / guest users)
+  const [localInstitutions, setLocalInstitutions] = useState<Institution[]>(() =>
+    readLocal<Institution>(LOCAL_KEYS.institutions)
+  );
+  const [localReviews, setLocalReviews] = useState<Review[]>(() =>
+    readLocal<Review>(LOCAL_KEYS.reviews)
+  );
+  const [localNotes, setLocalNotes] = useState<StudyNote[]>(() =>
+    readLocal<StudyNote>(LOCAL_KEYS.notes)
+  );
+  const [localNews, setLocalNews] = useState<NewsArticle[]>(() =>
+    readLocal<NewsArticle>(LOCAL_KEYS.news)
+  );
+  const [localPapers, setLocalPapers] = useState<QuestionPaper[]>(() =>
+    readLocal<QuestionPaper>(LOCAL_KEYS.papers)
+  );
 
   // Directory filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -303,7 +349,7 @@ export default function App() {
   // Load private saved papers for signed-in user
   useEffect(() => {
     if (!authReady || !user) {
-      setSavedPapers([]);
+      setRemotePapers([]);
       return;
     }
     let active = true;
@@ -318,7 +364,7 @@ export default function App() {
           )
         );
         if (!active) return;
-        setSavedPapers(
+        setRemotePapers(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuestionPaper, 'id'>) }))
         );
       } catch (err) {
@@ -333,22 +379,26 @@ export default function App() {
     };
   }, [authReady, user]);
 
-  // Combined lists (remote Firestore entries appear first, followed by starter Rajshahi reference entries)
+  // Combined lists (local device + remote Firestore entries appear first, followed by starter Rajshahi reference entries)
   const institutions = useMemo(
-    () => [...remoteInstitutions, ...SAMPLE_INSTITUTIONS],
-    [remoteInstitutions]
+    () => [...localInstitutions, ...remoteInstitutions, ...SAMPLE_INSTITUTIONS],
+    [localInstitutions, remoteInstitutions]
   );
   const allReviews = useMemo(
-    () => [...remoteReviews, ...SAMPLE_REVIEWS],
-    [remoteReviews]
+    () => [...localReviews, ...remoteReviews, ...SAMPLE_REVIEWS],
+    [localReviews, remoteReviews]
   );
   const allNotes = useMemo(
-    () => [...remoteNotes, ...SAMPLE_NOTES],
-    [remoteNotes]
+    () => [...localNotes, ...remoteNotes, ...SAMPLE_NOTES],
+    [localNotes, remoteNotes]
   );
   const allNews = useMemo(
-    () => [...remoteNews, ...SAMPLE_NEWS],
-    [remoteNews]
+    () => [...localNews, ...remoteNews, ...SAMPLE_NEWS],
+    [localNews, remoteNews]
+  );
+  const savedPapers = useMemo(
+    () => [...localPapers, ...remotePapers],
+    [localPapers, remotePapers]
   );
 
   const reviewsByInst = useMemo(() => {
@@ -399,9 +449,18 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('সফলভাবে লগিন হয়েছে!');
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Login error:', err);
-      showToast('লগিন বাতিল হয়েছে বা সমস্যা হয়েছে।');
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/unauthorized-domain'
+      ) {
+        showToast('এই মোবাইল অ্যাপে Google লগিন বন্ধ আছে — তবুও আপনার তথ্য সরাসরি এই ফোনে সংরক্ষিত হবে!');
+      } else {
+        showToast('লগিন বাতিল হয়েছে। লগিন ছাড়াই এই ডিভাইসে তথ্য যোগ করতে পারবেন।');
+      }
     }
   }
 
@@ -429,19 +488,37 @@ export default function App() {
     });
   }
 
+  const LOCAL_SAVED_TOAST =
+    'এই ডিভাইসে সংরক্ষিত হয়েছে! সব ডিভাইসে সিঙ্ক করতে ওয়েব ভার্সনে Google লগিন করুন।';
+
   async function handleAddInstitution(data: NewInstitutionInput) {
+    const imageKey =
+      data.category === 'coaching'
+        ? 'coaching'
+        : data.category === 'university'
+        ? 'hero'
+        : 'campus';
+
     if (!user) {
-      await handleLogin();
+      const localItem: Institution = {
+        id: `local-${Date.now()}`,
+        ...data,
+        imageKey,
+        ownerId: 'local-device',
+        createdByName: 'এই ডিভাইস',
+      };
+      setLocalInstitutions((prev) => {
+        const next = [localItem, ...prev];
+        writeLocal(LOCAL_KEYS.institutions, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
       return;
     }
+
     const payload = {
       ...data,
-      imageKey:
-        data.category === 'coaching'
-          ? 'coaching'
-          : data.category === 'university'
-          ? 'hero'
-          : 'campus',
+      imageKey,
       ownerId: user.uid,
       createdByName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
       createdAt: serverTimestamp(),
@@ -464,6 +541,17 @@ export default function App() {
   }
 
   async function handleDeleteInstitution(id: string) {
+    if (id.startsWith('local-')) {
+      setLocalInstitutions((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        writeLocal(LOCAL_KEYS.institutions, next);
+        return next;
+      });
+      setCompareIds((prev) => prev.filter((cid) => cid !== id));
+      setSelectedInstitution(null);
+      showToast('প্রতিষ্ঠানটি মুছে ফেলা হয়েছে।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'institutions', id));
       setRemoteInstitutions((prev) => prev.filter((i) => i.id !== id));
@@ -476,15 +564,31 @@ export default function App() {
   }
 
   async function handleAddReview(institutionId: string, rating: number, comment: string) {
+    const cleanComment = comment.slice(0, 1000);
     if (!user) {
-      await handleLogin();
+      const localItem: Review = {
+        id: `local-${Date.now()}`,
+        institutionId,
+        rating,
+        comment: cleanComment,
+        authorId: 'local-device',
+        authorName: 'অভিভাবক / শিক্ষার্থী (এই ডিভাইস)',
+        createdAtLabel: 'এইমাত্র',
+      };
+      setLocalReviews((prev) => {
+        const next = [localItem, ...prev];
+        writeLocal(LOCAL_KEYS.reviews, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
       return;
     }
+
     const authorName = (user.displayName || 'অভিভাবক / শিক্ষার্থী').slice(0, 100);
     const payload = {
       institutionId,
       rating,
-      comment: comment.slice(0, 1000),
+      comment: cleanComment,
       authorId: user.uid,
       authorName,
       createdAt: serverTimestamp(),
@@ -511,6 +615,15 @@ export default function App() {
   }
 
   async function handleDeleteReview(reviewId: string) {
+    if (reviewId.startsWith('local-')) {
+      setLocalReviews((prev) => {
+        const next = prev.filter((r) => r.id !== reviewId);
+        writeLocal(LOCAL_KEYS.reviews, next);
+        return next;
+      });
+      showToast('রিভিউ মুছে ফেলা হয়েছে।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'reviews', reviewId));
       setRemoteReviews((prev) => prev.filter((r) => r.id !== reviewId));
@@ -521,7 +634,21 @@ export default function App() {
   }
 
   async function handleAddNote(data: NewNoteInput) {
-    if (!user) return;
+    if (!user) {
+      const localItem: StudyNote = {
+        id: `local-${Date.now()}`,
+        ...data,
+        uploaderId: 'local-device',
+      };
+      setLocalNotes((prev) => {
+        const next = [localItem, ...prev];
+        writeLocal(LOCAL_KEYS.notes, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
+      return;
+    }
+
     const payload = {
       ...data,
       uploaderId: user.uid,
@@ -541,6 +668,15 @@ export default function App() {
   }
 
   async function handleDeleteNote(id: string) {
+    if (id.startsWith('local-')) {
+      setLocalNotes((prev) => {
+        const next = prev.filter((n) => n.id !== id);
+        writeLocal(LOCAL_KEYS.notes, next);
+        return next;
+      });
+      showToast('নোটটি মুছে ফেলা হয়েছে।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'notes', id));
       setRemoteNotes((prev) => prev.filter((n) => n.id !== id));
@@ -551,7 +687,21 @@ export default function App() {
   }
 
   async function handleAddNews(data: NewNewsInput) {
-    if (!user) return;
+    if (!user) {
+      const localItem: NewsArticle = {
+        id: `local-${Date.now()}`,
+        ...data,
+        authorId: 'local-device',
+      };
+      setLocalNews((prev) => {
+        const next = [localItem, ...prev];
+        writeLocal(LOCAL_KEYS.news, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
+      return;
+    }
+
     const payload = {
       ...data,
       authorId: user.uid,
@@ -571,6 +721,15 @@ export default function App() {
   }
 
   async function handleDeleteNews(id: string) {
+    if (id.startsWith('local-')) {
+      setLocalNews((prev) => {
+        const next = prev.filter((a) => a.id !== id);
+        writeLocal(LOCAL_KEYS.news, next);
+        return next;
+      });
+      showToast('সংবাদটি মুছে ফেলা হয়েছে।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'news', id));
       setRemoteNews((prev) => prev.filter((a) => a.id !== id));
@@ -581,8 +740,23 @@ export default function App() {
   }
 
   async function handleSavePaper(paper: QuestionPaper) {
-    if (!user) return;
     const cleanQuestions = paper.questions.slice(0, 60);
+    if (!user) {
+      const localItem: QuestionPaper = {
+        ...paper,
+        id: `local-${Date.now()}`,
+        questions: cleanQuestions,
+        ownerId: 'local-device',
+      };
+      setLocalPapers((prev) => {
+        const next = [localItem, ...prev];
+        writeLocal(LOCAL_KEYS.papers, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
+      return;
+    }
+
     const payload = {
       title: paper.title.slice(0, 200),
       institutionHeader: (paper.institutionHeader || '').slice(0, 160),
@@ -600,7 +774,7 @@ export default function App() {
     };
     try {
       const ref = await addDoc(collection(db, 'savedPapers'), payload);
-      setSavedPapers((prev) => [{ ...paper, id: ref.id, ownerId: user.uid }, ...prev]);
+      setRemotePapers((prev) => [{ ...paper, id: ref.id, ownerId: user.uid }, ...prev]);
       showToast('প্রশ্নপত্র আপনার অ্যাকাউন্টে সংরক্ষিত হয়েছে!');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'savedPapers');
@@ -608,9 +782,18 @@ export default function App() {
   }
 
   async function handleDeletePaper(id: string) {
+    if (id.startsWith('local-')) {
+      setLocalPapers((prev) => {
+        const next = prev.filter((p) => p.id !== id);
+        writeLocal(LOCAL_KEYS.papers, next);
+        return next;
+      });
+      showToast('সংরক্ষিত প্রশ্নপত্র মুছে ফেলা হয়েছে।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'savedPapers', id));
-      setSavedPapers((prev) => prev.filter((p) => p.id !== id));
+      setRemotePapers((prev) => prev.filter((p) => p.id !== id));
       showToast('সংরক্ষিত প্রশ্নপত্র মুছে ফেলা হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `savedPapers/${id}`);
@@ -628,7 +811,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100 pb-20 md:pb-12 transition-colors">
       {/* Top Bar Contract: 3 clean zones */}
-      <header className="sticky top-0 z-30 h-14 md:h-16 bg-white/92 dark:bg-[#0E1715]/92 backdrop-blur-md border-b border-slate-200 dark:border-[#1E2E2B]">
+      <header className="no-print sticky top-0 z-30 h-14 md:h-16 bg-white/92 dark:bg-[#0E1715]/92 backdrop-blur-md border-b border-slate-200 dark:border-[#1E2E2B]">
         <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-4 md:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
@@ -736,7 +919,7 @@ export default function App() {
                   <PWAInstallButton />
                   <button
                     type="button"
-                    onClick={() => (user ? setShowAddInstitution(true) : void handleLogin())}
+                    onClick={() => setShowAddInstitution(true)}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -985,9 +1168,10 @@ export default function App() {
           reviews={reviewsByInst[selectedInstitution.id] || []}
           isCompared={compareIds.includes(selectedInstitution.id)}
           canDeleteInstitution={Boolean(
-            !selectedInstitution.isSample &&
-              user &&
-              (selectedInstitution.ownerId === user.uid || isAdmin)
+            selectedInstitution.id.startsWith('local-') ||
+              (!selectedInstitution.isSample &&
+                user &&
+                (selectedInstitution.ownerId === user.uid || isAdmin))
           )}
           user={user}
           isAdmin={isAdmin}
@@ -1015,7 +1199,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="no-print fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap"
+          className="no-print fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg"
         >
           {toast}
         </div>

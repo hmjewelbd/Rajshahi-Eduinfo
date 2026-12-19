@@ -34,7 +34,6 @@ export function NewsView({
   isAdmin,
   onAddNews,
   onDeleteNews,
-  onRequireLogin,
 }: Props) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | NewsCategory>('all');
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
@@ -114,7 +113,7 @@ export function NewsView({
           </div>
           <button
             type="button"
-            onClick={() => (user ? setShowAdd(true) : onRequireLogin())}
+            onClick={() => setShowAdd(true)}
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -247,7 +246,8 @@ export function NewsView({
                 <span />
               )}
 
-              {!activeArticle.isSample && user && (activeArticle.authorId === user.uid || isAdmin) && (
+              {(activeArticle.id.startsWith('local-') ||
+                (!activeArticle.isSample && user && (activeArticle.authorId === user.uid || isAdmin))) && (
                 <button
                   type="button"
                   onClick={async () => {

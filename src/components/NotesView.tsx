@@ -47,7 +47,6 @@ export function NotesView({
   isAdmin,
   onAddNote,
   onDeleteNote,
-  onRequireLogin,
 }: Props) {
   const [selectedClass, setSelectedClass] = useState('সকল শ্রেণি');
   const [selectedType, setSelectedType] = useState<'all' | MaterialType>('all');
@@ -83,31 +82,67 @@ export function NotesView({
     });
   }, [notes, selectedClass, selectedType, searchQuery]);
 
+  const [pickedFileInfo, setPickedFileInfo] = useState('');
+
   function handleOpenAdd() {
-    if (!user) {
-      onRequireLogin();
-      return;
-    }
-    setAuthorName(user.displayName || '');
+    setAuthorName(user?.displayName || '');
+    setPickedFileInfo('');
+    setFormError('');
     setShowAddForm(true);
   }
 
-  function handleTextFilePick(e: React.ChangeEvent<HTMLInputElement>) {
+  function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${toBengaliDigits(bytes)} B`;
+    if (bytes < 1024 * 1024) return `${toBengaliDigits((bytes / 1024).toFixed(1))} KB`;
+    return `${toBengaliDigits((bytes / (1024 * 1024)).toFixed(2))} MB`;
+  }
+
+  function handleFilePick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 200 * 1024) {
-      setFormError('ফাইলটি বড়। সরাসরি পাঠ্য নোট (.txt/.md) ২০০ KB-এর নিচে দিন অথবা Google Drive/PDF লিংক ব্যবহার করুন।');
-      return;
+    setFormError('');
+
+    const lowerName = file.name.toLowerCase();
+    const isTextFile =
+      file.type.startsWith('text/') ||
+      lowerName.endsWith('.txt') ||
+      lowerName.endsWith('.md') ||
+      lowerName.endsWith('.csv');
+
+    if (!title.trim()) {
+      setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const txt = typeof reader.result === 'string' ? reader.result : '';
-      setContentText(txt.slice(0, 14500));
-      if (!title.trim()) {
-        setTitle(file.name.replace(/\.[^/.]+$/, ''));
+
+    if (isTextFile) {
+      if (file.size > 200 * 1024) {
+        setFormError(
+          'টেক্সট ফাইলটি ২০০ KB-এর বেশি। ছোট .txt/.md ফাইল দিন অথবা Google Drive/PDF লিংক যুক্ত করুন।'
+        );
+        e.target.value = '';
+        return;
       }
-    };
-    reader.readAsText(file);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const txt = typeof reader.result === 'string' ? reader.result : '';
+        setContentText(txt.slice(0, 14500));
+        setPickedFileInfo(`লোড হয়েছে: ${file.name} (${formatFileSize(file.size)})`);
+      };
+      reader.readAsText(file);
+    } else {
+      const infoLine = `সংযুক্ত ফাইল: ${file.name} (${formatFileSize(file.size)})`;
+      setPickedFileInfo(
+        `${infoLine} — অন্যদের সাথে শেয়ার করতে ফাইলটি Google Drive-এ আপলোড করে লিংকটি নিচে দিন।`
+      );
+      setSummary((prev) =>
+        prev.trim() ? `${prev.trim()} · ${infoLine}`.slice(0, 1000) : infoLine
+      );
+      setContentText((prev) =>
+        prev.trim()
+          ? prev
+          : `${infoLine}\n\n(নোট: মোবাইল ফোনে নির্বাচিত PDF/ছবি ফাইলটি বড় হওয়ায় সরাসরি অনলাইনে সংরক্ষণ করা হয়নি। সবার সাথে শেয়ার করতে Google Drive লিংক যুক্ত করুন।)`
+      );
+    }
+    e.target.value = '';
   }
 
   async function handleSubmitNote(e: React.FormEvent) {
@@ -143,6 +178,7 @@ export function NotesView({
       setSummary('');
       setContentText('');
       setResourceUrl('');
+      setPickedFileInfo('');
       setShowAddForm(false);
     } catch {
       setFormError('নোট সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
@@ -409,7 +445,8 @@ export function NotesView({
                 )}
               </div>
 
-              {!activeNote.isSample && user && (activeNote.uploaderId === user.uid || isAdmin) && (
+              {(activeNote.id.startsWith('local-') ||
+                (!activeNote.isSample && user && (activeNote.uploaderId === user.uid || isAdmin))) && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -545,20 +582,27 @@ export function NotesView({
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-semibold">নোটের পূর্ণাঙ্গ লেখা (সরাসরি পড়ার জন্য)</label>
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline">
-                      <Upload className="w-3.5 h-3.5" />
-                      .txt / .md ফাইল লোড করুন
+                <div className="sm:col-span-2 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-semibold">
+                      ফাইল নির্বাচন করুন অথবা নোটের লেখা লিখুন
+                    </label>
+                    <label className="cursor-pointer min-h-[44px] px-4 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors">
+                      <Upload className="w-4 h-4 shrink-0" />
+                      ফাইল বাছুন (.txt, .md, .csv, PDF, ছবি)
                       <input
                         type="file"
-                        accept=".txt,.md,text/plain"
-                        onChange={handleTextFilePick}
+                        accept=".txt,.md,.csv,.pdf,image/*,text/plain"
+                        onChange={handleFilePick}
                         className="sr-only"
                       />
                     </label>
                   </div>
+                  {pickedFileInfo && (
+                    <p className="text-xs text-teal-800 dark:text-teal-200 bg-teal-50/80 dark:bg-teal-950/40 rounded-xl px-3 py-2">
+                      {pickedFileInfo}
+                    </p>
+                  )}
                   <textarea
                     rows={6}
                     maxLength={15000}

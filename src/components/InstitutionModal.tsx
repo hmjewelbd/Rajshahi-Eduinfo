@@ -49,7 +49,6 @@ export function InstitutionModal({
   onAddReview,
   onDeleteReview,
   onDeleteInstitution,
-  onRequireLogin,
 }: Props) {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -66,10 +65,6 @@ export function InstitutionModal({
 
   async function handleSubmitReview(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) {
-      onRequireLogin();
-      return;
-    }
     const clean = comment.trim();
     if (clean.length < 2) {
       setError('অনুগ্রহ করে সংক্ষিপ্ত একটি মতামত লিখুন।');
@@ -331,21 +326,24 @@ export function InstitutionModal({
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 maxLength={1000}
-                placeholder={
-                  user
-                    ? 'এই প্রতিষ্ঠানের পড়াশোনার মান, শিক্ষক ও পরিবেশ সম্পর্কে আপনার অভিজ্ঞতা লিখুন...'
-                    : 'রিভিউ লিখতে প্রথমে লগিন করুন...'
-                }
+                placeholder="এই প্রতিষ্ঠানের পড়াশোনার মান, শিক্ষক ও পরিবেশ সম্পর্কে আপনার অভিজ্ঞতা লিখুন..."
                 className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
               {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {!user ? (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    লগিন ছাড়া দিলে রিভিউটি এই ডিভাইসে সংরক্ষিত হবে।
+                  </span>
+                ) : (
+                  <span />
+                )}
                 <button
                   type="submit"
                   disabled={submitting}
                   className="min-h-[44px] px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors"
                 >
-                  {user ? (submitting ? 'জমা হচ্ছে...' : 'রিভিউ জমা দিন') : 'লগিন করে রিভিউ দিন'}
+                  {submitting ? 'জমা হচ্ছে...' : 'রিভিউ জমা দিন'}
                 </button>
               </div>
             </form>
@@ -358,9 +356,9 @@ export function InstitutionModal({
               <div className="divide-y divide-slate-100 dark:divide-[#1F2F2C]">
                 {reviews.map((rev) => {
                   const canDelete =
-                    !rev.id.startsWith('sample-') &&
-                    user &&
-                    (rev.authorId === user.uid || isAdmin);
+                    rev.id.startsWith('local-') ||
+                    (!rev.id.startsWith('sample-') &&
+                      Boolean(user && (rev.authorId === user.uid || isAdmin)));
                   return (
                     <div key={rev.id} className="py-3.5 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">

@@ -94,6 +94,8 @@ export interface NewsArticle {
 export interface GeneratedQuestion {
   number: number;
   type: 'mcq' | 'short' | 'creative';
+  mcqSubType?: 'simple' | 'multi' | 'context';
+  groupId?: string;
   marks: number;
   question: string;
   stem?: string;
@@ -108,6 +110,9 @@ export interface QuestionPaper {
   title: string;
   instructions?: string;
   institutionHeader?: string;
+  subjectCode?: string;
+  setCode?: string;
+  footerNote?: string;
   classLevel: string;
   subject: string;
   topic?: string;
@@ -115,10 +120,29 @@ export interface QuestionPaper {
   duration?: string;
   totalMarks?: number;
   difficulty?: string;
+  includeAnswerKey?: boolean;
+  folderId?: string;
+  folderName?: string;
+  savedAt?: string;
   questions: GeneratedQuestion[];
   ownerId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface DriveLinkItem {
+  id: string;
+  label: string;
+  url: string;
+  addedAt: string;
+}
+
+export interface PaperFolder {
+  id: string;
+  name: string;
+  note?: string;
+  driveLinks: DriveLinkItem[];
+  createdAt: string;
 }
 
 export type AppTab = 'directory' | 'compare' | 'notes' | 'generator' | 'news';
