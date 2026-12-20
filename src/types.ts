@@ -1,18 +1,23 @@
 export type InstitutionCategory =
   | 'coaching'
+  | 'tutor'
   | 'school'
   | 'college'
   | 'madrasa'
   | 'university'
   | 'other';
 
+export type ListingStatus = 'pending' | 'approved' | 'rejected';
+
 export interface Institution {
   id: string;
   name: string;
   category: InstitutionCategory;
+  listingType?: 'institution' | 'tutor';
   area: string;
   address: string;
   phone: string;
+  whatsapp?: string;
   mapUrl?: string;
   courseFee?: number;
   feeLabel?: string;
@@ -24,13 +29,81 @@ export interface Institution {
   schedule?: string;
   facilities?: string[];
   subjects?: string[];
+  specialties?: string[];
   description?: string;
   imageKey?: string;
+  institutionPhoto?: string;
+  headTeacherPhoto?: string;
+  status?: ListingStatus;
+  isFeatured?: boolean;
   ownerId: string;
   createdByName?: string;
   isSample?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface EditRequest {
+  id: string;
+  institutionId: string;
+  institutionName: string;
+  requesterId: string;
+  requesterName: string;
+  note: string;
+  changes: Partial<Omit<Institution, 'id' | 'ownerId' | 'createdAt' | 'updatedAt' | 'isSample' | 'status'>>;
+  status: ListingStatus;
+  adminNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PaymentMethod = 'bkash' | 'nagad' | 'rocket';
+export type PlanId = 'pro_monthly' | 'pro_yearly';
+
+export interface PaymentRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  planId: PlanId;
+  amount: number;
+  method: PaymentMethod;
+  senderNumber: string;
+  trxId: string;
+  status: ListingStatus;
+  adminNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserSubscription {
+  userId: string;
+  planId: PlanId;
+  status: 'active' | 'expired';
+  expiresAt: string;
+  updatedAt?: unknown;
+}
+
+export interface PaymentSettings {
+  bkashNumber: string;
+  nagadNumber: string;
+  rocketNumber: string;
+  monthlyPrice: number;
+  yearlyPrice: number;
+  instructions: string;
+}
+
+export interface SiteSettings {
+  tagline: string;
+  aboutText: string;
+  supportPhone: string;
+  supportWhatsapp: string;
+  supportEmail: string;
+  officeAddress: string;
+  officeHours: string;
+  facebookUrl: string;
+  youtubeUrl: string;
+  noticeText: string;
+  copyrightText: string;
 }
 
 export interface Review {
@@ -149,6 +222,7 @@ export type AppTab = 'directory' | 'compare' | 'notes' | 'generator' | 'news';
 
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
   coaching: 'কোচিং সেন্টার',
+  tutor: 'ব্যক্তিগত শিক্ষক / স্যার',
   school: 'প্রাইভেট স্কুল',
   college: 'কলেজ',
   madrasa: 'মাদ্রাসা',
@@ -159,6 +233,7 @@ export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
 export const CATEGORY_LIST: { id: 'all' | InstitutionCategory; label: string }[] = [
   { id: 'all', label: 'সকল' },
   { id: 'coaching', label: 'কোচিং সেন্টার' },
+  { id: 'tutor', label: 'শিক্ষক / স্যার' },
   { id: 'school', label: 'প্রাইভেট স্কুল' },
   { id: 'college', label: 'কলেজ' },
   { id: 'madrasa', label: 'মাদ্রাসা' },
@@ -182,6 +257,29 @@ export const RAJSHAHI_AREAS = [
   'নিউ মার্কেট',
   'শালবাগান',
   'ভদ্রা',
+];
+
+export const SUBJECT_FILTERS = [
+  'সকল বিষয়',
+  'গণিত',
+  'পদার্থবিজ্ঞান',
+  'রসায়ন',
+  'জীববিজ্ঞান',
+  'ইংরেজি',
+  'বাংলা',
+  'ICT / তথ্যপ্রযুক্তি',
+  'হিসাববিজ্ঞান',
+  'উচ্চতর গণিত',
+  'আরবি / ইসলামিক',
+];
+
+export const STUDY_TYPE_FILTERS = [
+  'সকল ধরন',
+  'অফলাইন',
+  'অনলাইন',
+  'আবাসিক',
+  'হোম টিউটর',
+  'একক প্রাইভেট',
 ];
 
 export const CLASS_LEVELS = [
@@ -213,7 +311,50 @@ export const NEWS_LABELS: Record<NewsCategory, string> = {
   notice: 'নির্দেশিকা',
 };
 
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  bkash: 'বিকাশ (bKash)',
+  nagad: 'নগদ (Nagad)',
+  rocket: 'রকেট (Rocket)',
+};
+
+export const PLAN_LABELS: Record<PlanId, string> = {
+  pro_monthly: 'প্রো মাসিক',
+  pro_yearly: 'প্রো বার্ষিক',
+};
+
+export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
+  bkashNumber: '01XXXXXXXXX',
+  nagadNumber: '01XXXXXXXXX',
+  rocketNumber: '01XXXXXXXXXX',
+  monthlyPrice: 99,
+  yearlyPrice: 799,
+  instructions:
+    'Send Money করে নিচে আপনার পাঠানো নম্বর এবং Transaction ID (TrxID) লিখুন। সুপার এডমিন যাচাই করে অনুমোদন করলেই প্রো সুবিধা চালু হবে।',
+};
+
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  tagline: 'রাজশাহীর স্মার্ট শিক্ষা ডিরেক্টরি ও প্রশ্নপত্র সহায়িকা',
+  aboutText:
+    'রাজশাহী শহরের কোচিং সেন্টার, প্রাইভেট শিক্ষক, স্কুল, কলেজ, মাদ্রাসা ও বিশ্ববিদ্যালয়ের যাচাইকৃত তথ্য, খরচ তুলনা, লেকচার শীট ও দ্রুত প্রশ্নপত্র তৈরির একটি নির্ভরযোগ্য প্ল্যাটফর্ম।',
+  supportPhone: '01700-000000',
+  supportWhatsapp: '01700-000000',
+  supportEmail: 'hmjewelbd@gmail.com',
+  officeAddress: 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ',
+  officeHours: 'শনি–বৃহঃ, সকাল ৯:০০ – রাত ৯:০০',
+  facebookUrl: '',
+  youtubeUrl: '',
+  noticeText: 'নতুন প্রতিষ্ঠান যুক্ত করতে বা তথ্য সংশোধনের জন্য সুপার এডমিন অনুমোদন প্রযোজ্য।',
+  copyrightText: '© ২০২৬ Rajshahi Edu Hub। সর্বস্বত্ব সংরক্ষিত।',
+};
+
+export const STATUS_LABELS: Record<ListingStatus, string> = {
+  pending: 'অনুমোদনের অপেক্ষায়',
+  approved: 'অনুমোদিত',
+  rejected: 'প্রত্যাখ্যাত',
+};
+
 export const ADMIN_EMAIL = 'hmjewelbd@gmail.com';
+export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
 
 export function toBengaliDigits(value: number | string): string {
   const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -231,4 +372,17 @@ export function buildMapsUrl(name: string, area: string, existingUrl?: string): 
   }
   const query = encodeURIComponent(`${name}, ${area}, Rajshahi, Bangladesh`);
   return `https://www.google.com/maps/search/?api=1&query=${query}`;
+}
+
+export function buildWhatsAppUrl(rawPhone?: string, text?: string): string {
+  const digits = (rawPhone || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  let normalized = digits;
+  if (normalized.startsWith('0')) {
+    normalized = `88${normalized}`;
+  } else if (!normalized.startsWith('880') && normalized.length === 10) {
+    normalized = `880${normalized}`;
+  }
+  const query = text ? `?text=${encodeURIComponent(text)}` : '';
+  return `https://wa.me/${normalized}${query}`;
 }

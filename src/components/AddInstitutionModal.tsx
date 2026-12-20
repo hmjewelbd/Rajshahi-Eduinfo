@@ -1,17 +1,22 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Building2, GraduationCap, MessageCircle, X } from 'lucide-react';
 import {
   CATEGORY_LIST,
   RAJSHAHI_AREAS,
+  type Institution,
   type InstitutionCategory,
 } from '../types';
+import { RoundImageUpload } from './RoundImageUpload';
+import { MapPinHelper } from './MapPinHelper';
 
 export interface NewInstitutionInput {
   name: string;
   category: InstitutionCategory;
+  listingType: 'institution' | 'tutor';
   area: string;
   address: string;
   phone: string;
+  whatsapp?: string;
   mapUrl?: string;
   courseFee?: number;
   feeLabel?: string;
@@ -23,51 +28,105 @@ export interface NewInstitutionInput {
   schedule?: string;
   facilities: string[];
   subjects: string[];
+  specialties: string[];
   description?: string;
+  institutionPhoto?: string;
+  headTeacherPhoto?: string;
 }
+
+export type InstitutionFormMode = 'create' | 'admin_edit' | 'edit_request';
 
 interface Props {
+  mode?: InstitutionFormMode;
+  initial?: Institution | null;
+  isAdmin?: boolean;
   onClose: () => void;
-  onSubmit: (data: NewInstitutionInput) => Promise<void>;
+  onSubmit: (data: NewInstitutionInput, requestNote?: string) => Promise<void>;
 }
 
-export function AddInstitutionModal({ onClose, onSubmit }: Props) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<InstitutionCategory>('coaching');
-  const [area, setArea] = useState('সাহেব বাজার');
-  const [address, setAddress] = useState('');
-  const [phone, setPhone] = useState('');
-  const [mapUrl, setMapUrl] = useState('');
-  const [courseFee, setCourseFee] = useState('');
-  const [feeLabel, setFeeLabel] = useState('মাসিক / কোর্স ফি');
-  const [hourlyFee, setHourlyFee] = useState('');
-  const [hourlyNote, setHourlyNote] = useState('');
-  const [studyType, setStudyType] = useState('অফলাইন ব্যাচ');
-  const [headTeacher, setHeadTeacher] = useState('');
-  const [batchSize, setBatchSize] = useState('');
-  const [schedule, setSchedule] = useState('');
-  const [facilitiesText, setFacilitiesText] = useState('');
-  const [subjectsText, setSubjectsText] = useState('');
-  const [description, setDescription] = useState('');
+export function AddInstitutionModal({
+  mode = 'create',
+  initial = null,
+  isAdmin = false,
+  onClose,
+  onSubmit,
+}: Props) {
+  const [listingType, setListingType] = useState<'institution' | 'tutor'>(
+    initial?.listingType || (initial?.category === 'tutor' ? 'tutor' : 'institution')
+  );
+  const [name, setName] = useState(initial?.name || '');
+  const [category, setCategory] = useState<InstitutionCategory>(initial?.category || 'coaching');
+  const [area, setArea] = useState(initial?.area || 'সাহেব বাজার');
+  const [address, setAddress] = useState(initial?.address || '');
+  const [phone, setPhone] = useState(initial?.phone || '');
+  const [whatsapp, setWhatsapp] = useState(initial?.whatsapp || initial?.phone || '');
+  const [mapUrl, setMapUrl] = useState(initial?.mapUrl || '');
+  const [courseFee, setCourseFee] = useState(initial?.courseFee ? String(initial.courseFee) : '');
+  const [feeLabel, setFeeLabel] = useState(initial?.feeLabel || 'মাসিক / কোর্স ফি');
+  const [hourlyFee, setHourlyFee] = useState(initial?.hourlyFee ? String(initial.hourlyFee) : '');
+  const [hourlyNote, setHourlyNote] = useState(initial?.hourlyNote || '');
+  const [studyType, setStudyType] = useState(initial?.studyType || 'অফলাইন ব্যাচ');
+  const [headTeacher, setHeadTeacher] = useState(initial?.headTeacher || '');
+  const [batchSize, setBatchSize] = useState(initial?.batchSize || '');
+  const [schedule, setSchedule] = useState(initial?.schedule || '');
+  const [subjectsText, setSubjectsText] = useState((initial?.subjects || []).join(', '));
+  const [specialtiesText, setSpecialtiesText] = useState((initial?.specialties || []).join(', '));
+  const [facilitiesText, setFacilitiesText] = useState((initial?.facilities || []).join(', '));
+  const [description, setDescription] = useState(initial?.description || '');
+  const [institutionPhoto, setInstitutionPhoto] = useState(initial?.institutionPhoto || '');
+  const [headTeacherPhoto, setHeadTeacherPhoto] = useState(initial?.headTeacherPhoto || '');
+  const [requestNote, setRequestNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const heading =
+    mode === 'admin_edit'
+      ? 'তথ্য সম্পাদনা করুন (সুপার এডমিন)'
+      : mode === 'edit_request'
+      ? 'তথ্য সংশোধনের রিকোয়েস্ট পাঠান'
+      : isAdmin
+      ? 'নতুন প্রতিষ্ঠান / শিক্ষক যুক্ত করুন'
+      : 'প্রতিষ্ঠান / শিক্ষক সংযুক্তির আবেদন';
+
+  const submitLabel =
+    mode === 'admin_edit'
+      ? 'পরিবর্তন সংরক্ষণ করুন'
+      : mode === 'edit_request'
+      ? 'এডিট রিকোয়েস্ট পাঠান'
+      : isAdmin
+      ? 'সরাসরি প্রকাশ করুন'
+      : 'আবেদন জমা দিন';
+
+  function handleSwitchListingType(next: 'institution' | 'tutor') {
+    setListingType(next);
+    if (next === 'tutor') {
+      setCategory('tutor');
+      if (!feeLabel || feeLabel === 'মাসিক / কোর্স ফি') setFeeLabel('মাসিক / প্রতি বিষয়');
+    } else if (category === 'tutor') {
+      setCategory('coaching');
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (phone.trim().length < 6) {
+      setError('সঠিক WhatsApp / মোবাইল নম্বর লিখুন।');
+      return;
+    }
     if (name.trim().length < 2) {
-      setError('প্রতিষ্ঠানের নাম লিখুন (কমপক্ষে ২ অক্ষর)।');
+      setError(
+        listingType === 'tutor' ? 'শিক্ষকের / ব্যাচের নাম লিখুন।' : 'প্রতিষ্ঠানের নাম লিখুন (কমপক্ষে ২ অক্ষর)।'
+      );
       return;
     }
     if (address.trim().length < 4) {
       setError('সম্পূর্ণ ঠিকানা লিখুন।');
       return;
     }
-    if (phone.trim().length < 6) {
-      setError('সঠিক মোবাইল নম্বর লিখুন।');
-      return;
-    }
     if (headTeacher.trim().length < 2) {
-      setError('শিক্ষক প্রধান বা পরিচালকের নাম লিখুন।');
+      setError(
+        listingType === 'tutor' ? 'শিক্ষকের পূর্ণ নাম ও যোগ্যতা লিখুন।' : 'শিক্ষক প্রধান বা পরিচালকের নাম লিখুন।'
+      );
       return;
     }
     if (mapUrl.trim() && !/^https?:\/\//i.test(mapUrl.trim())) {
@@ -78,16 +137,13 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
     setError('');
     setSaving(true);
     try {
-      const facilities = facilitiesText
-        .split(',')
-        .map((s) => s.trim().slice(0, 100))
-        .filter(Boolean)
-        .slice(0, 16);
-      const subjects = subjectsText
-        .split(',')
-        .map((s) => s.trim().slice(0, 100))
-        .filter(Boolean)
-        .slice(0, 16);
+      const splitClean = (raw: string) =>
+        raw
+          .split(',')
+          .map((s) => s.trim().slice(0, 100))
+          .filter(Boolean)
+          .slice(0, 16);
+
       const cleanMapUrl = mapUrl
         .replace(/[\r\n]+/g, '')
         .trim()
@@ -96,36 +152,44 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
       const parsedCourseFee = Number(courseFee);
       const parsedHourlyFee = Number(hourlyFee);
 
-      await onSubmit({
-        name: name.trim().slice(0, 160),
-        category,
-        area: area.trim().slice(0, 100),
-        address: address.trim().slice(0, 300),
-        phone: phone.trim().slice(0, 40),
-        mapUrl: cleanMapUrl,
-        courseFee:
-          courseFee && Number.isFinite(parsedCourseFee)
-            ? Math.max(0, Math.min(parsedCourseFee, 5000000))
-            : 0,
-        feeLabel: feeLabel.trim().slice(0, 80),
-        hourlyFee:
-          hourlyFee && Number.isFinite(parsedHourlyFee)
-            ? Math.max(0, Math.min(parsedHourlyFee, 200000))
-            : 0,
-        hourlyNote: hourlyNote.trim().slice(0, 120),
-        studyType: studyType.trim().slice(0, 120),
-        headTeacher: headTeacher.trim().slice(0, 120),
-        batchSize: batchSize.trim().slice(0, 60),
-        schedule: schedule.trim().slice(0, 120),
-        facilities,
-        subjects,
-        description: description.trim().slice(0, 1200),
-      });
+      await onSubmit(
+        {
+          name: name.trim().slice(0, 160),
+          category: listingType === 'tutor' ? 'tutor' : category,
+          listingType,
+          area: area.trim().slice(0, 100),
+          address: address.trim().slice(0, 300),
+          phone: phone.trim().slice(0, 40),
+          whatsapp: (whatsapp.trim() || phone.trim()).slice(0, 40),
+          mapUrl: cleanMapUrl,
+          courseFee:
+            courseFee && Number.isFinite(parsedCourseFee)
+              ? Math.max(0, Math.min(parsedCourseFee, 5000000))
+              : 0,
+          feeLabel: feeLabel.trim().slice(0, 80),
+          hourlyFee:
+            hourlyFee && Number.isFinite(parsedHourlyFee)
+              ? Math.max(0, Math.min(parsedHourlyFee, 200000))
+              : 0,
+          hourlyNote: hourlyNote.trim().slice(0, 120),
+          studyType: studyType.trim().slice(0, 120),
+          headTeacher: headTeacher.trim().slice(0, 120),
+          batchSize: batchSize.trim().slice(0, 60),
+          schedule: schedule.trim().slice(0, 120),
+          facilities: splitClean(facilitiesText),
+          subjects: splitClean(subjectsText),
+          specialties: splitClean(specialtiesText),
+          description: description.trim().slice(0, 1200),
+          institutionPhoto,
+          headTeacherPhoto,
+        },
+        requestNote.trim().slice(0, 600)
+      );
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
-        setError('সংরক্ষণের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে লগআউট করে আবার Google লগিন করুন অথবা লিংক/তথ্য যাচাই করুন।');
+        setError('সংরক্ষণের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে লগআউট করে আবার Google লগিন করুন।');
       } else {
         setError('সংরক্ষণ করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
       }
@@ -150,9 +214,16 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
-          <h2 id="add-inst-title" className="text-lg font-bold">
-            নতুন শিক্ষাপ্রতিষ্ঠান যোগ করুন
-          </h2>
+          <div>
+            <h2 id="add-inst-title" className="text-lg font-bold">
+              {heading}
+            </h2>
+            {mode === 'create' && !isAdmin && (
+              <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                সুপার এডমিন যাচাই করে অনুমোদন করলে এটি সবার জন্য দেখা যাবে।
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -163,37 +234,132 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-5">
+          {/* Listing Type Toggle */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleSwitchListingType('institution')}
+              className={`min-h-[46px] rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                listingType === 'institution'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'border-slate-300 dark:border-[#2B403C] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
+              }`}
+            >
+              <Building2 className="w-4 h-4" />
+              শিক্ষাপ্রতিষ্ঠান / কোচিং
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchListingType('tutor')}
+              className={`min-h-[46px] rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                listingType === 'tutor'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'border-slate-300 dark:border-[#2B403C] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              ব্যক্তিগত শিক্ষক / স্যার
+            </button>
+          </div>
+
+          {/* WhatsApp & Mobile Number FIRST (as requested) */}
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/20 p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200 mb-1.5">
+                <MessageCircle className="w-3.5 h-3.5" />
+                WhatsApp / মোবাইল নাম্বার *
+              </label>
+              <input
+                type="tel"
+                required
+                maxLength={40}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="017XX-XXXXXX"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-emerald-900 dark:text-emerald-200 mb-1.5">
+                আলাদা WhatsApp নং (ঐচ্ছিক)
+              </label>
+              <input
+                type="tel"
+                maxLength={40}
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="একই হলে খালি রাখুন"
+                className={inputCls}
+              />
+            </div>
+          </div>
+
+          {/* Smart Round Photos Upload with Interactive Cropper */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <RoundImageUpload
+              label={listingType === 'tutor' ? 'প্রোফাইল / ব্যানার ছবি' : 'প্রতিষ্ঠানের ছবি (ক্রপসহ)'}
+              hint="ছবি বেছে নিয়ে ইচ্ছেমতো ক্রপ, জুম ও ঘোরান"
+              value={institutionPhoto}
+              onChange={setInstitutionPhoto}
+              shape="rounded"
+              initialPreset="card"
+              allowAspectSwitch={true}
+              maxSize={640}
+              maxChars={180000}
+            />
+            <RoundImageUpload
+              label={listingType === 'tutor' ? 'শিক্ষক / স্যারের গোল ছবি' : 'প্রধান শিক্ষক / স্যারের গোল ছবি'}
+              hint="কার্ডের এক কোণায় গোলাকার আকারে দেখা যাবে"
+              value={headTeacherPhoto}
+              onChange={setHeadTeacherPhoto}
+              shape="circle"
+              initialPreset="circle"
+              allowAspectSwitch={false}
+              maxSize={320}
+              maxChars={110000}
+            />
+          </div>
+
+          {/* Core Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1.5">প্রতিষ্ঠানের নাম *</label>
+              <label className="block text-xs font-semibold mb-1.5">
+                {listingType === 'tutor' ? 'শিক্ষকের / ব্যাচের নাম *' : 'প্রতিষ্ঠানের নাম *'}
+              </label>
               <input
                 type="text"
                 required
                 maxLength={160}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="যেমন: বরেন্দ্র সায়েন্স কোচিং সেন্টার"
+                placeholder={
+                  listingType === 'tutor'
+                    ? 'যেমন: মো: রাশেদুল ইসলাম — গণিত প্রাইভেট'
+                    : 'যেমন: বরেন্দ্র সায়েন্স কোচিং সেন্টার'
+                }
                 className={inputCls}
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">প্রতিষ্ঠানের ধরন *</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as InstitutionCategory)}
-                className={inputCls}
-              >
-                {CATEGORY_LIST.filter((c) => c.id !== 'all').map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {listingType === 'institution' && (
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">প্রতিষ্ঠানের ধরন *</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as InstitutionCategory)}
+                  className={inputCls}
+                >
+                  {CATEGORY_LIST.filter((c) => c.id !== 'all' && c.id !== 'tutor').map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            <div>
+            <div className={listingType === 'tutor' ? 'sm:col-span-2' : ''}>
               <label className="block text-xs font-semibold mb-1.5">এলাকা (রাজশাহী) *</label>
               <select value={area} onChange={(e) => setArea(e.target.value)} className={inputCls}>
                 {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((a) => (
@@ -217,40 +383,36 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">মোবাইল নাম্বার *</label>
-              <input
-                type="tel"
-                required
-                maxLength={40}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="017XX-XXXXXX"
-                className={inputCls}
+            <div className="sm:col-span-2 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">গুগল ম্যাপ লোকেশন লিংক (ঐচ্ছিক)</label>
+                <input
+                  type="url"
+                  maxLength={500}
+                  value={mapUrl}
+                  onChange={(e) => setMapUrl(e.target.value)}
+                  placeholder="https://maps.google.com/... অথবা নিচের ম্যাপে পিন বসান"
+                  className={inputCls}
+                />
+              </div>
+              <MapPinHelper
+                area={area}
+                mapUrl={mapUrl}
+                onApplyMapUrl={(url) => setMapUrl(url)}
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">শিক্ষক প্রধান / পরিচালক *</label>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1.5">
+                {listingType === 'tutor' ? 'শিক্ষকের নাম ও পদবি / যোগ্যতা *' : 'শিক্ষক প্রধান / পরিচালক *'}
+              </label>
               <input
                 type="text"
                 required
                 maxLength={120}
                 value={headTeacher}
                 onChange={(e) => setHeadTeacher(e.target.value)}
-                placeholder="নাম ও পদবি"
-                className={inputCls}
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1.5">গুগল ম্যাপ লোকেশন লিংক (ঐচ্ছিক)</label>
-              <input
-                type="url"
-                maxLength={500}
-                value={mapUrl}
-                onChange={(e) => setMapUrl(e.target.value)}
-                placeholder="https://maps.google.com/..."
+                placeholder="যেমন: মো: জুবায়ের আহমেদ (এম.এসসি, রাজশাহী বিশ্ববিদ্যালয়)"
                 className={inputCls}
               />
             </div>
@@ -263,7 +425,7 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
                 max={5000000}
                 value={courseFee}
                 onChange={(e) => setCourseFee(e.target.value)}
-                placeholder="যেমন: 2500"
+                placeholder="যেমন: 2000"
                 className={inputCls}
               />
             </div>
@@ -275,13 +437,13 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
                 maxLength={80}
                 value={feeLabel}
                 onChange={(e) => setFeeLabel(e.target.value)}
-                placeholder="মাসিক / সম্পূর্ণ কোর্স / বার্ষিক"
+                placeholder="মাসিক / প্রতি বিষয় / সম্পূর্ণ কোর্স"
                 className={inputCls}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5">ঘণ্টাভিত্তিক ফি (টাকা, ঐচ্ছিক)</label>
+              <label className="block text-xs font-semibold mb-1.5">ঘণ্টাভিত্তিক / প্রাইভেট রেট (টাকা)</label>
               <input
                 type="number"
                 min={0}
@@ -294,13 +456,13 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1.5">ঘণ্টাভিত্তিক নোট (ঐচ্ছিক)</label>
+              <label className="block text-xs font-semibold mb-1.5">ঘণ্টাভিত্তিক নোট</label>
               <input
                 type="text"
                 maxLength={120}
                 value={hourlyNote}
                 onChange={(e) => setHourlyNote(e.target.value)}
-                placeholder="একক প্রাইভেট / সলভ ক্লাস"
+                placeholder="হোম টিউশন / সলভ ক্লাস"
                 className={inputCls}
               />
             </div>
@@ -312,7 +474,7 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
                 maxLength={120}
                 value={studyType}
                 onChange={(e) => setStudyType(e.target.value)}
-                placeholder="অফলাইন / অনলাইন / আবাসিক"
+                placeholder="অফলাইন / অনলাইন / আবাসিক / হোম টিউটর"
                 className={inputCls}
               />
             </div>
@@ -324,7 +486,7 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
                 maxLength={60}
                 value={batchSize}
                 onChange={(e) => setBatchSize(e.target.value)}
-                placeholder="যেমন: সর্বোচ্চ ২০ জন"
+                placeholder="যেমন: সর্বোচ্চ ১৫ জন"
                 className={inputCls}
               />
             </div>
@@ -342,7 +504,7 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1.5">বিষয়সমূহ (কমা দিয়ে আলাদা করুন)</label>
+              <label className="block text-xs font-semibold mb-1.5">যেসব বিষয় পড়ানো হয় (কমা দিয়ে আলাদা করুন)</label>
               <input
                 type="text"
                 value={subjectsText}
@@ -353,12 +515,23 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
             </div>
 
             <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1.5">বিশেষত্ব / স্মার্ট সার্চ ট্যাগ (কমা দিয়ে লিখুন)</label>
+              <input
+                type="text"
+                value={specialtiesText}
+                onChange={(e) => setSpecialtiesText(e.target.value)}
+                placeholder="গণিত স্পেশাল, SSC বোর্ড প্রস্তুতি, কম খরচে ভালো পড়া"
+                className={inputCls}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold mb-1.5">সুযোগ-সুবিধা (কমা দিয়ে আলাদা করুন)</label>
               <input
                 type="text"
                 value={facilitiesText}
                 onChange={(e) => setFacilitiesText(e.target.value)}
-                placeholder="এসি ক্লাসরুম, সিসিটিভি, লেকচার শীট, মডেল টেস্ট"
+                placeholder="এসি ক্লাসরুম, লেকচার শীট, মডেল টেস্ট, সিসিটিভি"
                 className={inputCls}
               />
             </div>
@@ -370,10 +543,26 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
                 maxLength={1200}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="প্রতিষ্ঠানের বিশেষত্ব, সাফল্য ও অন্যান্য প্রয়োজনীয় তথ্য..."
+                placeholder="প্রতিষ্ঠান বা শিক্ষকের অভিজ্ঞতা, সাফল্য ও অন্যান্য প্রয়োজনীয় তথ্য..."
                 className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
+
+            {mode === 'edit_request' && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-amber-800 dark:text-amber-300 mb-1.5">
+                  কী পরিবর্তন করছেন? (সুপার এডমিনের জন্য নোট)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={600}
+                  value={requestNote}
+                  onChange={(e) => setRequestNote(e.target.value)}
+                  placeholder="যেমন: নতুন মোবাইল নম্বর ও আপডেট ফি যুক্ত করা হয়েছে..."
+                  className="w-full rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            )}
           </div>
 
           {error && (
@@ -395,7 +584,7 @@ export function AddInstitutionModal({ onClose, onSubmit }: Props) {
               disabled={saving}
               className="min-h-[44px] px-6 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold"
             >
-              {saving ? 'সংরক্ষণ হচ্ছে...' : 'প্রতিষ্ঠান যোগ করুন'}
+              {saving ? 'সংরক্ষণ হচ্ছে...' : submitLabel}
             </button>
           </div>
         </form>

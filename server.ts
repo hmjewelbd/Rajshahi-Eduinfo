@@ -208,18 +208,43 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
 - answer এবং explanation অবশ্যই স্পষ্ট ও সংক্ষিপ্ত বাংলায় দিন।
 - সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে প্রয়োজনীয় ইংরেজি বাক্য ব্যবহার করুন)।`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      system_instruction:
-        'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও বোর্ড প্রশ্নপত্র প্রণেতা। নির্ভুল, পরিষ্কার ও প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন।',
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: QUESTION_PAPER_SCHEMA,
-      },
-    });
+    let interaction;
+    try {
+      // Ultra-fast free-tier generation using gemini-helium with minimal thinking latency
+      interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও বোর্ড প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন।',
+        generation_config: {
+          thinking_level: 'minimal',
+        },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: QUESTION_PAPER_SCHEMA,
+        },
+      });
+    } catch (primaryErr) {
+      const msg = primaryErr instanceof Error ? primaryErr.message : '';
+      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
+        throw primaryErr;
+      }
+      // Fallback to ultra-fast free-tier flash-lite model if primary hits rate limit or transient delay
+      interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও বোর্ড প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন।',
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: QUESTION_PAPER_SCHEMA,
+        },
+      });
+    }
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) {

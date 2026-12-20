@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Building2,
+  Crown,
   ExternalLink,
   FileText,
   GitCompareArrows,
   LogIn,
-  LogOut,
   MapPin,
+  MessageCircle,
   Moon,
   Newspaper,
-  Phone,
   Plus,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Star,
   Sun,
   UserCheck,
@@ -28,28 +30,44 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 import {
   ADMIN_EMAIL,
+  APP_BRAND_NAME,
   buildMapsUrl,
+  buildWhatsAppUrl,
   CATEGORY_LABELS,
   CATEGORY_LIST,
+  DEFAULT_PAYMENT_SETTINGS,
+  DEFAULT_SITE_SETTINGS,
   formatTaka,
   RAJSHAHI_AREAS,
+  STUDY_TYPE_FILTERS,
+  SUBJECT_FILTERS,
   toBengaliDigits,
   type AppTab,
+  type EditRequest,
   type Institution,
   type InstitutionCategory,
   type NewsArticle,
+  type PaymentMethod,
+  type PaymentRequest,
+  type PaymentSettings,
+  type PlanId,
   type QuestionPaper,
   type Review,
+  type SiteSettings,
   type StudyNote,
+  type UserSubscription,
 } from './types';
 import {
   getInstitutionImage,
@@ -59,14 +77,23 @@ import {
   SAMPLE_NOTES,
   SAMPLE_REVIEWS,
 } from './data/seedData';
+import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
 import { InstitutionModal } from './components/InstitutionModal';
-import { AddInstitutionModal, type NewInstitutionInput } from './components/AddInstitutionModal';
+import {
+  AddInstitutionModal,
+  type InstitutionFormMode,
+  type NewInstitutionInput,
+} from './components/AddInstitutionModal';
 import { CompareView } from './components/CompareView';
 import { NotesView, type NewNoteInput } from './components/NotesView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QuestionGeneratorView } from './components/QuestionGeneratorView';
 import { NewsView, type NewNewsInput } from './components/NewsView';
+import { AdminPanelModal, type AdminTab } from './components/AdminPanelModal';
+import { PaymentModal } from './components/PaymentModal';
+import { UserProfileModal } from './components/UserProfileModal';
+import { SiteFooter } from './components/SiteFooter';
 
 const LOCAL_KEYS = {
   institutions: 'rajshahi_local_institutions',
@@ -102,6 +129,7 @@ function InstitutionCard({
   avgRating,
   reviewCount,
   isCompared,
+  isAdmin,
   onSelect,
   onToggleCompare,
 }: {
@@ -109,21 +137,34 @@ function InstitutionCard({
   avgRating: number;
   reviewCount: number;
   isCompared: boolean;
+  isAdmin: boolean;
   onSelect: () => void;
   onToggleCompare: () => void;
 }) {
   const [imgError, setImgError] = useState(false);
+  const coverSrc =
+    institution.institutionPhoto || getInstitutionImage(institution.imageKey, institution.category);
+  const waHref = buildWhatsAppUrl(
+    institution.whatsapp || institution.phone,
+    `আসসালামু আলাইকুম, ${APP_BRAND_NAME} থেকে ${institution.name} সম্পর্কে জানতে চাই।`
+  );
 
   return (
-    <article className="group rounded-2xl overflow-hidden border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex flex-col hover:border-teal-600/60 dark:hover:border-teal-400/50 transition-colors">
+    <article
+      className={`group rounded-2xl overflow-hidden border flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+        isAdmin
+          ? 'border-amber-300/80 dark:border-amber-800/60 bg-white dark:bg-[#1B160F] hover:border-amber-500'
+          : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] hover:border-teal-600/65 dark:hover:border-teal-400/55'
+      }`}
+    >
       <button
         type="button"
         onClick={onSelect}
-        className="relative h-40 w-full overflow-hidden bg-teal-950/15 text-left"
+        className="relative h-44 w-full overflow-hidden bg-teal-950/15 text-left"
       >
         {!imgError ? (
           <img
-            src={getInstitutionImage(institution.imageKey, institution.category)}
+            src={coverSrc}
             alt={institution.name}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
@@ -134,7 +175,24 @@ function InstitutionCard({
             {institution.name}
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+
+        {institution.isFeatured && (
+          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-lg bg-amber-500 text-white text-[10px] font-bold">
+            ফিচার্ড
+          </span>
+        )}
+
+        {/* Round Head Teacher / Sir avatar in the corner of the institution photo */}
+        {institution.headTeacherPhoto && (
+          <img
+            src={institution.headTeacherPhoto}
+            alt={institution.headTeacher}
+            title={institution.headTeacher}
+            className="absolute top-2.5 right-2.5 w-12 h-12 rounded-full object-cover ring-2 ring-white shadow-md bg-white"
+          />
+        )}
+
         <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs text-white/95">
           <span className="truncate font-medium">
             {CATEGORY_LABELS[institution.category]} · {institution.area}
@@ -180,6 +238,12 @@ function InstitutionCard({
             </p>
           </div>
 
+          {institution.subjects && institution.subjects.length > 0 && (
+            <p className="text-[11px] font-medium text-teal-800 dark:text-teal-300 truncate">
+              {institution.subjects.slice(0, 4).join(' · ')}
+            </p>
+          )}
+
           {institution.hourlyFee && institution.hourlyFee > 0 ? (
             <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
               ঘণ্টাভিত্তিক: <span className="font-semibold text-slate-800 dark:text-slate-200">{formatTaka(institution.hourlyFee)}/ঘণ্টা</span>
@@ -191,42 +255,60 @@ function InstitutionCard({
           ) : null}
         </div>
 
-        <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] flex items-center gap-2">
+        {/* Action order: বিস্তারিত → WhatsApp → Google Map → তুলনা */}
+        <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] grid grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={onSelect}
-            className="flex-1 min-h-[40px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            className="btn-cta-hover min-h-[40px] px-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold flex items-center justify-center whitespace-nowrap"
           >
             বিস্তারিত
           </button>
-          <button
-            type="button"
-            onClick={onToggleCompare}
-            className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
-              isCompared
-                ? 'bg-amber-600 text-white border-amber-600'
-                : 'border-slate-300 dark:border-[#2B403C] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28]'
-            }`}
-          >
-            <GitCompareArrows className="w-3.5 h-3.5" />
-            {isCompared ? 'যুক্ত' : 'তুলনা'}
-          </button>
+          {waHref ? (
+            <a
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${institution.name} WhatsApp`}
+              title="WhatsApp"
+              className="btn-wa-hover min-h-[40px] px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">WhatsApp</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="WhatsApp নম্বর নেই"
+              className="min-h-[40px] px-1.5 rounded-xl bg-slate-100 dark:bg-[#1C2B28] text-slate-400 text-[11px] flex items-center justify-center opacity-50 cursor-not-allowed"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          )}
           <a
             href={buildMapsUrl(institution.name, institution.area, institution.mapUrl)}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`${institution.name} গুগল ম্যাপ`}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-[#2B403C] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28] transition-colors"
+            aria-label={`${institution.name} Google Map`}
+            title="Google Map"
+            className="btn-map-hover min-h-[40px] px-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
           >
-            <ExternalLink className="w-4 h-4" />
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">ম্যাপ</span>
           </a>
-          <a
-            href={`tel:${institution.phone.replace(/\s+/g, '')}`}
-            aria-label={`${institution.name} কল করুন`}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-[#2B403C] text-teal-700 dark:text-teal-300 hover:bg-slate-100 dark:hover:bg-[#1C2B28] transition-colors"
+          <button
+            type="button"
+            onClick={onToggleCompare}
+            className={`btn-cmp-hover min-h-[40px] px-1.5 rounded-xl text-[11px] font-semibold border flex items-center justify-center gap-1 whitespace-nowrap ${
+              isCompared
+                ? 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700'
+                : 'border-amber-300 dark:border-amber-800/80 text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/35'
+            }`}
           >
-            <Phone className="w-4 h-4" />
-          </a>
+            <GitCompareArrows className="w-3.5 h-3.5 shrink-0" />
+            <span>{isCompared ? 'যুক্ত' : 'তুলনা'}</span>
+          </button>
         </div>
       </div>
     </article>
@@ -243,15 +325,20 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Data from Firestore
+  // Public + remote data from Firestore
   const [remoteInstitutions, setRemoteInstitutions] = useState<Institution[]>([]);
   const [remoteReviews, setRemoteReviews] = useState<Review[]>([]);
   const [remoteNotes, setRemoteNotes] = useState<StudyNote[]>([]);
   const [remoteNews, setRemoteNews] = useState<NewsArticle[]>([]);
   const [remotePapers, setRemotePapers] = useState<QuestionPaper[]>([]);
+  const [editRequests, setEditRequests] = useState<EditRequest[]>([]);
+  const [payments, setPayments] = useState<PaymentRequest[]>([]);
+  const [subscription, setSubscription] = useState<UserSubscription | null>(null);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-  // Local device persistence (for Android APK / offline / guest users)
+  // Local device persistence (Android APK / offline / guest drafts)
   const [localInstitutions, setLocalInstitutions] = useState<Institution[]>(() =>
     readLocal<Institution>(LOCAL_KEYS.institutions)
   );
@@ -268,29 +355,39 @@ export default function App() {
     readLocal<QuestionPaper>(LOCAL_KEYS.papers)
   );
 
-  // Directory filters
+  // Smart search & filters
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | InstitutionCategory>('all');
   const [selectedArea, setSelectedArea] = useState('সকল এলাকা');
-  const [sortBy, setSortBy] = useState<'default' | 'fee_asc' | 'rating_desc'>('default');
+  const [selectedSubject, setSelectedSubject] = useState('সকল বিষয়');
+  const [selectedStudyType, setSelectedStudyType] = useState('সকল ধরন');
+  const [maxFee, setMaxFee] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc'>('default');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   // Compare list (up to 3)
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
   // Modals & toast
   const [selectedInstitution, setSelectedInstitution] = useState<Institution | null>(null);
-  const [showAddInstitution, setShowAddInstitution] = useState(false);
+  const [instFormState, setInstFormState] = useState<{
+    open: boolean;
+    mode: InstitutionFormMode;
+    target: Institution | null;
+  }>({ open: false, mode: 'create', target: null });
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('pending');
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const isAdmin = Boolean(
-    user && user.emailVerified && user.email === ADMIN_EMAIL
-  );
+  const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3200);
+    }, 3600);
   }, []);
 
   // Theme sync
@@ -308,17 +405,19 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Initial public catalog fetch (bounded queries matching hardened security rules)
+  // Initial public catalog fetch (read-only accessible without login!)
   useEffect(() => {
     let active = true;
     async function loadPublicCatalog() {
       setLoadingCatalog(true);
       try {
-        const [instSnap, revSnap, noteSnap, newsSnap] = await Promise.all([
-          getDocs(query(collection(db, 'institutions'), limit(80))),
-          getDocs(query(collection(db, 'reviews'), limit(150))),
+        const [instSnap, revSnap, noteSnap, newsSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
+          getDocs(query(collection(db, 'institutions'), limit(120))),
+          getDocs(query(collection(db, 'reviews'), limit(200))),
           getDocs(query(collection(db, 'notes'), limit(80))),
           getDocs(query(collection(db, 'news'), limit(50))),
+          getDoc(doc(db, 'settings', 'payment')).catch(() => null),
+          getDoc(doc(db, 'settings', 'site')).catch(() => null),
         ]);
 
         if (!active) return;
@@ -334,6 +433,20 @@ export default function App() {
         setRemoteNews(
           newsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsArticle, 'id'>) }))
         );
+        if (paySettingsSnap && paySettingsSnap.exists()) {
+          const ps = paySettingsSnap.data() as Partial<PaymentSettings>;
+          setPaymentSettings({
+            ...DEFAULT_PAYMENT_SETTINGS,
+            ...ps,
+          });
+        }
+        if (siteSettingsSnap && siteSettingsSnap.exists()) {
+          const ss = siteSettingsSnap.data() as Partial<SiteSettings>;
+          setSiteSettings({
+            ...DEFAULT_SITE_SETTINGS,
+            ...ss,
+          });
+        }
       } catch (err) {
         console.error('Public catalog load error:', err);
       } finally {
@@ -346,44 +459,85 @@ export default function App() {
     };
   }, []);
 
-  // Load private saved papers for signed-in user
+  // Load private saved papers, edit requests, payments, and subscription for signed-in user / Super Admin
   useEffect(() => {
     if (!authReady || !user) {
       setRemotePapers([]);
+      setEditRequests([]);
+      setPayments([]);
+      setSubscription(null);
       return;
     }
     let active = true;
-    async function loadPapers() {
+    async function loadUserScopedData() {
       if (!user) return;
       try {
-        const snap = await getDocs(
-          query(
-            collection(db, 'savedPapers'),
-            where('ownerId', '==', user.uid),
-            limit(30)
-          )
-        );
+        const paperQ = query(collection(db, 'savedPapers'), where('ownerId', '==', user.uid), limit(40));
+        const editQ = isAdmin
+          ? query(collection(db, 'editRequests'), limit(100))
+          : query(collection(db, 'editRequests'), where('requesterId', '==', user.uid), limit(50));
+        const payQ = isAdmin
+          ? query(collection(db, 'payments'), limit(100))
+          : query(collection(db, 'payments'), where('userId', '==', user.uid), limit(50));
+
+        const [paperSnap, editSnap, paySnap, subSnap] = await Promise.all([
+          getDocs(paperQ),
+          getDocs(editQ),
+          getDocs(payQ),
+          getDoc(doc(db, 'subscriptions', user.uid)).catch(() => null),
+        ]);
+
         if (!active) return;
         setRemotePapers(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuestionPaper, 'id'>) }))
+          paperSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<QuestionPaper, 'id'>) }))
         );
+        setEditRequests(
+          editSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EditRequest, 'id'>) }))
+        );
+        setPayments(
+          paySnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRequest, 'id'>) }))
+        );
+        if (subSnap && subSnap.exists()) {
+          setSubscription(subSnap.data() as UserSubscription);
+        } else {
+          setSubscription(null);
+        }
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, 'savedPapers');
+        console.error('User data load error:', err);
       }
     }
-    void loadPapers().catch(() => {
-      // handled in log
-    });
+    void loadUserScopedData();
     return () => {
       active = false;
     };
-  }, [authReady, user]);
+  }, [authReady, user, isAdmin]);
 
-  // Combined lists (local device + remote Firestore entries appear first, followed by starter Rajshahi reference entries)
-  const institutions = useMemo(
+  // All institutions (including pending/rejected for Admin & owner)
+  const allManagedInstitutions = useMemo(
     () => [...localInstitutions, ...remoteInstitutions, ...SAMPLE_INSTITUTIONS],
     [localInstitutions, remoteInstitutions]
   );
+
+  // Publicly visible institutions (ONLY approved + legacy records missing status)
+  const institutions = useMemo(
+    () =>
+      allManagedInstitutions.filter((inst) => !inst.status || inst.status === 'approved'),
+    [allManagedInstitutions]
+  );
+
+  const myInstitutions = useMemo(() => {
+    if (!user) return [];
+    return allManagedInstitutions.filter((inst) => !inst.isSample && inst.ownerId === user.uid);
+  }, [allManagedInstitutions, user]);
+
+  const adminPendingCount = useMemo(() => {
+    if (!isAdmin) return 0;
+    const pInst = remoteInstitutions.filter((i) => i.status === 'pending').length;
+    const pEdit = editRequests.filter((r) => r.status === 'pending').length;
+    const pPay = payments.filter((p) => p.status === 'pending').length;
+    return pInst + pEdit + pPay;
+  }, [isAdmin, remoteInstitutions, editRequests, payments]);
+
   const allReviews = useMemo(
     () => [...localReviews, ...remoteReviews, ...SAMPLE_REVIEWS],
     [localReviews, remoteReviews]
@@ -410,41 +564,49 @@ export default function App() {
     return map;
   }, [allReviews]);
 
-  const filteredInstitutions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = institutions.filter((inst) => {
+  const smartSearchOutput = useMemo(() => {
+    const preFiltered = institutions.filter((inst) => {
       if (selectedCategory !== 'all' && inst.category !== selectedCategory) return false;
       if (selectedArea !== 'সকল এলাকা' && inst.area !== selectedArea) return false;
-      if (!q) return true;
-      return (
-        inst.name.toLowerCase().includes(q) ||
-        inst.area.toLowerCase().includes(q) ||
-        inst.address.toLowerCase().includes(q) ||
-        inst.headTeacher.toLowerCase().includes(q) ||
-        (inst.subjects || []).some((s) => s.toLowerCase().includes(q)) ||
-        (inst.facilities || []).some((f) => f.toLowerCase().includes(q))
-      );
+      if (selectedSubject !== 'সকল বিষয়') {
+        const subKey = selectedSubject.toLowerCase().split('/')[0].trim();
+        const combined = [...(inst.subjects || []), ...(inst.specialties || []), inst.description || '']
+          .join(' ')
+          .toLowerCase();
+        if (!combined.includes(subKey)) return false;
+      }
+      if (selectedStudyType !== 'সকল ধরন') {
+        const st = `${inst.studyType || ''} ${inst.hourlyNote || ''}`.toLowerCase();
+        if (!st.includes(selectedStudyType.toLowerCase())) return false;
+      }
+      if (maxFee > 0) {
+        const fee = inst.courseFee && inst.courseFee > 0 ? inst.courseFee : 0;
+        if (fee === 0 || fee > maxFee) return false;
+      }
+      return true;
     });
 
-    if (sortBy === 'fee_asc') {
-      return [...list].sort((a, b) => (a.courseFee || 9999999) - (b.courseFee || 9999999));
-    }
-    if (sortBy === 'rating_desc') {
-      const avg = (id: string) => {
-        const rs = reviewsByInst[id] || [];
-        return rs.length ? rs.reduce((s, r) => s + r.rating, 0) / rs.length : 0;
-      };
-      return [...list].sort((a, b) => avg(b.id) - avg(a.id));
-    }
-    return list;
-  }, [institutions, selectedCategory, selectedArea, searchQuery, sortBy, reviewsByInst]);
+    return runSmartSearch(preFiltered, searchQuery, reviewsByInst, sortBy);
+  }, [
+    institutions,
+    selectedCategory,
+    selectedArea,
+    selectedSubject,
+    selectedStudyType,
+    maxFee,
+    searchQuery,
+    sortBy,
+    reviewsByInst,
+  ]);
+
+  const filteredInstitutions = smartSearchOutput.results;
 
   const comparedInstitutions = useMemo(
     () => institutions.filter((i) => compareIds.includes(i.id)),
     [institutions, compareIds]
   );
 
-  // Handlers
+  // Auth helpers
   async function handleLogin() {
     try {
       await signInWithPopup(auth, googleProvider);
@@ -457,9 +619,9 @@ export default function App() {
         code === 'auth/operation-not-supported-in-this-environment' ||
         code === 'auth/unauthorized-domain'
       ) {
-        showToast('এই মোবাইল অ্যাপে Google লগিন বন্ধ আছে — তবুও আপনার তথ্য সরাসরি এই ফোনে সংরক্ষিত হবে!');
+        showToast('এই ব্রাউজার/অ্যাপে Google লগিন বন্ধ আছে।');
       } else {
-        showToast('লগিন বাতিল হয়েছে। লগিন ছাড়াই এই ডিভাইসে তথ্য যোগ করতে পারবেন।');
+        showToast('লগিন বাতিল হয়েছে।');
       }
     }
   }
@@ -467,6 +629,8 @@ export default function App() {
   async function handleLogout() {
     try {
       await signOut(auth);
+      setShowAdminPanel(false);
+      setShowProfileModal(false);
       showToast('লগআউট সম্পন্ন হয়েছে।');
     } catch {
       showToast('লগআউট করতে সমস্যা হয়েছে।');
@@ -489,7 +653,7 @@ export default function App() {
   }
 
   const LOCAL_SAVED_TOAST =
-    'এই ডিভাইসে সংরক্ষিত হয়েছে! সব ডিভাইসে সিঙ্ক করতে ওয়েব ভার্সনে Google লগিন করুন।';
+    'এই ডিভাইসে সংরক্ষিত হয়েছে! অনুমোদনের জন্য জমা দিতে Google লগিন করুন।';
 
   function normalizeHttpUrl(raw?: string): string {
     const cleaned = (raw || '').replace(/[\r\n]+/g, '').trim();
@@ -504,6 +668,46 @@ export default function App() {
       .map((s) => String(s || '').trim().slice(0, 100))
       .filter(Boolean)
       .slice(0, 16);
+  }
+
+  function buildInstitutionPayload(data: NewInstitutionInput) {
+    const imageKey =
+      data.category === 'coaching'
+        ? 'coaching'
+        : data.category === 'university'
+        ? 'hero'
+        : 'campus';
+    return {
+      name: data.name.trim().slice(0, 160),
+      category: data.category,
+      listingType: data.listingType,
+      area: data.area.trim().slice(0, 100),
+      address: data.address.trim().slice(0, 300),
+      phone: data.phone.trim().slice(0, 40),
+      whatsapp: (data.whatsapp || data.phone).trim().slice(0, 40),
+      mapUrl: normalizeHttpUrl(data.mapUrl),
+      courseFee:
+        typeof data.courseFee === 'number' && Number.isFinite(data.courseFee)
+          ? Math.max(0, Math.min(data.courseFee, 5000000))
+          : 0,
+      feeLabel: (data.feeLabel || '').trim().slice(0, 80),
+      hourlyFee:
+        typeof data.hourlyFee === 'number' && Number.isFinite(data.hourlyFee)
+          ? Math.max(0, Math.min(data.hourlyFee, 200000))
+          : 0,
+      hourlyNote: (data.hourlyNote || '').trim().slice(0, 120),
+      studyType: (data.studyType || '').trim().slice(0, 120),
+      headTeacher: data.headTeacher.trim().slice(0, 120),
+      batchSize: (data.batchSize || '').trim().slice(0, 60),
+      schedule: (data.schedule || '').trim().slice(0, 120),
+      facilities: sanitizeStringList(data.facilities),
+      subjects: sanitizeStringList(data.subjects),
+      specialties: sanitizeStringList(data.specialties),
+      description: (data.description || '').trim().slice(0, 1200),
+      imageKey,
+      institutionPhoto: data.institutionPhoto || '',
+      headTeacherPhoto: data.headTeacherPhoto || '',
+    };
   }
 
   async function addDocWithTokenRetry(collectionName: string, payload: Record<string, unknown>) {
@@ -523,35 +727,74 @@ export default function App() {
     }
   }
 
-  async function handleAddInstitution(data: NewInstitutionInput) {
-    const imageKey =
-      data.category === 'coaching'
-        ? 'coaching'
-        : data.category === 'university'
-        ? 'hero'
-        : 'campus';
-    const cleanMapUrl = normalizeHttpUrl(data.mapUrl);
-    const cleanFacilities = sanitizeStringList(data.facilities);
-    const cleanSubjects = sanitizeStringList(data.subjects);
-    const safeCourseFee =
-      typeof data.courseFee === 'number' && Number.isFinite(data.courseFee)
-        ? Math.max(0, Math.min(data.courseFee, 5000000))
-        : 0;
-    const safeHourlyFee =
-      typeof data.hourlyFee === 'number' && Number.isFinite(data.hourlyFee)
-        ? Math.max(0, Math.min(data.hourlyFee, 200000))
-        : 0;
+  // Handle Institution Create / Admin Edit / User Edit Request
+  async function handleInstitutionFormSubmit(data: NewInstitutionInput, requestNote?: string) {
+    const clean = buildInstitutionPayload(data);
 
+    // Super Admin Direct Edit
+    if (instFormState.mode === 'admin_edit' && instFormState.target) {
+      if (!isAdmin) {
+        showToast('শুধুমাত্র সুপার এডমিন সরাসরি তথ্য পরিবর্তন করতে পারবেন।');
+        return;
+      }
+      const target = instFormState.target;
+      const payload = {
+        ...clean,
+        ownerId: target.ownerId,
+        status: target.status || 'approved',
+        isFeatured: Boolean(target.isFeatured),
+        createdAt: target.createdAt,
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        await updateDoc(doc(db, 'institutions', target.id), payload);
+        setRemoteInstitutions((prev) =>
+          prev.map((i) => (i.id === target.id ? { ...i, ...clean } : i))
+        );
+        showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `institutions/${target.id}`);
+      }
+      return;
+    }
+
+    // Logged-in User Edit Request
+    if (instFormState.mode === 'edit_request' && instFormState.target) {
+      if (!user) {
+        showToast('এডিট রিকোয়েস্ট পাঠাতে Google লগিন করুন।');
+        return;
+      }
+      const target = instFormState.target;
+      const reqPayload = {
+        institutionId: target.id,
+        institutionName: target.name.slice(0, 160),
+        requesterId: user.uid,
+        requesterName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
+        note: (requestNote || '').slice(0, 600),
+        changes: clean,
+        status: 'pending' as const,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        const ref = await addDocWithTokenRetry('editRequests', reqPayload);
+        setEditRequests((prev) => [
+          { id: ref.id, ...reqPayload, createdAt: null, updatedAt: null },
+          ...prev,
+        ]);
+        showToast('এডিট রিকোয়েস্ট সুপার এডমিনের কাছে পাঠানো হয়েছে!');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'editRequests');
+      }
+      return;
+    }
+
+    // Create new institution / teacher application
     if (!user) {
       const localItem: Institution = {
         id: `local-${Date.now()}`,
-        ...data,
-        mapUrl: cleanMapUrl,
-        courseFee: safeCourseFee,
-        hourlyFee: safeHourlyFee,
-        facilities: cleanFacilities,
-        subjects: cleanSubjects,
-        imageKey,
+        ...clean,
+        status: 'approved',
         ownerId: 'local-device',
         createdByName: 'এই ডিভাইস',
       };
@@ -564,25 +807,11 @@ export default function App() {
       return;
     }
 
+    const initialStatus = isAdmin ? 'approved' : 'pending';
     const payload = {
-      name: data.name.trim().slice(0, 160),
-      category: data.category,
-      area: data.area.trim().slice(0, 100),
-      address: data.address.trim().slice(0, 300),
-      phone: data.phone.trim().slice(0, 40),
-      mapUrl: cleanMapUrl,
-      courseFee: safeCourseFee,
-      feeLabel: (data.feeLabel || '').trim().slice(0, 80),
-      hourlyFee: safeHourlyFee,
-      hourlyNote: (data.hourlyNote || '').trim().slice(0, 120),
-      studyType: (data.studyType || '').trim().slice(0, 120),
-      headTeacher: data.headTeacher.trim().slice(0, 120),
-      batchSize: (data.batchSize || '').trim().slice(0, 60),
-      schedule: (data.schedule || '').trim().slice(0, 120),
-      facilities: cleanFacilities,
-      subjects: cleanSubjects,
-      description: (data.description || '').trim().slice(0, 1200),
-      imageKey,
+      ...clean,
+      status: initialStatus,
+      isFeatured: false,
       ownerId: user.uid,
       createdByName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
       createdAt: serverTimestamp(),
@@ -592,20 +821,69 @@ export default function App() {
       const ref = await addDocWithTokenRetry('institutions', payload);
       const created: Institution = {
         id: ref.id,
-        ...data,
-        mapUrl: cleanMapUrl,
-        courseFee: safeCourseFee,
-        hourlyFee: safeHourlyFee,
-        facilities: cleanFacilities,
-        subjects: cleanSubjects,
-        imageKey: payload.imageKey,
+        ...clean,
+        status: initialStatus,
+        isFeatured: false,
         ownerId: user.uid,
         createdByName: payload.createdByName,
       };
       setRemoteInstitutions((prev) => [created, ...prev]);
-      showToast('নতুন শিক্ষাপ্রতিষ্ঠান যুক্ত হয়েছে!');
+      showToast(
+        isAdmin
+          ? 'নতুন তথ্য সরাসরি প্রকাশিত হয়েছে!'
+          : 'আবেদন জমা হয়েছে! সুপার এডমিন অনুমোদন করলে এটি সবার জন্য দেখা যাবে।'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'institutions');
+    }
+  }
+
+  async function handleApproveInstitution(inst: Institution) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'institutions', inst.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteInstitutions((prev) =>
+        prev.map((i) => (i.id === inst.id ? { ...i, status: 'approved' } : i))
+      );
+      showToast(`“${inst.name}” অনুমোদিত হয়েছে!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `institutions/${inst.id}`);
+    }
+  }
+
+  async function handleRejectInstitution(inst: Institution) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'institutions', inst.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteInstitutions((prev) =>
+        prev.map((i) => (i.id === inst.id ? { ...i, status: 'rejected' } : i))
+      );
+      showToast(`“${inst.name}” প্রত্যাখ্যান করা হয়েছে।`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `institutions/${inst.id}`);
+    }
+  }
+
+  async function handleToggleFeatured(inst: Institution) {
+    if (!isAdmin) return;
+    const nextVal = !inst.isFeatured;
+    try {
+      await updateDoc(doc(db, 'institutions', inst.id), {
+        isFeatured: nextVal,
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteInstitutions((prev) =>
+        prev.map((i) => (i.id === inst.id ? { ...i, isFeatured: nextVal } : i))
+      );
+      showToast(nextVal ? 'ফিচার্ড হিসেবে চিহ্নিত করা হয়েছে!' : 'ফিচার্ড থেকে সরানো হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `institutions/${inst.id}`);
     }
   }
 
@@ -621,14 +899,179 @@ export default function App() {
       showToast('প্রতিষ্ঠানটি মুছে ফেলা হয়েছে।');
       return;
     }
+    if (!isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন ডাটাবেস থেকে তথ্য মুছতে পারবেন।');
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'institutions', id));
       setRemoteInstitutions((prev) => prev.filter((i) => i.id !== id));
       setCompareIds((prev) => prev.filter((cid) => cid !== id));
       setSelectedInstitution(null);
-      showToast('প্রতিষ্ঠানটি মুছে ফেলা হয়েছে।');
+      showToast('প্রতিষ্ঠানটি স্থায়ীভাবে মুছে ফেলা হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `institutions/${id}`);
+    }
+  }
+
+  async function handleApproveEditRequest(req: EditRequest) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'institutions', req.institutionId), {
+        ...req.changes,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'editRequests', req.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteInstitutions((prev) =>
+        prev.map((i) => (i.id === req.institutionId ? { ...i, ...req.changes } : i))
+      );
+      setEditRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'approved' } : r))
+      );
+      showToast('এডিট রিকোয়েস্ট অনুমোদিত ও তথ্য আপডেট হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `editRequests/${req.id}`);
+    }
+  }
+
+  async function handleRejectEditRequest(req: EditRequest) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'editRequests', req.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setEditRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'rejected' } : r))
+      );
+      showToast('এডিট রিকোয়েস্ট প্রত্যাখ্যান করা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `editRequests/${req.id}`);
+    }
+  }
+
+  async function handleSubmitPayment(input: {
+    planId: PlanId;
+    amount: number;
+    method: PaymentMethod;
+    senderNumber: string;
+    trxId: string;
+  }) {
+    if (!user) return;
+    const payload = {
+      userId: user.uid,
+      userName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
+      planId: input.planId,
+      amount: input.amount,
+      method: input.method,
+      senderNumber: input.senderNumber,
+      trxId: input.trxId,
+      status: 'pending' as const,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      const ref = await addDocWithTokenRetry('payments', payload);
+      setPayments((prev) => [
+        { id: ref.id, ...payload, createdAt: null, updatedAt: null },
+        ...prev,
+      ]);
+      showToast('পেমেন্ট আবেদন জমা হয়েছে! যাচাই শেষে প্রো চালু হবে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'payments');
+    }
+  }
+
+  async function handleApprovePayment(pay: PaymentRequest) {
+    if (!isAdmin) return;
+    const days = pay.planId === 'pro_yearly' ? 365 : 30;
+    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      await updateDoc(doc(db, 'payments', pay.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'subscriptions', pay.userId), {
+        userId: pay.userId,
+        planId: pay.planId,
+        status: 'active',
+        expiresAt,
+        updatedAt: serverTimestamp(),
+      });
+      setPayments((prev) =>
+        prev.map((p) => (p.id === pay.id ? { ...p, status: 'approved' } : p))
+      );
+      if (user && pay.userId === user.uid) {
+        setSubscription({ userId: pay.userId, planId: pay.planId, status: 'active', expiresAt });
+      }
+      showToast(`“${pay.userName}” এর প্রো প্ল্যান চালু করা হয়েছে!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `payments/${pay.id}`);
+    }
+  }
+
+  async function handleRejectPayment(pay: PaymentRequest) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'payments', pay.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setPayments((prev) =>
+        prev.map((p) => (p.id === pay.id ? { ...p, status: 'rejected' } : p))
+      );
+      showToast('পেমেন্ট আবেদন বাতিল করা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `payments/${pay.id}`);
+    }
+  }
+
+  async function handleSavePaymentSettings(nextSettings: PaymentSettings) {
+    if (!isAdmin) return;
+    try {
+      await setDoc(doc(db, 'settings', 'payment'), {
+        bkashNumber: nextSettings.bkashNumber.trim().slice(0, 30),
+        nagadNumber: nextSettings.nagadNumber.trim().slice(0, 30),
+        rocketNumber: nextSettings.rocketNumber.trim().slice(0, 30),
+        monthlyPrice: Math.max(1, Number(nextSettings.monthlyPrice) || 99),
+        yearlyPrice: Math.max(1, Number(nextSettings.yearlyPrice) || 799),
+        instructions: nextSettings.instructions.trim().slice(0, 600),
+        updatedAt: serverTimestamp(),
+      });
+      setPaymentSettings(nextSettings);
+      showToast('বিকাশ / নগদ / রকেট সেটিংস সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/payment');
+    }
+  }
+
+  async function handleSaveSiteSettings(nextSettings: SiteSettings) {
+    if (!isAdmin) return;
+    const cleanSettings: SiteSettings = {
+      tagline: nextSettings.tagline.trim().slice(0, 160),
+      aboutText: nextSettings.aboutText.trim().slice(0, 600),
+      supportPhone: nextSettings.supportPhone.trim().slice(0, 40),
+      supportWhatsapp: nextSettings.supportWhatsapp.trim().slice(0, 40),
+      supportEmail: nextSettings.supportEmail.trim().slice(0, 120),
+      officeAddress: nextSettings.officeAddress.trim().slice(0, 240),
+      officeHours: nextSettings.officeHours.trim().slice(0, 120),
+      facebookUrl: normalizeHttpUrl(nextSettings.facebookUrl).slice(0, 300),
+      youtubeUrl: normalizeHttpUrl(nextSettings.youtubeUrl).slice(0, 300),
+      noticeText: nextSettings.noticeText.trim().slice(0, 300),
+      copyrightText: nextSettings.copyrightText.trim().slice(0, 160),
+    };
+    try {
+      await setDoc(doc(db, 'settings', 'site'), {
+        ...cleanSettings,
+        updatedAt: serverTimestamp(),
+      });
+      setSiteSettings(cleanSettings);
+      showToast('ফুটার ও সাইট তথ্য সফলভাবে সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/site');
     }
   }
 
@@ -649,7 +1092,7 @@ export default function App() {
         writeLocal(LOCAL_KEYS.reviews, next);
         return next;
       });
-      showToast(LOCAL_SAVED_TOAST);
+      showToast('রিভিউ এই ডিভাইসে সংরক্ষিত হয়েছে! সবার জন্য প্রকাশ করতে Google লগিন করুন।');
       return;
     }
 
@@ -664,7 +1107,7 @@ export default function App() {
       updatedAt: serverTimestamp(),
     };
     try {
-      const ref = await addDoc(collection(db, 'reviews'), payload);
+      const ref = await addDocWithTokenRetry('reviews', payload);
       setRemoteReviews((prev) => [
         {
           id: ref.id,
@@ -677,7 +1120,7 @@ export default function App() {
         },
         ...prev,
       ]);
-      showToast('আপনার রিভিউ সংরক্ষিত হয়েছে!');
+      showToast('আপনার রিভিউ প্রকাশিত হয়েছে!');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'reviews');
     }
@@ -838,7 +1281,7 @@ export default function App() {
         writeLocal(LOCAL_KEYS.papers, next);
         return next;
       });
-      showToast(LOCAL_SAVED_TOAST);
+      showToast('এই ডিভাইসে সংরক্ষিত হয়েছে!');
       return localId;
     }
 
@@ -894,22 +1337,88 @@ export default function App() {
     { id: 'news', label: 'শিক্ষা নিউজ', shortLabel: 'নিউজ', icon: Newspaper },
   ];
 
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    selectedCategory !== 'all' ||
+    selectedArea !== 'সকল এলাকা' ||
+    selectedSubject !== 'সকল বিষয়' ||
+    selectedStudyType !== 'সকল ধরন' ||
+    maxFee > 0;
+
   return (
-    <div className="min-h-screen bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100 pb-20 md:pb-12 transition-colors">
-      {/* Top Bar Contract: 3 clean zones */}
-      <header className="no-print sticky top-0 z-30 h-14 md:h-16 bg-white/92 dark:bg-[#0E1715]/92 backdrop-blur-md border-b border-slate-200 dark:border-[#1E2E2B]">
-        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+    <div
+      data-admin-mode={isAdmin ? 'true' : 'false'}
+      className={`min-h-screen pb-20 lg:pb-0 transition-colors ${
+        isAdmin
+          ? 'bg-[#FAF5E9] dark:bg-[#120F0A] text-slate-900 dark:text-amber-50'
+          : 'bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100'
+      }`}
+    >
+      {/* Distinct Super Admin Command Ribbon */}
+      {isAdmin && (
+        <div className="no-print bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 text-slate-950 text-[11px] sm:text-xs font-bold">
+          <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              সুপার এডমিন মোড সক্রিয় ({ADMIN_EMAIL}) — সকল তথ্য পরিবর্তন ও অনুমোদনের পূর্ণ এক্সেস চালু
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminInitialTab('pending');
+                  setShowAdminPanel(true);
+                }}
+                className="px-2.5 py-0.5 rounded-lg bg-slate-950/90 hover:bg-slate-950 text-amber-300"
+              >
+                প্যানেল ({toBengaliDigits(adminPendingCount)})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminInitialTab('site');
+                  setShowAdminPanel(true);
+                }}
+                className="px-2.5 py-0.5 rounded-lg bg-white/85 hover:bg-white text-slate-950"
+              >
+                ফুটার এডিট
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top Bar Contract: distinct Dark-Gold header in Admin mode, clean Teal/White for normal users */}
+      <header
+        className={`no-print sticky top-0 z-30 h-14 md:h-16 backdrop-blur-md border-b transition-colors ${
+          isAdmin
+            ? 'bg-[#1D1710]/95 border-amber-500/55 text-amber-50'
+            : 'bg-white/92 dark:bg-[#0E1715]/92 border-slate-200 dark:border-[#1E2E2B]'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-3 md:gap-6">
+          {/* Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('directory')}
-            className="font-display text-lg md:text-xl font-bold tracking-tight text-teal-800 dark:text-teal-300 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0"
           >
-            রাজশাহী শিক্ষা
+            <span
+              className={`font-display text-base sm:text-lg md:text-xl font-bold tracking-tight ${
+                isAdmin ? 'text-amber-300' : 'text-teal-800 dark:text-teal-300'
+              }`}
+            >
+              {APP_BRAND_NAME}
+            </span>
+            {isAdmin && (
+              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold tracking-wide uppercase">
+                ADMIN
+              </span>
+            )}
           </button>
 
-          {/* Zone 2: Desktop Single-Line Navigation */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+          {/* Desktop Navigation */}
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -918,7 +1427,11 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                    active
+                    isAdmin
+                      ? active
+                        ? 'border-amber-400 text-amber-300 font-semibold'
+                        : 'border-transparent text-amber-100/75 hover:text-amber-200'
+                      : active
                       ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
@@ -929,45 +1442,84 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Primary Action + Theme Switch */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right Actions */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowPaymentModal(true)}
+              aria-label="প্রো প্ল্যান"
+              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                isAdmin
+                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                  : 'border-amber-400/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">প্রো</span>
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminInitialTab('pending');
+                  setShowAdminPanel(true);
+                }}
+                className="relative min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-sm"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">এডমিন</span>
+                {adminPendingCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {toBengaliDigits(adminPendingCount)}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setDarkMode((v) => !v)}
               aria-label={darkMode ? 'ডে মোড চালু করুন' : 'নাইট মোড চালু করুন'}
-              title={darkMode ? 'ডে মোড' : 'নাইট মোড'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28] transition-colors"
+              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
+                isAdmin
+                  ? 'text-amber-200 hover:bg-white/10'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28]'
+              }`}
             >
-              {darkMode ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
 
             {user ? (
               <button
                 type="button"
-                onClick={handleLogout}
-                title={`${user.displayName || 'প্রোফাইল'} — লগআউট`}
-                className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                onClick={() => setShowProfileModal(true)}
+                title={`${user.displayName || 'প্রোফাইল'}`}
+                className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  isAdmin
+                    ? 'bg-amber-500/20 border border-amber-400/50 text-amber-100 hover:bg-amber-500/30'
+                    : 'bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734]'
+                }`}
               >
                 {user.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={user.displayName || 'User'}
                     referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-full object-cover"
+                    className={`w-6 h-6 rounded-full object-cover ${isAdmin ? 'ring-2 ring-amber-400' : ''}`}
                   />
                 ) : null}
-                <span className="hidden sm:inline max-w-[96px] truncate">
-                  {user.displayName?.split(' ')[0] || 'লগআউট'}
+                <span className="hidden sm:inline max-w-[84px] truncate">
+                  {user.displayName?.split(' ')[0] || 'প্রোফাইল'}
                 </span>
-                <LogOut className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleLogin}
-                className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <LogIn className="w-4 h-4" />
+                <LogIn className="w-3.5 h-3.5" />
                 লগিন
               </button>
             )}
@@ -980,24 +1532,24 @@ export default function App() {
         {activeTab === 'directory' && (
           <div className="space-y-6">
             {/* Hero Feature Banner */}
-            <section className="relative overflow-hidden rounded-3xl bg-teal-950 text-white min-h-[240px] md:min-h-[300px] flex items-end">
+            <section className="relative overflow-hidden rounded-3xl bg-teal-950 text-white min-h-[240px] md:min-h-[290px] flex items-end">
               <img
                 src={IMAGE_ASSETS.hero}
                 alt="রাজশাহী শহরের শিক্ষাপ্রতিষ্ঠান"
                 referrerPolicy="no-referrer"
                 className="absolute inset-0 h-full w-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/50 to-black/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/52 to-black/22" />
               <div className="relative z-10 w-full p-5 sm:p-7 md:p-10 flex flex-col md:flex-row md:items-end justify-between gap-5">
                 <div className="space-y-2 max-w-2xl">
                   <p className="text-xs sm:text-sm font-medium text-teal-300">
-                    শিক্ষানগরী রাজশাহীর সম্পূর্ণ তথ্যভান্ডার
+                    {APP_BRAND_NAME} · রাজশাহীর স্মার্ট শিক্ষা তথ্যভান্ডার
                   </p>
                   <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold leading-tight [text-wrap:balance]">
-                    কোচিং, স্কুল, কলেজ ও মাদ্রাসা খুঁজুন এবং পাশাপাশি তুলনা করুন
+                    সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই
                   </h1>
                   <p className="text-sm text-white/85 max-w-xl leading-relaxed">
-                    ঠিকানা, মোবাইল নম্বর, গুগল ম্যাপ, কোর্স ফি, ঘণ্টাভিত্তিক পড়ানোর খরচ, শিক্ষক প্রধান এবং অভিভাবকদের বাস্তব রিভিউ এক নজরে।
+                    “গণিত কোথায় ভালো?”, “কোন স্যারের রেট কম?”, “কম খরচে পড়ুন”—লিখেই খুঁজে নিন WhatsApp, গুগল ম্যাপ, ফি ও অভিভাবকদের রিভিউসহ।
                   </p>
                 </div>
 
@@ -1005,20 +1557,20 @@ export default function App() {
                   <PWAInstallButton />
                   <button
                     type="button"
-                    onClick={() => setShowAddInstitution(true)}
+                    onClick={() => setInstFormState({ open: true, mode: 'create', target: null })}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
-                    প্রতিষ্ঠান যোগ করুন
+                    প্রতিষ্ঠান / শিক্ষক যুক্ত করুন
                   </button>
                 </div>
               </div>
             </section>
 
-            {/* Quick Summary Strip (clean, unboxed numbers) */}
+            {/* Quick Summary Strip */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 border-b border-slate-200 dark:border-[#1E2E2B] pb-5">
               <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">মোট তালিকাভুক্ত প্রতিষ্ঠান</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">অনুমোদিত তালিকা</p>
                 <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
                   {toBengaliDigits(institutions.length)}টি
                 </p>
@@ -1036,7 +1588,7 @@ export default function App() {
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">তুলনায় নির্বাচিত</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">তুলনায় নির্বাচিত</p>
                 <button
                   type="button"
                   onClick={() => setActiveTab('compare')}
@@ -1047,24 +1599,24 @@ export default function App() {
               </div>
             </div>
 
-            {/* Search & Filter Controls */}
+            {/* Smart Search & Filters */}
             <div className="space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                 <div className="relative md:col-span-6">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-teal-700 dark:text-teal-300 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="প্রতিষ্ঠানের নাম, এলাকা, বিষয় বা শিক্ষকের নাম খুঁজুন..."
-                    className="w-full min-h-[46px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    placeholder="যেমন: গণিত কোথায় ভালো পড়ানো হয়? কোন স্যারের রেট কম?"
+                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 dark:border-[#243734] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
                 <select
                   value={selectedArea}
                   onChange={(e) => setSelectedArea(e.target.value)}
                   aria-label="এলাকা নির্বাচন করুন"
-                  className="md:col-span-3 min-h-[46px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="md:col-span-2 min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   {RAJSHAHI_AREAS.map((area) => (
                     <option key={area} value={area}>
@@ -1074,16 +1626,94 @@ export default function App() {
                 </select>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as 'default' | 'fee_asc' | 'rating_desc')}
+                  onChange={(e) => setSortBy(e.target.value as 'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc')}
                   aria-label="সাজানোর ধরন"
-                  className="md:col-span-3 min-h-[46px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="md:col-span-2 min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
-                  <option value="default">সর্বশেষ যুক্ত আগে</option>
-                  <option value="fee_asc">কম খরচ / ফি আগে</option>
-                  <option value="rating_desc">সর্বোচ্চ রেটিং আগে</option>
+                  <option value="default">স্মার্ট মিল আগে</option>
+                  <option value="fee_asc">কম মাসিক ফি</option>
+                  <option value="hourly_asc">কম ঘণ্টা রেট</option>
+                  <option value="rating_desc">সর্বোচ্চ রেটিং</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  className={`md:col-span-2 min-h-[48px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    showMoreFilters
+                      ? 'border-teal-700 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  স্মার্ট ফিল্টার
+                </button>
               </div>
 
+              {/* Natural Query Quick Chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {SMART_QUERY_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setSearchQuery(preset.query)}
+                    className="min-h-[34px] px-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-900/50 text-teal-900 dark:text-teal-200 text-[11px] font-semibold whitespace-nowrap shrink-0 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Expanded Smart Filters */}
+              {showMoreFilters && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      বিষয় অনুযায়ী খুঁজুন
+                    </label>
+                    <select
+                      value={selectedSubject}
+                      onChange={(e) => setSelectedSubject(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
+                    >
+                      {SUBJECT_FILTERS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      পড়াশোনার ধরন
+                    </label>
+                    <select
+                      value={selectedStudyType}
+                      onChange={(e) => setSelectedStudyType(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
+                    >
+                      {STUDY_TYPE_FILTERS.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                      সর্বোচ্চ বাজেট (কোর্স/মাসিক ফি)
+                    </label>
+                    <select
+                      value={maxFee}
+                      onChange={(e) => setMaxFee(Number(e.target.value))}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
+                    >
+                      <option value={0}>সকল বাজেট</option>
+                      <option value={1000}>৳১,০০০ এর মধ্যে</option>
+                      <option value={2000}>৳২,০০০ এর মধ্যে</option>
+                      <option value={3500}>৳৩,৫০০ এর মধ্যে</option>
+                      <option value={6000}>৳৬,০০০ এর মধ্যে</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* Category Tabs */}
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                 {CATEGORY_LIST.map((cat) => (
                   <button
@@ -1102,31 +1732,57 @@ export default function App() {
               </div>
             </div>
 
-            {/* Results Header */}
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span className="tabular-nums">
-                {loadingCatalog
-                  ? 'তথ্য লোড হচ্ছে...'
-                  : `${toBengaliDigits(filteredInstitutions.length)}টি শিক্ষাপ্রতিষ্ঠান দেখানো হচ্ছে`}
-              </span>
-              {compareIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('compare')}
-                  className="font-semibold text-teal-700 dark:text-teal-300 hover:underline"
-                >
-                  তুলনা দেখুন ({toBengaliDigits(compareIds.length)}) →
-                </button>
-              )}
+            {/* Results Header + Intent Hint */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="tabular-nums font-medium">
+                  {loadingCatalog
+                    ? 'তথ্য লোড হচ্ছে...'
+                    : `${toBengaliDigits(filteredInstitutions.length)}টি প্রতিষ্ঠান/শিক্ষক দেখানো হচ্ছে`}
+                </span>
+                {smartSearchOutput.intentHint && (
+                  <span className="text-teal-700 dark:text-teal-300 font-semibold">
+                    · {smartSearchOutput.intentHint}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('all');
+                      setSelectedArea('সকল এলাকা');
+                      setSelectedSubject('সকল বিষয়');
+                      setSelectedStudyType('সকল ধরন');
+                      setMaxFee(0);
+                      setSortBy('default');
+                    }}
+                    className="font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+                  >
+                    ফিল্টার মুছুন
+                  </button>
+                )}
+                {compareIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('compare')}
+                    className="font-semibold text-teal-700 dark:text-teal-300 hover:underline"
+                  >
+                    তুলনা দেখুন ({toBengaliDigits(compareIds.length)}) →
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Directory Grid */}
             {filteredInstitutions.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-12 text-center space-y-3">
                 <Building2 className="w-8 h-8 mx-auto text-slate-400" />
-                <p className="font-bold">কোনো প্রতিষ্ঠান খুঁজে পাওয়া যায়নি</p>
+                <p className="font-bold">কোনো প্রতিষ্ঠান বা শিক্ষক খুঁজে পাওয়া যায়নি</p>
                 <p className="text-sm text-slate-500 dark:text-slate-400">
-                  অন্য এলাকা বা নাম দিয়ে খুঁজুন অথবা নতুন প্রতিষ্ঠানটি নিজেই যুক্ত করুন।
+                  অন্য বিষয় বা এলাকা দিয়ে খুঁজুন অথবা নতুন আবেদন জমা দিন।
                 </p>
                 <button
                   type="button"
@@ -1134,10 +1790,13 @@ export default function App() {
                     setSearchQuery('');
                     setSelectedCategory('all');
                     setSelectedArea('সকল এলাকা');
+                    setSelectedSubject('সকল বিষয়');
+                    setSelectedStudyType('সকল ধরন');
+                    setMaxFee(0);
                   }}
                   className="min-h-[40px] px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold"
                 >
-                  ফিল্টার মুছুন
+                  সব ফিল্টার মুছুন
                 </button>
               </div>
             ) : (
@@ -1154,6 +1813,7 @@ export default function App() {
                       avgRating={avg}
                       reviewCount={revs.length}
                       isCompared={compareIds.includes(inst.id)}
+                      isAdmin={isAdmin}
                       onSelect={() => setSelectedInstitution(inst)}
                       onToggleCompare={() => handleToggleCompare(inst.id)}
                     />
@@ -1208,16 +1868,39 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="no-print max-w-7xl mx-auto px-4 md:px-6 mt-12 pt-6 border-t border-slate-200 dark:border-[#1E2E2B] text-xs text-slate-500 dark:text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
-        <span>রাজশাহী শিক্ষা — শিক্ষার্থী ও অভিভাবকদের জন্য উন্মুক্ত ডিরেক্টরি ও সহায়িকা</span>
-        <span>রাজশাহী, বাংলাদেশ</span>
-      </footer>
+      {/* Attractive Comprehensive Editable Footer */}
+      <SiteFooter
+        settings={siteSettings}
+        isAdmin={isAdmin}
+        institutionCount={institutions.length}
+        noteCount={allNotes.length}
+        reviewCount={allReviews.length}
+        onNavigateTab={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onQuickSearch={(area, queryText) => {
+          setSelectedArea(area);
+          setSearchQuery(queryText);
+          setActiveTab('directory');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenAddInstitution={() => setInstFormState({ open: true, mode: 'create', target: null })}
+        onOpenPayment={() => setShowPaymentModal(true)}
+        onOpenEditSiteSettings={() => {
+          setAdminInitialTab('site');
+          setShowAdminPanel(true);
+        }}
+      />
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="প্রধান নেভিগেশন"
-        className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 dark:bg-[#0E1715]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#1E2E2B] grid grid-cols-5 items-center"
+        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-md border-t grid grid-cols-5 items-center transition-colors ${
+          isAdmin
+            ? 'bg-[#1D1710]/95 border-amber-500/50'
+            : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
+        }`}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -1228,7 +1911,11 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active
+                isAdmin
+                  ? active
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-amber-100/60'
+                  : active
                   ? 'text-teal-700 dark:text-teal-300 font-semibold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
@@ -1255,9 +1942,7 @@ export default function App() {
           isCompared={compareIds.includes(selectedInstitution.id)}
           canDeleteInstitution={Boolean(
             selectedInstitution.id.startsWith('local-') ||
-              (!selectedInstitution.isSample &&
-                user &&
-                (selectedInstitution.ownerId === user.uid || isAdmin))
+              (!selectedInstitution.isSample && isAdmin)
           )}
           user={user}
           isAdmin={isAdmin}
@@ -1266,15 +1951,76 @@ export default function App() {
           onAddReview={handleAddReview}
           onDeleteReview={handleDeleteReview}
           onDeleteInstitution={handleDeleteInstitution}
+          onAdminEdit={(inst) => setInstFormState({ open: true, mode: 'admin_edit', target: inst })}
+          onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
           onRequireLogin={handleLogin}
         />
       )}
 
-      {/* Add Institution Modal */}
-      {showAddInstitution && (
+      {/* Create / Admin Edit / User Edit Request Modal */}
+      {instFormState.open && (
         <AddInstitutionModal
-          onClose={() => setShowAddInstitution(false)}
-          onSubmit={handleAddInstitution}
+          mode={instFormState.mode}
+          initial={instFormState.target}
+          isAdmin={isAdmin}
+          onClose={() => setInstFormState({ open: false, mode: 'create', target: null })}
+          onSubmit={handleInstitutionFormSubmit}
+        />
+      )}
+
+      {/* Super Admin Control Panel */}
+      {showAdminPanel && isAdmin && (
+        <AdminPanelModal
+          initialTab={adminInitialTab}
+          allInstitutions={allManagedInstitutions}
+          editRequests={editRequests}
+          payments={payments}
+          paymentSettings={paymentSettings}
+          siteSettings={siteSettings}
+          onClose={() => setShowAdminPanel(false)}
+          onApproveInstitution={handleApproveInstitution}
+          onRejectInstitution={handleRejectInstitution}
+          onToggleFeatured={handleToggleFeatured}
+          onEditInstitution={(inst) => {
+            setShowAdminPanel(false);
+            setInstFormState({ open: true, mode: 'admin_edit', target: inst });
+          }}
+          onDeleteInstitution={handleDeleteInstitution}
+          onApproveEditRequest={handleApproveEditRequest}
+          onRejectEditRequest={handleRejectEditRequest}
+          onApprovePayment={handleApprovePayment}
+          onRejectPayment={handleRejectPayment}
+          onSavePaymentSettings={handleSavePaymentSettings}
+          onSaveSiteSettings={handleSaveSiteSettings}
+        />
+      )}
+
+      {/* bKash / Nagad / Rocket Payment Modal */}
+      {showPaymentModal && (
+        <PaymentModal
+          user={user}
+          subscription={subscription}
+          settings={paymentSettings}
+          onClose={() => setShowPaymentModal(false)}
+          onRequireLogin={handleLogin}
+          onSubmitPayment={handleSubmitPayment}
+        />
+      )}
+
+      {/* User Profile Modal */}
+      {showProfileModal && user && (
+        <UserProfileModal
+          user={user}
+          isAdmin={isAdmin}
+          myInstitutions={myInstitutions}
+          myEditRequests={editRequests.filter((r) => r.requesterId === user.uid)}
+          myPayments={payments.filter((p) => p.userId === user.uid)}
+          subscription={subscription}
+          onClose={() => setShowProfileModal(false)}
+          onOpenAdmin={() => setShowAdminPanel(true)}
+          onOpenPayment={() => setShowPaymentModal(true)}
+          onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
+          onLogout={handleLogout}
         />
       )}
 

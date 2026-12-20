@@ -1,12 +1,14 @@
-import { ExternalLink, GitCompareArrows, Phone, Star, X } from 'lucide-react';
+import { ExternalLink, GitCompareArrows, MessageCircle, Phone, Star, X } from 'lucide-react';
 import {
   buildMapsUrl,
+  buildWhatsAppUrl,
   CATEGORY_LABELS,
   formatTaka,
   toBengaliDigits,
   type Institution,
   type Review,
 } from '../types';
+import { getInstitutionImage } from '../data/seedData';
 
 interface Props {
   institutions: Institution[];
@@ -111,27 +113,41 @@ export function CompareView({
     },
     {
       label: 'মোবাইল ও ম্যাপ',
-      render: (inst) => (
-        <div className="space-y-1.5">
-          <a
-            href={`tel:${inst.phone.replace(/\s+/g, '')}`}
-            className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold tabular-nums hover:underline"
-          >
-            <Phone className="w-3.5 h-3.5" />
-            {inst.phone}
-          </a>
-          <br />
-          <a
-            href={buildMapsUrl(inst.name, inst.area, inst.mapUrl)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300 hover:underline"
-          >
-            <ExternalLink className="w-3 h-3" />
-            গুগল ম্যাপে দেখুন
-          </a>
-        </div>
-      ),
+      render: (inst) => {
+        const contactNum = inst.whatsapp || inst.phone;
+        const waUrl = contactNum ? buildWhatsAppUrl(contactNum, inst.name) : '';
+        return (
+          <div className="flex flex-col items-start gap-1.5">
+            {waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums hover:underline"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                WhatsApp: {contactNum}
+              </a>
+            ) : null}
+            <a
+              href={`tel:${inst.phone.replace(/\s+/g, '')}`}
+              className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold tabular-nums hover:underline"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              {inst.phone}
+            </a>
+            <a
+              href={buildMapsUrl(inst.name, inst.area, inst.mapUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300 hover:underline"
+            >
+              <ExternalLink className="w-3 h-3" />
+              গুগল ম্যাপে দেখুন
+            </a>
+          </div>
+        );
+      },
     },
   ];
 
@@ -166,9 +182,25 @@ export function CompareView({
                     <button
                       type="button"
                       onClick={() => onSelectInstitution(inst)}
-                      className="text-left text-base font-bold text-slate-900 dark:text-slate-100 hover:text-teal-700 dark:hover:text-teal-300 transition-colors"
+                      className="text-left group flex items-start gap-2.5"
                     >
-                      {inst.name}
+                      <div className="relative shrink-0">
+                        <img
+                          src={inst.institutionPhoto || getInstitutionImage(inst.imageKey, inst.category)}
+                          alt={inst.name}
+                          className="w-11 h-11 rounded-full object-cover border border-slate-200 dark:border-[#2B403C]"
+                        />
+                        {inst.headTeacherPhoto ? (
+                          <img
+                            src={inst.headTeacherPhoto}
+                            alt={inst.headTeacher}
+                            className="w-5 h-5 rounded-full object-cover border-2 border-white dark:border-[#131E1C] absolute -bottom-0.5 -right-0.5"
+                          />
+                        ) : null}
+                      </div>
+                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100 group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors leading-snug">
+                        {inst.name}
+                      </span>
                     </button>
                     <button
                       type="button"

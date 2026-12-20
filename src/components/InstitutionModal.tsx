@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   Clock,
+  Edit3,
   ExternalLink,
   GitCompareArrows,
   MapPin,
+  MessageCircle,
   Phone,
   Star,
   Trash2,
@@ -14,8 +16,10 @@ import {
 import type { User } from 'firebase/auth';
 import {
   buildMapsUrl,
+  buildWhatsAppUrl,
   CATEGORY_LABELS,
   formatTaka,
+  STATUS_LABELS,
   toBengaliDigits,
   type Institution,
   type Review,
@@ -34,6 +38,8 @@ interface Props {
   onAddReview: (institutionId: string, rating: number, comment: string) => Promise<void>;
   onDeleteReview: (reviewId: string) => Promise<void>;
   onDeleteInstitution: (id: string) => Promise<void>;
+  onAdminEdit: (institution: Institution) => void;
+  onRequestEdit: (institution: Institution) => void;
   onRequireLogin: () => void;
 }
 
@@ -49,6 +55,8 @@ export function InstitutionModal({
   onAddReview,
   onDeleteReview,
   onDeleteInstitution,
+  onAdminEdit,
+  onRequestEdit,
 }: Props) {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -62,6 +70,12 @@ export function InstitutionModal({
       : 0;
 
   const mapHref = buildMapsUrl(institution.name, institution.area, institution.mapUrl);
+  const waHref = buildWhatsAppUrl(
+    institution.whatsapp || institution.phone,
+    `আসসালামু আলাইকুম, Rajshahi Edu Hub থেকে ${institution.name} সম্পর্কে জানতে চাই।`
+  );
+  const coverSrc =
+    institution.institutionPhoto || getInstitutionImage(institution.imageKey, institution.category);
 
   async function handleSubmitReview(e: React.FormEvent) {
     e.preventDefault();
@@ -102,7 +116,7 @@ export function InstitutionModal({
         <div className="relative h-52 md:h-60 w-full overflow-hidden bg-teal-950/20">
           {!imgFailed ? (
             <img
-              src={getInstitutionImage(institution.imageKey, institution.category)}
+              src={coverSrc}
               alt={institution.name}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
@@ -113,7 +127,7 @@ export function InstitutionModal({
               {institution.name}
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/30 to-transparent" />
           <button
             type="button"
             onClick={onClose}
@@ -123,11 +137,27 @@ export function InstitutionModal({
             <X className="w-5 h-5" />
           </button>
 
-          <div className="absolute bottom-4 left-5 right-5 text-white">
+          {/* Head Teacher / Sir round corner photo */}
+          {institution.headTeacherPhoto && (
+            <img
+              src={institution.headTeacherPhoto}
+              alt={institution.headTeacher}
+              title={institution.headTeacher}
+              className="absolute bottom-4 right-4 w-16 h-16 md:w-20 md:h-20 rounded-full object-cover ring-3 ring-white shadow-lg bg-white"
+            />
+          )}
+
+          <div className={`absolute bottom-4 left-5 ${institution.headTeacherPhoto ? 'right-24 md:right-28' : 'right-5'} text-white`}>
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-white/85 mb-1">
               <span>{CATEGORY_LABELS[institution.category]}</span>
               <span aria-hidden="true">·</span>
               <span>{institution.area}, রাজশাহী</span>
+              {institution.status && institution.status !== 'approved' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-300 font-semibold">{STATUS_LABELS[institution.status]}</span>
+                </>
+              )}
               {avgRating > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -145,35 +175,46 @@ export function InstitutionModal({
         </div>
 
         <div className="p-5 md:p-6 space-y-6">
-          {/* Quick Actions */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Quick Actions: Call, WhatsApp, Map, Compare */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <a
               href={`tel:${institution.phone.replace(/\s+/g, '')}`}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="btn-cta-hover min-h-[44px] px-3 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Phone className="w-4 h-4 shrink-0" />
               কল করুন
             </a>
+            {waHref && (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-wa-hover min-h-[44px] px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                WhatsApp
+              </a>
+            )}
             <a
               href={mapHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1C2B28] dark:hover:bg-[#243734] text-slate-900 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="btn-map-hover min-h-[44px] px-3 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <ExternalLink className="w-4 h-4 shrink-0" />
-              গুগল ম্যাপ
+              Google Map
             </a>
             <button
               type="button"
               onClick={() => onToggleCompare(institution.id)}
-              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap border ${
+              className={`btn-cmp-hover min-h-[44px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap border ${
                 isCompared
                   ? 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700'
-                  : 'border-slate-300 dark:border-[#2E4440] text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#1C2B28]'
+                  : 'border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/30'
               }`}
             >
               <GitCompareArrows className="w-4 h-4 shrink-0" />
-              {isCompared ? 'তুলনায় যুক্ত' : 'তুলনা করুন'}
+              {isCompared ? 'তুলনায় যুক্ত' : 'তুলনা'}
             </button>
           </div>
 
@@ -239,22 +280,50 @@ export function InstitutionModal({
             </div>
           </div>
 
-          {/* Mobile Number Plain */}
-          <div className="flex items-center justify-between gap-4 text-sm">
+          {/* Mobile / WhatsApp & Role-Gated Edit/Delete Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <div>
-              <span className="text-slate-500 dark:text-slate-400">মোবাইল নম্বর: </span>
-              <span className="font-semibold tabular-nums">{institution.phone}</span>
+              <span className="text-slate-500 dark:text-slate-400">WhatsApp / মোবাইল: </span>
+              <span className="font-semibold tabular-nums">{institution.whatsapp || institution.phone}</span>
             </div>
-            {canDeleteInstitution && (
-              <button
-                type="button"
-                onClick={() => onDeleteInstitution(institution.id)}
-                className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                মুছুন
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {!institution.isSample && isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onAdminEdit(institution);
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg border border-teal-600 text-teal-700 dark:text-teal-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  এডিট করুন
+                </button>
+              )}
+              {!institution.isSample && user && !isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequestEdit(institution);
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg border border-amber-500 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  এডিট রিকোয়েস্ট
+                </button>
+              )}
+              {canDeleteInstitution && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteInstitution(institution.id)}
+                  className="min-h-[38px] px-3 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছুন
+                </button>
+              )}
+            </div>
           </div>
 
           {institution.description && (
@@ -271,6 +340,15 @@ export function InstitutionModal({
               <h3 className="text-sm font-bold mb-1.5">পাঠদানকৃত বিষয় / বিভাগ</h3>
               <p className="text-sm text-slate-700 dark:text-slate-300">
                 {institution.subjects.join(' · ')}
+              </p>
+            </div>
+          )}
+
+          {institution.specialties && institution.specialties.length > 0 && (
+            <div>
+              <h3 className="text-sm font-bold mb-1.5">বিশেষত্ব</h3>
+              <p className="text-sm text-teal-800 dark:text-teal-300 font-medium">
+                {institution.specialties.join(' · ')}
               </p>
             </div>
           )}

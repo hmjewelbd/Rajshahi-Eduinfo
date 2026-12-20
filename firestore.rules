@@ -26,6 +26,9 @@ service cloud.firestore {
     function isOptionalString(data, field, maxLen) {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
     function isOptionalNumber(data, field, minVal, maxVal) {
       return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
     }
@@ -39,22 +42,33 @@ service cloud.firestore {
     function isSafeUrl(url) {
       return url == '' || url.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$');
     }
+    function isSafeImage(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val == '' ||
+        val.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$') ||
+        val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
 
-    // Validation Blueprint: Institution
+    // Validation Blueprint: Institution / Tutor
     function isValidInstitution(data) {
       return data.keys().hasAll(['name', 'category', 'area', 'address', 'phone', 'headTeacher', 'ownerId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'name', 'category', 'area', 'address', 'phone', 'mapUrl',
+          'name', 'category', 'listingType', 'area', 'address', 'phone', 'whatsapp', 'mapUrl',
           'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
           'studyType', 'headTeacher', 'batchSize', 'schedule',
-          'facilities', 'subjects', 'description', 'imageKey',
+          'facilities', 'subjects', 'specialties', 'description',
+          'imageKey', 'institutionPhoto', 'headTeacherPhoto',
+          'status', 'isFeatured',
           'ownerId', 'createdByName', 'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
-        && data.category is string && data.category in ['coaching', 'school', 'college', 'madrasa', 'university', 'other']
+        && data.category is string && data.category in ['coaching', 'tutor', 'school', 'college', 'madrasa', 'university', 'other']
+        && (!('listingType' in data) || (data.listingType is string && data.listingType in ['institution', 'tutor']))
         && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
         && data.address is string && data.address.size() >= 4 && data.address.size() <= 300
         && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+        && isOptionalString(data, 'whatsapp', 40)
         && data.headTeacher is string && data.headTeacher.size() >= 2 && data.headTeacher.size() <= 120
         && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
         && isOptionalString(data, 'mapUrl', 500) && (!('mapUrl' in data) || isSafeUrl(data.mapUrl))
@@ -67,10 +81,100 @@ service cloud.firestore {
         && isOptionalString(data, 'schedule', 120)
         && isOptionalStringList(data, 'facilities', 16)
         && isOptionalStringList(data, 'subjects', 16)
+        && isOptionalStringList(data, 'specialties', 16)
         && isOptionalString(data, 'description', 1200)
         && isOptionalString(data, 'imageKey', 60)
+        && (!('institutionPhoto' in data) || isSafeImage(data.institutionPhoto, 220000))
+        && (!('headTeacherPhoto' in data) || isSafeImage(data.headTeacherPhoto, 140000))
+        && (!('status' in data) || (data.status is string && data.status in ['pending', 'approved', 'rejected']))
+        && isOptionalBool(data, 'isFeatured')
         && isOptionalString(data, 'createdByName', 100)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: EditRequest
+    function isValidEditRequest(data) {
+      return data.keys().hasAll(['institutionId', 'institutionName', 'requesterId', 'requesterName', 'changes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'institutionId', 'institutionName', 'requesterId', 'requesterName',
+          'note', 'changes', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.institutionId is string && data.institutionId.size() >= 1 && data.institutionId.size() <= 128 && data.institutionId.matches('^[a-zA-Z0-9_-]+$')
+        && data.institutionName is string && data.institutionName.size() >= 1 && data.institutionName.size() <= 160
+        && data.requesterId is string && data.requesterId.size() <= 128 && data.requesterId.matches('^[a-zA-Z0-9_-]+$')
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100
+        && isOptionalString(data, 'note', 600)
+        && isOptionalString(data, 'adminNote', 400)
+        && data.changes is map && data.changes.size() <= 24
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PaymentRequest
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll(['userId', 'userName', 'planId', 'amount', 'method', 'senderNumber', 'trxId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'planId', 'amount', 'method',
+          'senderNumber', 'trxId', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.planId is string && data.planId in ['pro_monthly', 'pro_yearly']
+        && data.amount is number && data.amount >= 1 && data.amount <= 100000
+        && data.method is string && data.method in ['bkash', 'nagad', 'rocket']
+        && data.senderNumber is string && data.senderNumber.size() >= 6 && data.senderNumber.size() <= 24
+        && data.trxId is string && data.trxId.size() >= 4 && data.trxId.size() <= 40
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && isOptionalString(data, 'adminNote', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserSubscription
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['userId', 'planId', 'status', 'expiresAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'planId', 'status', 'expiresAt', 'updatedAt'])
+        && data.userId is string && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.planId is string && data.planId in ['pro_monthly', 'pro_yearly']
+        && data.status is string && data.status in ['active', 'expired']
+        && data.expiresAt is string && data.expiresAt.size() <= 60
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PaymentSettings
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll(['bkashNumber', 'nagadNumber', 'rocketNumber', 'monthlyPrice', 'yearlyPrice', 'updatedAt'])
+        && data.keys().hasOnly(['bkashNumber', 'nagadNumber', 'rocketNumber', 'monthlyPrice', 'yearlyPrice', 'instructions', 'updatedAt'])
+        && data.bkashNumber is string && data.bkashNumber.size() <= 30
+        && data.nagadNumber is string && data.nagadNumber.size() <= 30
+        && data.rocketNumber is string && data.rocketNumber.size() <= 30
+        && data.monthlyPrice is number && data.monthlyPrice >= 1 && data.monthlyPrice <= 100000
+        && data.yearlyPrice is number && data.yearlyPrice >= 1 && data.yearlyPrice <= 500000
+        && isOptionalString(data, 'instructions', 600)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SiteSettings (footer & public contact info)
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['tagline', 'aboutText', 'updatedAt'])
+        && data.keys().hasOnly([
+          'tagline', 'aboutText', 'supportPhone', 'supportWhatsapp', 'supportEmail',
+          'officeAddress', 'officeHours', 'facebookUrl', 'youtubeUrl',
+          'noticeText', 'copyrightText', 'updatedAt'
+        ])
+        && data.tagline is string && data.tagline.size() <= 160
+        && data.aboutText is string && data.aboutText.size() <= 600
+        && isOptionalString(data, 'supportPhone', 40)
+        && isOptionalString(data, 'supportWhatsapp', 40)
+        && isOptionalString(data, 'supportEmail', 120)
+        && isOptionalString(data, 'officeAddress', 240)
+        && isOptionalString(data, 'officeHours', 120)
+        && isOptionalString(data, 'facebookUrl', 300) && (!('facebookUrl' in data) || isSafeUrl(data.facebookUrl))
+        && isOptionalString(data, 'youtubeUrl', 300) && (!('youtubeUrl' in data) || isSafeUrl(data.youtubeUrl))
+        && isOptionalString(data, 'noticeText', 300)
+        && isOptionalString(data, 'copyrightText', 160)
         && data.updatedAt is timestamp;
     }
 
@@ -156,7 +260,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Public directory of educational institutions (no personal user PII)
+    // Public directory of educational institutions & tutors (approval-gated, zero personal user email PII)
     match /institutions/{institutionId} {
       allow get: if isValidId(institutionId);
       allow list: if true;
@@ -165,26 +269,86 @@ service cloud.firestore {
         && isValidInstitution(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (!('status' in incoming()) || incoming().status == 'pending'))
+        && (isAdmin() || !('isFeatured' in incoming()) || incoming().isFeatured == false);
+      // Only Super Admin can edit/approve/reject/delete any listing directly.
+      // Regular users submit changes through /editRequests for Super Admin approval.
+      allow update: if isAdmin()
         && isValidId(institutionId)
         && isValidInstitution(incoming())
-        && (existing().ownerId == request.auth.uid || isAdmin())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'category', 'area', 'address', 'phone', 'mapUrl',
-          'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
-          'studyType', 'headTeacher', 'batchSize', 'schedule',
-          'facilities', 'subjects', 'description', 'imageKey', 'updatedAt'
-        ]);
-      allow delete: if isVerifiedUser()
-        && isValidId(institutionId)
-        && (existing().ownerId == request.auth.uid || isAdmin());
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(institutionId);
     }
 
-    // Public reviews and ratings (no email/PII stored)
+    // Edit requests submitted by signed-in users for Super Admin approval
+    match /editRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().requesterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.requesterId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidEditRequest(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidEditRequest(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().institutionId == existing().institutionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Manual bKash / Nagad / Rocket payment submissions
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPaymentRequest(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && isValidPaymentRequest(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // Paid subscriptions granted strictly by Super Admin
+    match /subscriptions/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && isValidSubscription(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Public payment receiver numbers & editable site/footer info (Super Admin editable)
+    match /settings/{settingId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && (
+          (settingId == 'payment' && isValidPaymentSettings(incoming())) ||
+          (settingId == 'site' && isValidSiteSettings(incoming()))
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Public reviews and ratings (any verified signed-in user can comment/rate)
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
       allow list: if true;

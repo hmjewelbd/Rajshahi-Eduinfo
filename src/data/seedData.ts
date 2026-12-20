@@ -24,6 +24,7 @@ export function getInstitutionImage(imageKey?: string, category?: string): strin
   if (category === 'school' || category === 'college' || category === 'madrasa') {
     return IMAGE_ASSETS.campus;
   }
+  if (category === 'tutor') return IMAGE_ASSETS.notes;
   return IMAGE_ASSETS.notes;
 }
 
@@ -207,6 +208,33 @@ export const SAMPLE_INSTITUTIONS: Institution[] = [
     ownerId: 'system-sample',
     isSample: true,
   },
+  {
+    id: 'sample-tutor-math',
+    name: 'মো. শফিকুল ইসলাম — গণিত ও উচ্চতর গণিত প্রাইভেট (নমুনা)',
+    category: 'tutor',
+    listingType: 'tutor',
+    area: 'তালাইমারী',
+    address: 'তালাইমারী মোড়, বোয়ালিয়া, রাজশাহী (হোম টিউটর ও ছোট ব্যাচ)',
+    phone: '01715-000111',
+    whatsapp: '01715-000111',
+    mapUrl: 'https://www.google.com/maps/search/?api=1&query=Talaimari,+Rajshahi',
+    courseFee: 1200,
+    feeLabel: 'মাসিক (সপ্তাহে ৩ দিন ব্যাচ)',
+    hourlyFee: 180,
+    hourlyNote: 'সবচেয়ে কম রেটে বাসায় বা অনলাইনে ক্লাস',
+    studyType: 'প্রাইভেট টিউটর · ছোট ব্যাচ ও অনলাইন',
+    headTeacher: 'মো. শফিকুল ইসলাম (এম.এস.সি, গণিত, রাবি)',
+    batchSize: 'সর্বোচ্চ ৬ জন',
+    schedule: 'বিকাল ৪:০০ – রাত ৯:০০ (শনি–বৃহঃ)',
+    facilities: ['সাপ্তাহিক পরীক্ষা', 'হ্যান্ডনোট শীট', 'দুর্বলদের আলাদা যত্ন', 'অভিভাবক ফলোআপ'],
+    subjects: ['গণিত', 'উচ্চতর গণিত', 'সাধারণ বিজ্ঞান'],
+    specialties: ['দুর্বল শিক্ষার্থীদের গণিত ভিত্তি', 'সৃজনশীল ও MCQ শর্টকাট', 'SSC/HSC বোর্ড প্রস্তুতি'],
+    description: 'নমুনা এন্ট্রি: রাজশাহী বিশ্ববিদ্যালয় থেকে গণিতে স্নাতকোত্তর সম্পন্ন অভিজ্ঞ প্রাইভেট শিক্ষক। সাশ্রয়ী রেটে এসএসসি ও এইচএসসি শিক্ষার্থীদের হাতে-কলমে গণিত শেখানো হয়।',
+    imageKey: 'notes',
+    ownerId: 'system-sample',
+    status: 'approved',
+    isSample: true,
+  },
 ];
 
 export const SAMPLE_REVIEWS: Review[] = [
@@ -246,7 +274,7 @@ export const SAMPLE_NOTES: StudyNote[] = [
     classLevel: '১১শ-১২শ (HSC)',
     subject: 'পদার্থবিজ্ঞান',
     materialType: 'lecture_sheet',
-    authorName: 'রাজশাহী শিক্ষা ডেস্ক',
+    authorName: 'Rajshahi Edu Hub ডেস্ক',
     summary: 'ভেক্টর যোগ, ডট গুণন, ক্রস গুণন, নদী-নৌকা ও বৃষ্টির অঙ্কের দ্রুত সমাধানের পূর্ণাঙ্গ সূত্রাবলি।',
     contentText: `১. দুটি ভেক্টর P ও Q এর মধ্যবর্তী কোণ θ হলে লব্ধি:
 R = √(P² + Q² + 2PQ cosθ)
@@ -339,7 +367,7 @@ export const SAMPLE_NEWS: NewsArticle[] = [
     id: 'sample-news-1',
     title: 'রাজশাহী বিশ্ববিদ্যালয়ে স্নাতক ভর্তি পরীক্ষার প্রস্তুতি ও গুরুত্বপূর্ণ নির্দেশিকা',
     category: 'admission',
-    source: 'রাজশাহী শিক্ষা ডেস্ক',
+    source: 'Rajshahi Edu Hub ডেস্ক',
     publishedLabel: 'আজকের আপডেট',
     excerpt: 'ভর্তি পরীক্ষার্থীদের জন্য প্রবেশপত্র, সিটপ্ল্যান, ইউনিটভিত্তিক মানবণ্টন ও প্রয়োজনীয় কাগজপত্র নিয়ে সংক্ষিপ্ত নির্দেশিকা।',
     body: 'রাজশাহী বিশ্ববিদ্যালয়ে ভর্তি পরীক্ষায় অংশগ্রহণকারী শিক্ষার্থীদের পরীক্ষার অন্তত ৪৫ মিনিট আগে নির্ধারিত কেন্দ্রে উপস্থিত থাকার পরামর্শ দেওয়া হয়। প্রবেশপত্রের রঙিন প্রিন্ট কপি, উচ্চ মাধ্যমিক পরীক্ষার রেজিস্ট্রেশন কার্ড এবং নির্ধারিত কলম সঙ্গে রাখা বাধ্যতামূলক। পরীক্ষা চলাকালে কোনো ধরনের ইলেকট্রনিক ডিভাইস, মোবাইল ফোন বা স্মার্টওয়াচ বহন করা সম্পূর্ণ নিষিদ্ধ।\n\nএছাড়াও শহরের বাইরে থেকে আগত শিক্ষার্থী ও অভিভাবকদের জন্য কাজলা, বিনোদপুর ও তালাইমারী এলাকা থেকে পর্যাপ্ত যাতায়াত সুবিধা থাকে। সিটপ্ল্যান ও সর্বশেষ সময়সূচি অবশ্যই বিশ্ববিদ্যালয়ের অফিসিয়াল ওয়েবসাইট থেকে যাচাই করে নেবেন।',

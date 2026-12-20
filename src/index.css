@@ -45,6 +45,51 @@
   }
 }
 
+@layer base {
+  button:not(:disabled),
+  a[href] {
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.18s ease,
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease,
+      opacity 0.16s ease;
+  }
+
+  button:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  button:not(:disabled):active {
+    transform: translateY(0) scale(0.98);
+  }
+}
+
+.btn-cta-hover {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-cta-hover:hover {
+  box-shadow: 0 8px 20px -6px rgba(15, 118, 110, 0.45);
+  transform: translateY(-1.5px);
+}
+
+.btn-wa-hover:hover {
+  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.48);
+  transform: translateY(-1.5px);
+}
+
+.btn-map-hover:hover {
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.42);
+  transform: translateY(-1.5px);
+}
+
+.btn-cmp-hover:hover {
+  box-shadow: 0 8px 18px -6px rgba(217, 119, 6, 0.4);
+  transform: translateY(-1.5px);
+}
+
 .animate-sheet-up {
   animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -52,6 +97,14 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up {
     animation: none;
+  }
+  button:not(:disabled):hover,
+  button:not(:disabled):active,
+  .btn-cta-hover:hover,
+  .btn-wa-hover:hover,
+  .btn-map-hover:hover,
+  .btn-cmp-hover:hover {
+    transform: none !important;
   }
 }
 

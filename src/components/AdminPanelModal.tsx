@@ -1,0 +1,671 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  CreditCard,
+  Edit3,
+  ExternalLink,
+  Globe,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Star,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  buildMapsUrl,
+  buildWhatsAppUrl,
+  CATEGORY_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PLAN_LABELS,
+  STATUS_LABELS,
+  toBengaliDigits,
+  type EditRequest,
+  type Institution,
+  type PaymentRequest,
+  type PaymentSettings,
+  type SiteSettings,
+} from '../types';
+
+export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'settings' | 'site';
+
+interface Props {
+  initialTab?: AdminTab;
+  allInstitutions: Institution[];
+  editRequests: EditRequest[];
+  payments: PaymentRequest[];
+  paymentSettings: PaymentSettings;
+  siteSettings: SiteSettings;
+  onClose: () => void;
+  onApproveInstitution: (inst: Institution) => Promise<void>;
+  onRejectInstitution: (inst: Institution) => Promise<void>;
+  onToggleFeatured: (inst: Institution) => Promise<void>;
+  onEditInstitution: (inst: Institution) => void;
+  onDeleteInstitution: (id: string) => Promise<void>;
+  onApproveEditRequest: (req: EditRequest) => Promise<void>;
+  onRejectEditRequest: (req: EditRequest) => Promise<void>;
+  onApprovePayment: (pay: PaymentRequest) => Promise<void>;
+  onRejectPayment: (pay: PaymentRequest) => Promise<void>;
+  onSavePaymentSettings: (settings: PaymentSettings) => Promise<void>;
+  onSaveSiteSettings: (settings: SiteSettings) => Promise<void>;
+}
+
+export function AdminPanelModal({
+  initialTab = 'pending',
+  allInstitutions,
+  editRequests,
+  payments,
+  paymentSettings,
+  siteSettings,
+  onClose,
+  onApproveInstitution,
+  onRejectInstitution,
+  onToggleFeatured,
+  onEditInstitution,
+  onDeleteInstitution,
+  onApproveEditRequest,
+  onRejectEditRequest,
+  onApprovePayment,
+  onRejectPayment,
+  onSavePaymentSettings,
+  onSaveSiteSettings,
+}: Props) {
+  const [tab, setTab] = useState<AdminTab>(initialTab);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [draftSettings, setDraftSettings] = useState<PaymentSettings>(paymentSettings);
+  const [draftSite, setDraftSite] = useState<SiteSettings>(siteSettings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingSite, setSavingSite] = useState(false);
+
+  const pendingInstitutions = allInstitutions.filter((i) => !i.isSample && i.status === 'pending');
+  const pendingEdits = editRequests.filter((r) => r.status === 'pending');
+  const pendingPayments = payments.filter((p) => p.status === 'pending');
+  const managedInstitutions = allInstitutions.filter((i) => !i.isSample);
+
+  async function runAction(id: string, fn: () => Promise<void>) {
+    setBusyId(id);
+    try {
+      await fn();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      await onSavePaymentSettings(draftSettings);
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveSite(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingSite(true);
+    try {
+      await onSaveSiteSettings(draftSite);
+    } finally {
+      setSavingSite(false);
+    }
+  }
+
+  const tabs: { id: AdminTab; label: string; count?: number }[] = [
+    { id: 'pending', label: 'আবেদন', count: pendingInstitutions.length },
+    { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
+    { id: 'payments', label: 'পেমেন্ট যাচাই', count: pendingPayments.length },
+    { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
+    { id: 'settings', label: 'পেমেন্ট সেটিংস' },
+    { id: 'site', label: 'সাইট ও ফুটার' },
+  ];
+
+  const inputCls =
+    'w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="animate-sheet-up w-full md:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/70 dark:bg-amber-950/20">
+          <div className="flex items-center gap-2.5">
+            <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300" />
+            <div>
+              <h2 className="text-lg font-bold">সুপার এডমিন কন্ট্রোল প্যানেল</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                সকল প্রতিষ্ঠান/শিক্ষক আবেদন অনুমোদন, এডিট, ডিলিট ও পেমেন্ট যাচাই
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="বন্ধ করুন"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-black/10"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tab Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-5 py-3 border-b border-slate-200 dark:border-[#223330]">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+                tab === t.id
+                  ? 'bg-teal-700 text-white'
+                  : 'border border-slate-200 dark:border-[#243734] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
+              }`}
+            >
+              {t.id === 'settings' && <Settings className="w-3.5 h-3.5" />}
+              {t.id === 'site' && <Globe className="w-3.5 h-3.5" />}
+              {t.id === 'payments' && <CreditCard className="w-3.5 h-3.5" />}
+              {t.label}
+              {t.count !== undefined && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                  tab === t.id ? 'bg-white/25 text-white' : 'bg-slate-200 dark:bg-[#243734] text-slate-700 dark:text-slate-200'
+                }`}>
+                  {toBengaliDigits(t.count)}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {/* Pending Applications */}
+          {tab === 'pending' && (
+            pendingInstitutions.length === 0 ? (
+              <p className="text-sm text-center text-slate-500 dark:text-slate-400 py-10">
+                অনুমোদনের অপেক্ষায় কোনো নতুন আবেদন নেই।
+              </p>
+            ) : (
+              pendingInstitutions.map((inst) => (
+                <div
+                  key={inst.id}
+                  className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/30 dark:bg-amber-950/10 p-4 space-y-3"
+                >
+                  <div className="flex items-start gap-3">
+                    {inst.institutionPhoto ? (
+                      <img src={inst.institutionPhoto} alt={inst.name} className="w-16 h-16 rounded-2xl object-cover shrink-0" />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-teal-800/15 text-teal-800 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
+                        ছবি নেই
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-bold text-sm">{inst.name}</p>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-slate-200/70 dark:bg-[#243734]">
+                          {CATEGORY_LABELS[inst.category]}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {inst.headTeacher} · {inst.area} · {inst.phone}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {inst.address}
+                      </p>
+                      {(inst.subjects || []).length > 0 && (
+                        <p className="text-xs text-teal-800 dark:text-teal-300">
+                          বিষয়: {(inst.subjects || []).join(', ')}
+                        </p>
+                      )}
+                    </div>
+                    {inst.headTeacherPhoto && (
+                      <img
+                        src={inst.headTeacherPhoto}
+                        alt={inst.headTeacher}
+                        className="w-12 h-12 rounded-full object-cover ring-2 ring-white shrink-0"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-amber-200/60 dark:border-amber-900/40">
+                    <button
+                      type="button"
+                      disabled={busyId === inst.id}
+                      onClick={() => runAction(inst.id, () => onApproveInstitution(inst))}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      অনুমোদন করুন
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditInstitution(inst)}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      এডিট
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === inst.id}
+                      onClick={() => runAction(inst.id, () => onRejectInstitution(inst))}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      প্রত্যাখ্যান
+                    </button>
+                    <a
+                      href={buildWhatsAppUrl(inst.whatsapp || inst.phone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] px-3 rounded-xl border border-emerald-400 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </a>
+                    <a
+                      href={buildMapsUrl(inst.name, inst.area, inst.mapUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      ম্যাপ
+                    </a>
+                  </div>
+                </div>
+              ))
+            )
+          )}
+
+          {/* Edit Requests */}
+          {tab === 'edits' && (
+            pendingEdits.length === 0 ? (
+              <p className="text-sm text-center text-slate-500 dark:text-slate-400 py-10">
+                কোনো অপেক্ষমাণ এডিট রিকোয়েস্ট নেই।
+              </p>
+            ) : (
+              pendingEdits.map((req) => (
+                <div key={req.id} className="rounded-2xl border border-slate-200 dark:border-[#223330] p-4 space-y-3">
+                  <div>
+                    <p className="text-sm font-bold">{req.institutionName}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      আবেদনকারী: {req.requesterName}
+                    </p>
+                    {req.note && (
+                      <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 rounded-xl px-3 py-2 mt-2">
+                        নোট: {req.note}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-xs bg-slate-50 dark:bg-[#0F1817] rounded-xl p-3 space-y-1">
+                    {req.changes.phone && <p><b>মোবাইল:</b> {req.changes.phone}</p>}
+                    {req.changes.whatsapp && <p><b>WhatsApp:</b> {req.changes.whatsapp}</p>}
+                    {req.changes.address && <p><b>ঠিকানা:</b> {req.changes.address}</p>}
+                    {req.changes.courseFee !== undefined && <p><b>কোর্স ফি:</b> ৳{toBengaliDigits(req.changes.courseFee)}</p>}
+                    {req.changes.hourlyFee !== undefined && <p><b>ঘণ্টা রেট:</b> ৳{toBengaliDigits(req.changes.hourlyFee)}</p>}
+                    {req.changes.headTeacher && <p><b>শিক্ষক প্রধান:</b> {req.changes.headTeacher}</p>}
+                    {req.changes.subjects && req.changes.subjects.length > 0 && (
+                      <p><b>বিষয়সমূহ:</b> {req.changes.subjects.join(', ')}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === req.id}
+                      onClick={() => runAction(req.id, () => onApproveEditRequest(req))}
+                      className="min-h-[38px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      অনুমোদন ও আপডেট করুন
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === req.id}
+                      onClick={() => runAction(req.id, () => onRejectEditRequest(req))}
+                      className="min-h-[38px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      প্রত্যাখ্যান
+                    </button>
+                  </div>
+                </div>
+              ))
+            )
+          )}
+
+          {/* Payments */}
+          {tab === 'payments' && (
+            payments.length === 0 ? (
+              <p className="text-sm text-center text-slate-500 dark:text-slate-400 py-10">
+                এখনো কোনো পেমেন্ট আবেদন আসেনি।
+              </p>
+            ) : (
+              payments.map((pay) => (
+                <div key={pay.id} className="rounded-2xl border border-slate-200 dark:border-[#223330] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 text-xs">
+                    <p className="text-sm font-bold">
+                      {pay.userName} · {PLAN_LABELS[pay.planId]} (৳{toBengaliDigits(pay.amount)})
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-300 tabular-nums">
+                      {PAYMENT_METHOD_LABELS[pay.method]} · নম্বর: <b>{pay.senderNumber}</b> · TrxID: <b>{pay.trxId}</b>
+                    </p>
+                    <p className="font-semibold text-teal-700 dark:text-teal-300">
+                      স্ট্যাটাস: {STATUS_LABELS[pay.status]}
+                    </p>
+                  </div>
+                  {pay.status === 'pending' && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busyId === pay.id}
+                        onClick={() => runAction(pay.id, () => onApprovePayment(pay))}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        চালু করুন
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === pay.id}
+                        onClick={() => runAction(pay.id, () => onRejectPayment(pay))}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        বাতিল
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )
+          )}
+
+          {/* All Listings */}
+          {tab === 'all' && (
+            managedInstitutions.length === 0 ? (
+              <p className="text-sm text-center text-slate-500 dark:text-slate-400 py-10">
+                কোনো ডাটাবেস লিস্টিং নেই।
+              </p>
+            ) : (
+              managedInstitutions.map((inst) => (
+                <div key={inst.id} className="rounded-2xl border border-slate-200 dark:border-[#223330] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {inst.headTeacherPhoto || inst.institutionPhoto ? (
+                      <img
+                        src={inst.headTeacherPhoto || inst.institutionPhoto}
+                        alt={inst.name}
+                        className="w-11 h-11 rounded-full object-cover shrink-0"
+                      />
+                    ) : null}
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{inst.name}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {CATEGORY_LABELS[inst.category]} · {inst.area} · {STATUS_LABELS[inst.status || 'approved']}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => runAction(inst.id, () => onToggleFeatured(inst))}
+                      className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
+                        inst.isFeatured ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300' : 'border-slate-300 dark:border-[#2B403C]'
+                      }`}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${inst.isFeatured ? 'fill-amber-500' : ''}`} />
+                      ফিচার্ড
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditInstitution(inst)}
+                      className="min-h-[36px] px-2.5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      এডিট
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === inst.id}
+                      onClick={() => runAction(inst.id, () => onDeleteInstitution(inst.id))}
+                      className="min-h-[36px] px-2.5 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      মুছুন
+                    </button>
+                  </div>
+                </div>
+              ))
+            )
+          )}
+
+          {/* Payment Settings */}
+          {tab === 'settings' && (
+            <form onSubmit={handleSaveSettings} className="space-y-4 max-w-lg">
+              <div>
+                <label className="block text-xs font-semibold mb-1">বিকাশ নম্বর (bKash)</label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={draftSettings.bkashNumber}
+                  onChange={(e) => setDraftSettings({ ...draftSettings, bkashNumber: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">নগদ নম্বর (Nagad)</label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={draftSettings.nagadNumber}
+                  onChange={(e) => setDraftSettings({ ...draftSettings, nagadNumber: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">রকেট নম্বর (Rocket)</label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={draftSettings.rocketNumber}
+                  onChange={(e) => setDraftSettings({ ...draftSettings, rocketNumber: e.target.value })}
+                  className={inputCls}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">মাসিক মূল্য (টাকা)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={draftSettings.monthlyPrice}
+                    onChange={(e) => setDraftSettings({ ...draftSettings, monthlyPrice: Number(e.target.value) || 99 })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">বার্ষিক মূল্য (টাকা)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500000}
+                    value={draftSettings.yearlyPrice}
+                    onChange={(e) => setDraftSettings({ ...draftSettings, yearlyPrice: Number(e.target.value) || 799 })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">পেমেন্ট নির্দেশনা</label>
+                <textarea
+                  rows={3}
+                  maxLength={600}
+                  value={draftSettings.instructions}
+                  onChange={(e) => setDraftSettings({ ...draftSettings, instructions: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="min-h-[44px] px-6 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold"
+              >
+                {savingSettings ? 'সংরক্ষণ হচ্ছে...' : 'পেমেন্ট সেটিংস সেভ করুন'}
+              </button>
+            </form>
+          )}
+
+          {/* Site & Footer Settings */}
+          {tab === 'site' && (
+            <form onSubmit={handleSaveSite} className="space-y-4 max-w-2xl">
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                এখানে পরিবর্তন করা তথ্য অ্যাপের ফুটার, যোগাযোগ ও হেল্পলাইনে সবার জন্য সাথে সাথে আপডেট হবে।
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">সাইটের ট্যাগলাইন *</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={draftSite.tagline}
+                    onChange={(e) => setDraftSite({ ...draftSite, tagline: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">সংক্ষিপ্ত পরিচিতি (ফুটারের বিবরণ) *</label>
+                  <textarea
+                    rows={2}
+                    required
+                    maxLength={600}
+                    value={draftSite.aboutText}
+                    onChange={(e) => setDraftSite({ ...draftSite, aboutText: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">হেল্পলাইন মোবাইল নম্বর</label>
+                  <input
+                    type="tel"
+                    maxLength={40}
+                    value={draftSite.supportPhone}
+                    onChange={(e) => setDraftSite({ ...draftSite, supportPhone: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">হেল্পলাইন WhatsApp নম্বর</label>
+                  <input
+                    type="tel"
+                    maxLength={40}
+                    value={draftSite.supportWhatsapp}
+                    onChange={(e) => setDraftSite({ ...draftSite, supportWhatsapp: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">যোগাযোগের ইমেইল</label>
+                  <input
+                    type="email"
+                    maxLength={120}
+                    value={draftSite.supportEmail}
+                    onChange={(e) => setDraftSite({ ...draftSite, supportEmail: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">অফিস সময়সূচি</label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={draftSite.officeHours}
+                    onChange={(e) => setDraftSite({ ...draftSite, officeHours: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">অফিসের ঠিকানা</label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={draftSite.officeAddress}
+                    onChange={(e) => setDraftSite({ ...draftSite, officeAddress: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Facebook লিংক (ঐচ্ছিক)</label>
+                  <input
+                    type="url"
+                    maxLength={300}
+                    value={draftSite.facebookUrl}
+                    onChange={(e) => setDraftSite({ ...draftSite, facebookUrl: e.target.value })}
+                    placeholder="https://facebook.com/..."
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1">YouTube লিংক (ঐচ্ছিক)</label>
+                  <input
+                    type="url"
+                    maxLength={300}
+                    value={draftSite.youtubeUrl}
+                    onChange={(e) => setDraftSite({ ...draftSite, youtubeUrl: e.target.value })}
+                    placeholder="https://youtube.com/..."
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">ফুটার নোটিশ বার্তা</label>
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={draftSite.noticeText}
+                    onChange={(e) => setDraftSite({ ...draftSite, noticeText: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">কপিরাইট লাইন</label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={draftSite.copyrightText}
+                    onChange={(e) => setDraftSite({ ...draftSite, copyrightText: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSite}
+                className="min-h-[44px] px-6 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold"
+              >
+                {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'ফুটার ও সাইট তথ্য সেভ করুন'}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
