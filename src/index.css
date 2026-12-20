@@ -56,12 +56,14 @@
       opacity 0.16s ease;
   }
 
-  button:not(:disabled):hover {
-    transform: translateY(-1px);
+  button:not(:disabled):active {
+    transform: scale(0.97);
   }
 
-  button:not(:disabled):active {
-    transform: translateY(0) scale(0.98);
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover {
+      transform: translateY(-1px);
+    }
   }
 }
 
@@ -70,24 +72,26 @@
   overflow: hidden;
 }
 
-.btn-cta-hover:hover {
-  box-shadow: 0 8px 20px -6px rgba(15, 118, 110, 0.45);
-  transform: translateY(-1.5px);
-}
+@media (hover: hover) and (pointer: fine) {
+  .btn-cta-hover:hover {
+    box-shadow: 0 8px 20px -6px rgba(15, 118, 110, 0.45);
+    transform: translateY(-1.5px);
+  }
 
-.btn-wa-hover:hover {
-  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.48);
-  transform: translateY(-1.5px);
-}
+  .btn-wa-hover:hover {
+    box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.48);
+    transform: translateY(-1.5px);
+  }
 
-.btn-map-hover:hover {
-  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.42);
-  transform: translateY(-1.5px);
-}
+  .btn-map-hover:hover {
+    box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.42);
+    transform: translateY(-1.5px);
+  }
 
-.btn-cmp-hover:hover {
-  box-shadow: 0 8px 18px -6px rgba(217, 119, 6, 0.4);
-  transform: translateY(-1.5px);
+  .btn-cmp-hover:hover {
+    box-shadow: 0 8px 18px -6px rgba(217, 119, 6, 0.4);
+    transform: translateY(-1.5px);
+  }
 }
 
 .animate-sheet-up {

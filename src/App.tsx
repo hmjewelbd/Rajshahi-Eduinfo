@@ -101,7 +101,60 @@ const LOCAL_KEYS = {
   notes: 'rajshahi_local_notes',
   news: 'rajshahi_local_news',
   papers: 'rajshahi_local_papers',
+  catalogCache: 'rajshahi_catalog_cache_v1',
 } as const;
+
+interface CatalogCacheSnapshot {
+  institutions: Institution[];
+  reviews: Review[];
+  notes: StudyNote[];
+  news: NewsArticle[];
+  paymentSettings?: PaymentSettings;
+  siteSettings?: SiteSettings;
+}
+
+function readCatalogCache(): CatalogCacheSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LOCAL_KEYS.catalogCache);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CatalogCacheSnapshot>;
+    return {
+      institutions: Array.isArray(parsed.institutions) ? parsed.institutions : [],
+      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+      news: Array.isArray(parsed.news) ? parsed.news : [],
+      paymentSettings: parsed.paymentSettings,
+      siteSettings: parsed.siteSettings,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCatalogCache(snapshot: CatalogCacheSnapshot) {
+  if (typeof window === 'undefined') return;
+  try {
+    // Strip large inline base64 images before writing to localStorage so mobile quota never overflows
+    const lightInst = snapshot.institutions.map((item) => ({
+      ...item,
+      institutionPhoto:
+        item.institutionPhoto && item.institutionPhoto.startsWith('data:')
+          ? ''
+          : item.institutionPhoto,
+      headTeacherPhoto:
+        item.headTeacherPhoto && item.headTeacherPhoto.startsWith('data:')
+          ? ''
+          : item.headTeacherPhoto,
+    }));
+    localStorage.setItem(
+      LOCAL_KEYS.catalogCache,
+      JSON.stringify({ ...snapshot, institutions: lightInst })
+    );
+  } catch {
+    // ignore storage quota errors on mobile browsers
+  }
+}
 
 function readLocal<T>(key: string): T[] {
   if (typeof window === 'undefined') return [];
@@ -319,24 +372,43 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('directory');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return localStorage.getItem('rajshahi_edu_theme') === 'dark';
+    try {
+      return localStorage.getItem('rajshahi_edu_theme') === 'dark';
+    } catch {
+      return false;
+    }
   });
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  // Public + remote data from Firestore
-  const [remoteInstitutions, setRemoteInstitutions] = useState<Institution[]>([]);
-  const [remoteReviews, setRemoteReviews] = useState<Review[]>([]);
-  const [remoteNotes, setRemoteNotes] = useState<StudyNote[]>([]);
-  const [remoteNews, setRemoteNews] = useState<NewsArticle[]>([]);
+  // Public + remote data from Firestore (hydrated immediately from cache for offline Android startup)
+  const initialCache = useMemo(() => readCatalogCache(), []);
+  const [remoteInstitutions, setRemoteInstitutions] = useState<Institution[]>(
+    () => initialCache?.institutions || []
+  );
+  const [remoteReviews, setRemoteReviews] = useState<Review[]>(
+    () => initialCache?.reviews || []
+  );
+  const [remoteNotes, setRemoteNotes] = useState<StudyNote[]>(
+    () => initialCache?.notes || []
+  );
+  const [remoteNews, setRemoteNews] = useState<NewsArticle[]>(
+    () => initialCache?.news || []
+  );
   const [remotePapers, setRemotePapers] = useState<QuestionPaper[]>([]);
   const [editRequests, setEditRequests] = useState<EditRequest[]>([]);
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [subscription, setSubscription] = useState<UserSubscription | null>(null);
-  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
-  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() => ({
+    ...DEFAULT_PAYMENT_SETTINGS,
+    ...(initialCache?.paymentSettings || {}),
+  }));
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => ({
+    ...DEFAULT_SITE_SETTINGS,
+    ...(initialCache?.siteSettings || {}),
+  }));
+  const [loadingCatalog, setLoadingCatalog] = useState(!initialCache);
 
   // Local device persistence (Android APK / offline / guest drafts)
   const [localInstitutions, setLocalInstitutions] = useState<Institution[]>(() =>
@@ -393,7 +465,11 @@ export default function App() {
   // Theme sync
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    localStorage.setItem('rajshahi_edu_theme', darkMode ? 'dark' : 'light');
+    try {
+      localStorage.setItem('rajshahi_edu_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors on restricted mobile WebViews
+    }
   }, [darkMode]);
 
   // Auth listener
@@ -409,7 +485,9 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function loadPublicCatalog() {
-      setLoadingCatalog(true);
+      if (!initialCache) {
+        setLoadingCatalog(true);
+      }
       try {
         const [instSnap, revSnap, noteSnap, newsSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), limit(120))),
@@ -421,32 +499,52 @@ export default function App() {
         ]);
 
         if (!active) return;
-        setRemoteInstitutions(
-          instSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Institution, 'id'>) }))
-        );
-        setRemoteReviews(
-          revSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Review, 'id'>) }))
-        );
-        setRemoteNotes(
-          noteSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudyNote, 'id'>) }))
-        );
-        setRemoteNews(
-          newsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsArticle, 'id'>) }))
-        );
-        if (paySettingsSnap && paySettingsSnap.exists()) {
-          const ps = paySettingsSnap.data() as Partial<PaymentSettings>;
-          setPaymentSettings({
-            ...DEFAULT_PAYMENT_SETTINGS,
-            ...ps,
-          });
-        }
-        if (siteSettingsSnap && siteSettingsSnap.exists()) {
-          const ss = siteSettingsSnap.data() as Partial<SiteSettings>;
-          setSiteSettings({
-            ...DEFAULT_SITE_SETTINGS,
-            ...ss,
-          });
-        }
+        const nextInst = instSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Institution, 'id'>),
+        }));
+        const nextRev = revSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Review, 'id'>),
+        }));
+        const nextNotes = noteSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<StudyNote, 'id'>),
+        }));
+        const nextNews = newsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<NewsArticle, 'id'>),
+        }));
+        const nextPaySettings: PaymentSettings =
+          paySettingsSnap && paySettingsSnap.exists()
+            ? {
+                ...DEFAULT_PAYMENT_SETTINGS,
+                ...(paySettingsSnap.data() as Partial<PaymentSettings>),
+              }
+            : DEFAULT_PAYMENT_SETTINGS;
+        const nextSiteSettings: SiteSettings =
+          siteSettingsSnap && siteSettingsSnap.exists()
+            ? {
+                ...DEFAULT_SITE_SETTINGS,
+                ...(siteSettingsSnap.data() as Partial<SiteSettings>),
+              }
+            : DEFAULT_SITE_SETTINGS;
+
+        setRemoteInstitutions(nextInst);
+        setRemoteReviews(nextRev);
+        setRemoteNotes(nextNotes);
+        setRemoteNews(nextNews);
+        setPaymentSettings(nextPaySettings);
+        setSiteSettings(nextSiteSettings);
+
+        writeCatalogCache({
+          institutions: nextInst,
+          reviews: nextRev,
+          notes: nextNotes,
+          news: nextNews,
+          paymentSettings: nextPaySettings,
+          siteSettings: nextSiteSettings,
+        });
       } catch (err) {
         console.error('Public catalog load error:', err);
       } finally {
@@ -457,7 +555,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialCache]);
 
   // Load private saved papers, edit requests, payments, and subscription for signed-in user / Super Admin
   useEffect(() => {
@@ -619,7 +717,9 @@ export default function App() {
         code === 'auth/operation-not-supported-in-this-environment' ||
         code === 'auth/unauthorized-domain'
       ) {
-        showToast('এই ব্রাউজার/অ্যাপে Google লগিন বন্ধ আছে।');
+        showToast('এই অ্যাপ বা ব্রাউজারে Google পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
+      } else if (code === 'auth/network-request-failed') {
+        showToast('ইন্টারনেট সংযোগ দুর্বল। নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।');
       } else {
         showToast('লগিন বাতিল হয়েছে।');
       }
