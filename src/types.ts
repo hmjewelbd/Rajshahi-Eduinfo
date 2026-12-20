@@ -203,15 +203,37 @@ export interface NewsArticle {
   excerpt: string;
   body: string;
   externalUrl?: string;
+  imageKey?: string;
   authorId: string;
   isSample?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
+export type QuestionSectionType = 'creative' | 'short' | 'diagram' | 'mcq';
+
+export type DiagramTemplateId =
+  | 'right_triangle'
+  | 'circle_chord'
+  | 'electric_circuit'
+  | 'rectangle_diagonal'
+  | 'bar_chart'
+  | 'ray_diagram'
+  | 'plant_cell'
+  | 'equilateral_triangle'
+  | 'coordinate_graph'
+  | 'custom';
+
+export interface SectionMetaConfig {
+  title?: string;
+  instruction?: string;
+  columns?: 1 | 2;
+}
+
 export interface GeneratedQuestion {
   number: number;
-  type: 'mcq' | 'short' | 'creative';
+  sectionNumber?: number;
+  type: QuestionSectionType;
   mcqSubType?: 'simple' | 'multi' | 'context';
   groupId?: string;
   marks: number;
@@ -219,6 +241,9 @@ export interface GeneratedQuestion {
   stem?: string;
   options?: string[];
   subQuestions?: string[];
+  diagramTemplate?: DiagramTemplateId;
+  diagramCaption?: string;
+  diagramDataUrl?: string;
   answer: string;
   explanation?: string;
 }
@@ -228,6 +253,9 @@ export interface QuestionPaper {
   title: string;
   instructions?: string;
   institutionHeader?: string;
+  boardName?: string;
+  examName?: string;
+  examYear?: string;
   subjectCode?: string;
   setCode?: string;
   footerNote?: string;
@@ -239,6 +267,9 @@ export interface QuestionPaper {
   totalMarks?: number;
   difficulty?: string;
   includeAnswerKey?: boolean;
+  sectionOrder?: QuestionSectionType[];
+  sectionMeta?: Partial<Record<QuestionSectionType, SectionMetaConfig>>;
+  pageBreakBeforeSection?: QuestionSectionType | '';
   folderId?: string;
   folderName?: string;
   savedAt?: string;
@@ -247,6 +278,40 @@ export interface QuestionPaper {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export const BOARD_NAMES = [
+  'সকল বোর্ড মান',
+  'রাজশাহী শিক্ষা বোর্ড',
+  'ঢাকা শিক্ষা বোর্ড',
+  'চট্টগ্রাম শিক্ষা বোর্ড',
+  'কুমিল্লা শিক্ষা বোর্ড',
+  'যশোর শিক্ষা বোর্ড',
+  'বরিশাল শিক্ষা বোর্ড',
+  'সিলেট শিক্ষা বোর্ড',
+  'দিনাজপুর শিক্ষা বোর্ড',
+  'ময়মনসিংহ শিক্ষা বোর্ড',
+  'বাংলাদেশ মাদ্রাসা শিক্ষা বোর্ড',
+  'বাংলাদেশ কারিগরি শিক্ষা বোর্ড',
+];
+
+export const EXAM_TYPES = [
+  'মডেল টেস্ট',
+  'অর্ধ-বার্ষিক পরীক্ষা',
+  'বার্ষিক পরীক্ষা',
+  'নির্বাচনি পরীক্ষা (Test)',
+  'প্রাক-নির্বাচনি পরীক্ষা',
+  'শ্রেণি অভীক্ষা / ক্লাস টেস্ট',
+  'সাপ্তাহিক পরীক্ষা',
+];
+
+export const SECTION_DEFAULT_TITLES: Record<QuestionSectionType, string> = {
+  creative: 'সৃজনশীল প্রশ্ন',
+  short: 'সংক্ষিপ্ত প্রশ্ন',
+  diagram: 'চিত্রভিত্তিক প্রশ্ন',
+  mcq: 'বহুনির্বাচনী অভীক্ষা (MCQ)',
+};
+
+export const SECTION_DEPT_LETTERS = ['ক বিভাগ', 'খ বিভাগ', 'গ বিভাগ', 'ঘ বিভাগ'];
 
 export interface DriveLinkItem {
   id: string;

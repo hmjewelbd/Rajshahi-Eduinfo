@@ -116,8 +116,30 @@
 .board-paper {
   background: #ffffff;
   color: #111111;
-  font-size: var(--paper-font-pt, 9.5pt);
-  line-height: var(--paper-line-height, 1.34);
+  font-size: var(--paper-font-pt, 9pt);
+  line-height: var(--paper-line-height, 1.28);
+}
+
+.board-ornate-frame {
+  border: 2.5px double #111111;
+  padding: 6px 10px 7px;
+  position: relative;
+}
+
+.board-section-banner {
+  border-top: 1.5px solid #111111;
+  border-bottom: 1.5px solid #111111;
+  border-left: 4px solid #111111;
+  border-right: 1px solid #333333;
+  background: #f4f6f8;
+  padding: 3px 8px;
+}
+
+.board-sheet-divider {
+  border-top: 2px dashed #0f766e;
+  margin: 18px -8px 14px;
+  position: relative;
+  text-align: center;
 }
 
 .board-font-bornomala {
@@ -139,7 +161,7 @@
 @media (min-width: 640px) {
   .board-cols-2 {
     column-count: 2;
-    column-gap: 7mm;
+    column-gap: 6mm;
     column-rule: 0.75px solid #222222;
   }
 }
@@ -164,7 +186,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 8mm 9mm 9mm 9mm;
+  margin: 7mm 8mm 8mm 8mm;
 }
 
 @media print {
@@ -219,13 +241,28 @@
     min-height: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: var(--paper-font-pt, 9.5pt) !important;
-    line-height: var(--paper-line-height, 1.32) !important;
+    font-size: var(--paper-font-pt, 9pt) !important;
+    line-height: var(--paper-line-height, 1.26) !important;
+  }
+
+  .board-ornate-frame {
+    border: 2.5px double #000000 !important;
+  }
+
+  .board-section-banner {
+    background: #f1f5f9 !important;
+    border-color: #000000 !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .board-sheet-divider {
+    display: none !important;
   }
 
   .board-cols-2 {
     column-count: 2 !important;
-    column-gap: 6mm !important;
+    column-gap: 5.5mm !important;
     column-rule: 0.75px solid #111111 !important;
   }
 
@@ -243,5 +280,6 @@
     break-before: page !important;
     page-break-before: always !important;
     margin-top: 0 !important;
+    padding-top: 0 !important;
   }
 }

@@ -1,21 +1,32 @@
-import { toBengaliDigits, type GeneratedQuestion, type QuestionPaper } from '../types';
+import {
+  toBengaliDigits,
+  type DiagramTemplateId,
+  type GeneratedQuestion,
+  type QuestionPaper,
+  type QuestionSectionType,
+} from '../types';
 
 export interface OfflinePaperParams {
   classLevel: string;
   subject: string;
   topic: string;
-  paperType?: 'mcq' | 'short' | 'creative' | 'mixed';
+  paperType?: 'mcq' | 'short' | 'creative' | 'diagram' | 'mixed';
   questionCount?: number;
   simpleMcqCount?: number;
   multiMcqCount?: number;
   contextMcqCount?: number;
   shortCount?: number;
   cqCount?: number;
+  diagramCount?: number;
   difficulty: string;
   institutionHeader?: string;
+  boardName?: string;
+  examName?: string;
+  examYear?: string;
   subjectCode?: string;
   duration?: string;
   includeAnswerKey?: boolean;
+  sectionOrder?: QuestionSectionType[];
 }
 
 export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionPaper {
@@ -23,10 +34,13 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     classLevel,
     subject,
     topic,
-    paperType = 'mcq',
+    paperType = 'mixed',
     questionCount = 10,
     difficulty,
     institutionHeader,
+    boardName,
+    examName,
+    examYear,
     subjectCode,
     duration,
     includeAnswerKey = true,
@@ -37,42 +51,53 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     params.multiMcqCount !== undefined ||
     params.contextMcqCount !== undefined ||
     params.shortCount !== undefined ||
-    params.cqCount !== undefined;
+    params.cqCount !== undefined ||
+    params.diagramCount !== undefined;
 
   const simpleCount = hasGranular
     ? Math.max(0, Math.min(params.simpleMcqCount ?? 0, 35))
     : paperType === 'mcq'
-    ? Math.max(3, Math.min(questionCount, 12))
+    ? Math.max(3, Math.min(questionCount, 15))
     : paperType === 'mixed'
-    ? 4
+    ? 11
     : 0;
-  const multiCount = hasGranular ? Math.max(0, Math.min(params.multiMcqCount ?? 0, 15)) : 0;
-  const contextCount = hasGranular ? Math.max(0, Math.min(params.contextMcqCount ?? 0, 12)) : 0;
+  const multiCount = hasGranular ? Math.max(0, Math.min(params.multiMcqCount ?? 0, 15)) : paperType === 'mixed' ? 2 : 0;
+  const contextCount = hasGranular ? Math.max(0, Math.min(params.contextMcqCount ?? 0, 12)) : paperType === 'mixed' ? 2 : 0;
   const shortCount = hasGranular
     ? Math.max(0, Math.min(params.shortCount ?? 0, 20))
     : paperType === 'short'
     ? Math.max(3, Math.min(questionCount, 8))
     : paperType === 'mixed'
-    ? 2
+    ? 5
     : 0;
   const cqCount = hasGranular
     ? Math.max(0, Math.min(params.cqCount ?? 0, 8))
     : paperType === 'creative'
     ? Math.max(1, Math.min(questionCount, 4))
     : paperType === 'mixed'
+    ? 2
+    : 0;
+  const diagramCount = hasGranular
+    ? Math.max(0, Math.min(params.diagramCount ?? 0, 8))
+    : paperType === 'diagram'
+    ? 2
+    : paperType === 'mixed'
     ? 1
     : 0;
 
   const s = subject.toLowerCase();
+  const isPhysics = s.includes('পদার্থ') || s.includes('physics');
+  const isBiology = s.includes('জীব') || s.includes('biology');
   const isMathOrScience =
+    isPhysics ||
+    isBiology ||
     s.includes('গণিত') ||
-    s.includes('পদার্থ') ||
     s.includes('রসায়ন') ||
     s.includes('বিজ্ঞান') ||
-    s.includes('জীব') ||
     s.includes('math') ||
-    s.includes('physics') ||
-    s.includes('chemistry');
+    s.includes('chemistry') ||
+    s.includes('ict') ||
+    s.includes('তথ্য');
 
   const simpleBank = isMathOrScience
     ? [
@@ -88,6 +113,9 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         { q: 'একটি বৃত্তের কেন্দ্রে উৎপন্ন কোণ কত ডিগ্রি?', o: ['৯০°', '১৮০°', '২৭০°', '৩৬০°'], a: '৩৬০°', e: 'পূর্ণ বৃত্তাকার কোণ ৩৬০°।' },
         { q: 'সোডিয়ামের পারমাণবিক সংখ্যা কত?', o: ['১০', '১১', '১২', '১৩'], a: '১১', e: 'পর্যায় সারণিতে Na-এর অবস্থান ১১।' },
         { q: 'এক সমকোণ সমান কত ডিগ্রি?', o: ['৪৫°', '৬০°', '৯০°', '১৮০°'], a: '৯০°', e: 'লম্ব রেখা দুটির মধ্যবর্তী কোণ ৯০°।' },
+        { q: 'π একটি কোন ধরনের সংখ্যা?', o: ['স্বাভাবিক', 'মূলদ', 'অমূলদ', 'পূর্ণসংখ্যা'], a: 'অমূলদ', e: 'π অসীম অনাবৃত দশমিক হওয়ায় অমূলদ।' },
+        { q: '√১৬ এর মান কত?', o: ['২', '৪', '৮', '১৬'], a: '৪', e: '৪ × ৪ = ১৬।' },
+        { q: 'তাপমাত্রার এসআই একক কোনটি?', o: ['সেলসিয়াস', 'ফারেনহাইট', 'কেলভিন', 'জুল'], a: 'কেলভিন', e: 'SI এককে তাপমাত্রা কেলভিন (K)।' },
       ]
     : [
         { q: 'বাংলা ভাষায় স্বরবর্ণ কয়টি?', o: ['৯টি', '১০টি', '১১টি', '১২টি'], a: '১১টি', e: 'আধুনিক বাংলায় ১১টি স্বরবর্ণ রয়েছে।' },
@@ -100,6 +128,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         { q: '“বিদ্যালয়” শব্দের সন্ধি-বিচ্ছেদ কোনটি?', o: ['বিদ্যা + আলয়', 'বিদ্য + আলয়', 'বিদ্যা + লয়', 'বিদ্য + লয়'], a: 'বিদ্যা + আলয়', e: 'আ + আ = আ স্বরসন্ধির নিয়ম।' },
         { q: 'সাধু ও চলিত রীতির পার্থক্য প্রধানত কোন পদে দেখা যায়?', o: ['বিশেষ্য ও বিশেষণ', 'ক্রিয়া ও সর্বনাম', 'অব্যয় ও বিশেষণ', 'বিশেষ্য ও অব্যয়'], a: 'ক্রিয়া ও সর্বনাম', e: 'ক্রিয়া ও সর্বনামের রূপে প্রধান পার্থক্য।' },
         { q: 'বাংলা ভাষায় ব্যঞ্জনবর্ণের সংখ্যা কত?', o: ['৩৭টি', '৩৮টি', '৩৯টি', '৪০টি'], a: '৩৯টি', e: 'বাংলা বর্ণমালায় ৩৯টি ব্যঞ্জনবর্ণ আছে।' },
+        { q: '“অম্বর” শব্দের অর্থ কী?', o: ['পৃথিবী', 'আকাশ', 'সাগর', 'পর্বত'], a: 'আকাশ', e: 'অম্বর অর্থ আকাশ বা গগন।' },
+        { q: 'বাংলা ব্যাকরণের আলোচ্য বিষয় কয়টি?', o: ['৩টি', '৪টি', '৫টি', '৬টি'], a: '৪টি', e: 'ধ্বনিতত্ত্ব, রূপতত্ত্ব, বাক্যতত্ত্ব ও অর্থতত্ত্ব।' },
       ];
 
   const multiBank = isMathOrScience
@@ -144,130 +174,252 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         },
       ];
 
+  const diagramTemplates: {
+    template: DiagramTemplateId;
+    caption: string;
+    q: string;
+    sub: string[];
+    ans: string;
+  }[] = isPhysics
+    ? [
+        {
+          template: 'electric_circuit',
+          caption: 'চিত্র-১: একটি সরল বৈদ্যুতিক বর্তনী',
+          q: 'পাশের বৈদ্যুতিক বর্তনীটি লক্ষ্য করে নিচের প্রশ্নগুলোর উত্তর দাও:',
+          sub: [
+            'ক. বর্তনীতে সংযুক্ত অ্যামিটার (A) কী পরিমাপ করে? (১)',
+            'খ. রোধ R₁ = ১০Ω এবং V = ২০V হলে তড়িৎ প্রবাহ I নির্ণয় করো। (৪)',
+          ],
+          ans: 'ক. তড়িৎ প্রবাহ। খ. ওহমের সূত্র I = V/R = ২০/১০ = ২ অ্যাম্পিয়ার।',
+        },
+        {
+          template: 'ray_diagram',
+          caption: 'চিত্র-২: অবতল দর্পণে প্রতিফলন',
+          q: 'পাশের রশ্মিচিত্রটি দেখে নিচের প্রশ্নগুলোর উত্তর দাও:',
+          sub: [
+            'ক. প্রধান ফোকাস (F) বলতে কী বোঝো? (১)',
+            'খ. চিত্রের বস্তুটির প্রতিবিম্বের অবস্থান ও প্রকৃতি ব্যাখ্যা করো। (৪)',
+          ],
+          ans: 'ক. প্রধান অক্ষের সমান্তরাল রশ্মি প্রতিফলনের পর যে বিন্দুতে মিলিত হয়। খ. বক্রতার কেন্দ্র ও ফোকাসের মধ্যে বাস্তব ও উল্টো প্রতিবিম্ব।',
+        },
+      ]
+    : isBiology
+    ? [
+        {
+          template: 'plant_cell',
+          caption: 'চিত্র-১: একটি আদর্শ উদ্ভিদ কোষ',
+          q: 'চিত্রটি ভালোভাবে পর্যবেক্ষণ করে নিচের প্রশ্নগুলোর উত্তর দাও:',
+          sub: [
+            'ক. কোষ প্রাচীরের প্রধান কাজ কী? (১)',
+            'খ. চিত্রে চিহ্নিত নিউক্লিয়াস ও কোষ গহ্বরের ভূমিকা সংক্ষেপে লেখো। (৪)',
+          ],
+          ans: 'ক. কোষকে দৃঢ়তা ও সুরক্ষা প্রদান। খ. নিউক্লিয়াস কোষের সব কাজ নিয়ন্ত্রণ করে; কোষ গহ্বর রস ধারণ করে।',
+        },
+      ]
+    : isMathOrScience
+    ? [
+        {
+          template: 'right_triangle',
+          caption: 'চিত্র-১: সমকোণী ত্রিভুজ ABC (∠B = ৯০°)',
+          q: 'উপরের চিত্রটি দেখে নিচের প্রশ্নগুলোর উত্তর দাও (ধরো AB = ৬ সে.মি., BC = ৮ সে.মি.):',
+          sub: [
+            'ক. পিথাগোরাসের সূত্রটি লেখো এবং অতিভুজ AC-এর দৈর্ঘ্য নির্ণয় করো। (২)',
+            'খ. ΔABC এর ক্ষেত্রফল ও sin θ এর মান নির্ণয় করো। (৩)',
+          ],
+          ans: 'ক. AC² = AB² + BC² ⇒ AC = ১০ সে.মি.। খ. ক্ষেত্রফল = ২৪ বর্গ সে.মি., sin θ = ৬/১০ = ০.৬।',
+        },
+        {
+          template: 'circle_chord',
+          caption: 'চিত্র-২: O কেন্দ্রবিশিষ্ট বৃত্ত ও জ্যা AB',
+          q: 'চিত্রে O বৃত্তের কেন্দ্র, ব্যাসার্ধ r = ৫ সে.মি. এবং OM ⊥ AB হলে—',
+          sub: [
+            'ক. AM ও BM এর মধ্যে সম্পর্ক কী? (১)',
+            'খ. OM = ৩ সে.মি. হলে জ্যা AB এর দৈর্ঘ্য নির্ণয় করো। (৪)',
+          ],
+          ans: 'ক. AM = BM (কেন্দ্র থেকে লম্ব জ্যাকে সমদ্বিখণ্ডিত করে)। খ. AM = √(৫²−৩²) = ৪ সে.মি. ⇒ AB = ৮ সে.মি.।',
+        },
+      ]
+    : [
+        {
+          template: 'bar_chart',
+          caption: 'চিত্র-১: শিক্ষার্থীদের ফলাফলের স্তম্ভ লেখ',
+          q: 'পাশের স্তম্ভ লেখচিত্রটি পর্যবেক্ষণ করে নিচের প্রশ্নগুলোর উত্তর দাও:',
+          sub: [
+            'ক. কোন শ্রেণিতে/দলে সর্বোচ্চ ফলাফল অর্জিত হয়েছে? (১)',
+            'খ. চিত্রের চারটি দলের গড় নম্বর নির্ণয় করে সংক্ষেপে মতামত লেখো। (৪)',
+          ],
+          ans: 'ক. ঘ দল (৮০)। খ. গড় = (৪০+৭০+৫৫+৮০)/৪ = ৬১.২৫।',
+        },
+      ];
+
+  const order: QuestionSectionType[] =
+    params.sectionOrder && params.sectionOrder.length > 0
+      ? params.sectionOrder
+      : ['creative', 'short', 'diagram', 'mcq'];
+
   const questions: GeneratedQuestion[] = [];
-  let num = 1;
+  let globalNum = 1;
 
-  // 1) Simple MCQs
-  for (let i = 0; i < simpleCount; i++) {
-    const item = simpleBank[i % simpleBank.length];
-    const suffix = i >= simpleBank.length ? ` (অনুশীলন-${toBengaliDigits(i + 1)})` : '';
-    questions.push({
-      number: num++,
-      type: 'mcq',
-      mcqSubType: 'simple',
-      marks: 1,
-      question: `${item.q}${suffix}`,
-      options: item.o,
-      answer: item.a,
-      explanation: item.e,
-    });
-  }
+  for (const sec of order) {
+    let secNum = 1;
 
-  // 2) Multi-statement MCQs (বহুপদী সমাপ্তিসূচক)
-  for (let i = 0; i < multiCount; i++) {
-    const item = multiBank[i % multiBank.length];
-    questions.push({
-      number: num++,
-      type: 'mcq',
-      mcqSubType: 'multi',
-      marks: 1,
-      question: item.q,
-      options: item.o,
-      answer: item.a,
-      explanation: item.e,
-    });
-  }
-
-  // 3) Context-based / shared-stem MCQs (অভিন্ন তথ্যভিত্তিক)
-  let remainingContext = contextCount;
-  let groupIdx = 1;
-  while (remainingContext > 0) {
-    const pairSize = remainingContext >= 2 ? 2 : 1;
-    const startNum = num;
-    const endNum = num + pairSize - 1;
-    const groupId = `ctx-${groupIdx}`;
-    const stemHeader =
-      pairSize > 1
-        ? `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startNum)} ও ${toBengaliDigits(endNum)} নং প্রশ্নের উত্তর দাও:\nরাজশাহীর একটি মডেল পরীক্ষায় ${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক একটি সমস্যা উপস্থাপন করা হয়েছে।`
-        : `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startNum)} নং প্রশ্নের উত্তর দাও:\n“${subject}” বিষয়ের “${topic}” অধ্যায়টি দৈনন্দিন জীবনের সাথে সরাসরি সম্পর্কিত।`;
-
-    for (let j = 0; j < pairSize; j++) {
-      questions.push({
-        number: num++,
-        type: 'mcq',
-        mcqSubType: 'context',
-        groupId,
-        marks: 1,
-        stem: j === 0 ? stemHeader : undefined,
-        question:
-          j === 0
-            ? `উদ্দীপকের আলোকে “${topic}” অধ্যায়ের মূল ধারণাটি কোনটির সাথে সম্পর্কিত?`
-            : `উদ্দীপকে বর্ণিত সমস্যাটির সমাধানে প্রথমে কোন ধাপটি অনুসরণ করা উচিত?`,
-        options:
-          j === 0
-            ? ['তাত্ত্বিক সংজ্ঞা', 'ব্যবহারিক প্রয়োগ', 'কেবল মুখস্থবিদ্যা', 'কোনোটিই নয়']
-            : ['অনুমান করা', 'সঠিক সূত্র/নিয়ম নির্ণয়', 'উত্তর বাদ দেওয়া', 'প্রশ্ন পরিবর্তন'],
-        answer: j === 0 ? 'ব্যবহারিক প্রয়োগ' : 'সঠিক সূত্র/নিয়ম নির্ণয়',
-        explanation: 'অভিন্ন তথ্যভিত্তিক প্রশ্নে উদ্দীপকের সাথে মিল রেখে সঠিক বিকল্পটি বেছে নিতে হয়।',
-      });
+    if (sec === 'creative' && cqCount > 0) {
+      for (let i = 0; i < cqCount; i++) {
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'creative',
+          marks: 10,
+          stem: `রাজশাহীর একটি বিদ্যালয়ে ${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক সমস্যা নং ${toBengaliDigits(i + 1)} উপস্থাপন করা হলো। শিক্ষার্থীরা প্রাপ্ত তথ্য বিশ্লেষণ করে সমাধান নির্ণয় করে।`,
+          question: `উদ্দীপকের আলোকে নিচের প্রশ্নগুলোর উত্তর দাও:`,
+          subQuestions: [
+            `ক. “${topic}” বলতে কী বোঝো? [১]`,
+            `খ. ${subject} বিষয়ে এই ধারণার গুরুত্ব ব্যাখ্যা করো। [২]`,
+            `গ. উদ্দীপকের তথ্য প্রয়োগ করে সমস্যাটির সমাধান দেখাও। [৩]`,
+            `ঘ. প্রাপ্ত ফলাফলের বাস্তব উপযোগিতা বিশ্লেষণ করো। [৪]`,
+          ],
+          answer: 'ক ও খ-এ পাঠ্যবইভিত্তিক সংজ্ঞা ও ব্যাখ্যা; গ ও ঘ-এ ধাপে ধাপে প্রয়োগ ও বিশ্লেষণমূলক উত্তর।',
+        });
+      }
     }
-    remainingContext -= pairSize;
-    groupIdx++;
-  }
 
-  // 4) Short Questions
-  for (let i = 0; i < shortCount; i++) {
-    questions.push({
-      number: num++,
-      type: 'short',
-      marks: 2,
-      question: `“${topic}” অধ্যায়ের গুরুত্বপূর্ণ ধারণা নং ${toBengaliDigits(i + 1)} সংক্ষেপে লেখো।`,
-      answer: `পাঠ্যবই অনুযায়ী ${subject} বিষয়ের “${topic}” অধ্যায় থেকে মূল সংজ্ঞা ও ১টি প্রাসঙ্গিক উদাহরণ লিখতে হবে।`,
-    });
-  }
+    if (sec === 'short' && shortCount > 0) {
+      for (let i = 0; i < shortCount; i++) {
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'short',
+          marks: 2,
+          question: `“${topic}” অধ্যায়ের গুরুত্বপূর্ণ ধারণা নং ${toBengaliDigits(i + 1)} সংক্ষেপে লেখো।`,
+          answer: `পাঠ্যবই অনুযায়ী ${subject} বিষয়ের “${topic}” অধ্যায় থেকে মূল সংজ্ঞা ও ১টি উদাহরণ লিখতে হবে।`,
+        });
+      }
+    }
 
-  // 5) Creative CQ Questions
-  for (let i = 0; i < cqCount; i++) {
-    questions.push({
-      number: num++,
-      type: 'creative',
-      marks: 10,
-      question: `নিচের উদ্দীপকটি পড়ে সংশ্লিষ্ট প্রশ্নগুলোর উত্তর দাও (সৃজনশীল-${toBengaliDigits(i + 1)}):`,
-      stem: `রাজশাহী শহরের একজন শিক্ষার্থী ${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায়টি বাস্তব উদাহরণের মাধ্যমে অনুশীলন করছিল এবং প্রাপ্ত ফলাফল খাতায় লিপিবদ্ধ করে শ্রেণিশিক্ষকের নিকট জমা দিল।`,
-      subQuestions: [
-        `ক. “${topic}” বলতে কী বোঝো? (১)`,
-        `খ. ${subject} বিষয়ে “${topic}” অধ্যায়ের গুরুত্ব ব্যাখ্যা করো। (২)`,
-        `গ. উদ্দীপকের আলোকে মূল সূত্র বা নিয়মটি প্রয়োগ করে সমাধান দেখাও। (৩)`,
-        `ঘ. বাস্তব জীবনে এই জ্ঞানের ব্যবহার কতটুকু কার্যকর—বিশ্লেষণ করো। (৪)`,
-      ],
-      answer: 'ক ও খ-এ পাঠ্যবইভিত্তিক সংজ্ঞা ও ব্যাখ্যা এবং গ ও ঘ-এ ধাপে ধাপে প্রয়োগ ও বিশ্লেষণমূলক উত্তর দিতে হবে।',
-    });
+    if (sec === 'diagram' && diagramCount > 0) {
+      for (let i = 0; i < diagramCount; i++) {
+        const dt = diagramTemplates[i % diagramTemplates.length];
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'diagram',
+          marks: 5,
+          diagramTemplate: dt.template,
+          diagramCaption: dt.caption,
+          question: dt.q,
+          subQuestions: dt.sub,
+          answer: dt.ans,
+        });
+      }
+    }
+
+    if (sec === 'mcq') {
+      // Simple MCQs
+      for (let i = 0; i < simpleCount; i++) {
+        const item = simpleBank[i % simpleBank.length];
+        const suffix = i >= simpleBank.length ? ` (অনুশীলন-${toBengaliDigits(i + 1)})` : '';
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'mcq',
+          mcqSubType: 'simple',
+          marks: 1,
+          question: `${item.q}${suffix}`,
+          options: item.o,
+          answer: item.a,
+          explanation: item.e,
+        });
+      }
+
+      // Multi-statement MCQs
+      for (let i = 0; i < multiCount; i++) {
+        const item = multiBank[i % multiBank.length];
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'mcq',
+          mcqSubType: 'multi',
+          marks: 1,
+          question: item.q,
+          options: item.o,
+          answer: item.a,
+          explanation: item.e,
+        });
+      }
+
+      // Shared-stem context MCQs using section-local MCQ numbers!
+      let remainingContext = contextCount;
+      let groupIdx = 1;
+      while (remainingContext > 0) {
+        const pairSize = remainingContext >= 2 ? 2 : 1;
+        const startSecNum = secNum;
+        const endSecNum = secNum + pairSize - 1;
+        const groupId = `ctx-${groupIdx}`;
+        const stemHeader =
+          pairSize > 1
+            ? `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} ও ${toBengaliDigits(endSecNum)} নং প্রশ্নের উত্তর দাও:\n${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক একটি তথ্য নিচে দেওয়া হলো।`
+            : `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} নং প্রশ্নের উত্তর দাও:\n“${subject}” বিষয়ের “${topic}” অধ্যায়টি দৈনন্দিন জীবনের সাথে সরাসরি সম্পর্কিত।`;
+
+        for (let j = 0; j < pairSize; j++) {
+          questions.push({
+            number: globalNum++,
+            sectionNumber: secNum++,
+            type: 'mcq',
+            mcqSubType: 'context',
+            groupId,
+            marks: 1,
+            stem: j === 0 ? stemHeader : undefined,
+            question:
+              j === 0
+                ? `উদ্দীপকের আলোকে “${topic}” অধ্যায়ের মূল ধারণাটি কোনটির সাথে সম্পর্কিত?`
+                : `উদ্দীপকে বর্ণিত সমস্যাটির সমাধানে প্রথমে কোন ধাপটি অনুসরণ করা উচিত?`,
+            options:
+              j === 0
+                ? ['তাত্ত্বিক সংজ্ঞা', 'ব্যবহারিক প্রয়োগ', 'কেবল মুখস্থবিদ্যা', 'কোনোটিই নয়']
+                : ['অনুমান করা', 'সঠিক সূত্র/নিয়ম নির্ণয়', 'উত্তর বাদ দেওয়া', 'প্রশ্ন পরিবর্তন'],
+            answer: j === 0 ? 'ব্যবহারিক প্রয়োগ' : 'সঠিক সূত্র/নিয়ম নির্ণয়',
+            explanation: 'অভিন্ন তথ্যভিত্তিক প্রশ্নে উদ্দীপকের সাথে মিল রেখে সঠিক বিকল্পটি বেছে নিতে হয়।',
+          });
+        }
+        remainingContext -= pairSize;
+        groupIdx++;
+      }
+    }
   }
 
   const totalMarks = questions.reduce((sum, q) => sum + (q.marks || 1), 0);
   const totalMcq = simpleCount + multiCount + contextCount;
+  const activeKinds = [cqCount > 0, shortCount > 0, diagramCount > 0, totalMcq > 0].filter(Boolean).length;
   const computedType =
-    [totalMcq > 0, shortCount > 0, cqCount > 0].filter(Boolean).length > 1
+    activeKinds > 1
       ? 'mixed'
       : cqCount > 0
       ? 'creative'
+      : diagramCount > 0
+      ? 'diagram'
       : shortCount > 0
       ? 'short'
       : 'mcq';
 
   const defaultTitle =
-    computedType === 'mcq'
-      ? `${subject} — বহুনির্বাচনী অভীক্ষা (অফলাইন নমুনা)`
+    examName?.trim() ||
+    (computedType === 'mcq'
+      ? `${subject} — বহুনির্বাচনী অভীক্ষা`
       : computedType === 'creative'
-      ? `${subject} — সৃজনশীল প্রশ্নপত্র (অফলাইন নমুনা)`
+      ? `${subject} — সৃজনশীল প্রশ্নপত্র`
+      : computedType === 'diagram'
+      ? `${subject} — চিত্রভিত্তিক প্রশ্নপত্র`
       : computedType === 'short'
-      ? `${subject} — সংক্ষিপ্ত প্রশ্নপত্র (অফলাইন নমুনা)`
-      : `${subject} — মডেল প্রশ্নপত্র (অফলাইন নমুনা)`;
+      ? `${subject} — সংক্ষিপ্ত প্রশ্নপত্র`
+      : `${subject} — বোর্ড মানের মডেল প্রশ্নপত্র`);
 
   return {
     title: defaultTitle,
-    instructions: 'সকল প্রশ্নের উত্তর দিতে হবে। (এটি অফলাইন নমুনা সেট — প্রয়োজনে এডিট করে ব্যবহার করুন)',
+    instructions: 'ডান পাশের সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক। প্রতিটি বিভাগের ক্রমিক নম্বর স্বতন্ত্র।',
     institutionHeader,
+    boardName: boardName || 'রাজশাহী শিক্ষা বোর্ড',
+    examName: examName || defaultTitle,
+    examYear: examYear || toBengaliDigits(new Date().getFullYear()),
     subjectCode,
     classLevel,
     subject,
@@ -276,13 +428,15 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     difficulty,
     duration:
       duration ||
-      (computedType === 'creative'
-        ? '২ ঘণ্টা ৩০ মিনিট'
-        : computedType === 'mixed'
+      (totalMarks >= 50
         ? '১ ঘণ্টা ৩০ মিনিট'
-        : `${toBengaliDigits(Math.max(15, totalMcq))} মিনিট`),
+        : computedType === 'creative'
+        ? '২ ঘণ্টা ৩০ মিনিট'
+        : `${toBengaliDigits(Math.max(20, totalMcq))} মিনিট`),
     totalMarks,
     includeAnswerKey,
+    sectionOrder: order,
+    pageBreakBeforeSection: activeKinds > 1 && totalMcq > 0 && (cqCount > 0 || shortCount > 0 || diagramCount > 0) ? 'mcq' : '',
     questions,
   };
 }

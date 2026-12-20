@@ -53,9 +53,14 @@ interface GenerateQuestionRequest {
   contextMcqCount?: number;
   shortCount?: number;
   cqCount?: number;
+  diagramCount?: number;
   includeAnswerKey?: boolean;
   difficulty?: string;
   institutionHeader?: string;
+  boardName?: string;
+  examName?: string;
+  examYear?: string;
+  sectionOrder?: string[];
   duration?: string;
   totalMarks?: number;
 }
@@ -77,9 +82,10 @@ const QUESTION_PAPER_SCHEMA = {
         type: 'object',
         properties: {
           number: { type: 'integer' },
+          sectionNumber: { type: 'integer' },
           type: {
             type: 'string',
-            enum: ['mcq', 'short', 'creative'],
+            enum: ['mcq', 'short', 'creative', 'diagram'],
           },
           mcqSubType: {
             type: 'string',
@@ -89,6 +95,21 @@ const QUESTION_PAPER_SCHEMA = {
           marks: { type: 'integer' },
           question: { type: 'string' },
           stem: { type: 'string' },
+          diagramTemplate: {
+            type: 'string',
+            enum: [
+              'right_triangle',
+              'circle_chord',
+              'electric_circuit',
+              'rectangle_diagonal',
+              'bar_chart',
+              'ray_diagram',
+              'plant_cell',
+              'equilateral_triangle',
+              'coordinate_graph',
+            ],
+          },
+          diagramCaption: { type: 'string' },
           options: {
             type: 'array',
             items: { type: 'string' },
@@ -120,17 +141,24 @@ app.post('/api/generate-questions', async (req, res) => {
     const subject = String(body.subject || 'গণিত').slice(0, 100);
     const subjectCode = String(body.subjectCode || '').slice(0, 20);
     const topic = String(body.topic || 'সম্পূর্ণ সিলেবাস').slice(0, 160);
-    const paperType = String(body.paperType || 'mcq').slice(0, 40);
+    const paperType = String(body.paperType || 'mixed').slice(0, 40);
     const difficulty = String(body.difficulty || 'মাঝারি').slice(0, 40);
     const institutionHeader = String(body.institutionHeader || '').slice(0, 160);
+    const boardName = String(body.boardName || 'সকল বোর্ড মান').slice(0, 80);
+    const examName = String(body.examName || '').slice(0, 100);
+    const examYear = String(body.examYear || '').slice(0, 20);
     const includeAnswerKey = body.includeAnswerKey !== false;
+    const sectionOrder = Array.isArray(body.sectionOrder) && body.sectionOrder.length > 0
+      ? body.sectionOrder.filter((s) => ['creative', 'short', 'diagram', 'mcq'].includes(s))
+      : ['creative', 'short', 'diagram', 'mcq'];
 
     const hasGranular =
       body.simpleMcqCount !== undefined ||
       body.multiMcqCount !== undefined ||
       body.contextMcqCount !== undefined ||
       body.shortCount !== undefined ||
-      body.cqCount !== undefined;
+      body.cqCount !== undefined ||
+      body.diagramCount !== undefined;
 
     let typeInstruction = '';
     let computedPaperType = paperType;
@@ -141,60 +169,77 @@ app.post('/api/generate-questions', async (req, res) => {
       const contextMcq = Math.max(0, Math.min(Number(body.contextMcqCount) || 0, 12));
       const shortQ = Math.max(0, Math.min(Number(body.shortCount) || 0, 20));
       const cqQ = Math.max(0, Math.min(Number(body.cqCount) || 0, 8));
+      const diagramQ = Math.max(0, Math.min(Number(body.diagramCount) || 0, 8));
       const totalMcq = simpleMcq + multiMcq + contextMcq;
 
-      if (totalMcq + shortQ + cqQ === 0) {
+      if (totalMcq + shortQ + cqQ + diagramQ === 0) {
         return res.status(400).json({ error: 'কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।' });
       }
-      if (totalMcq + shortQ + cqQ > 55) {
+      if (totalMcq + shortQ + cqQ + diagramQ > 55) {
         return res.status(400).json({ error: 'একটি প্রশ্নপত্রে সর্বোচ্চ ৫৫টি প্রশ্ন তৈরি করা যায়।' });
       }
 
-      const activeKinds = [totalMcq > 0, shortQ > 0, cqQ > 0].filter(Boolean).length;
+      const activeKinds = [cqQ > 0, shortQ > 0, diagramQ > 0, totalMcq > 0].filter(Boolean).length;
       computedPaperType =
-        activeKinds > 1 ? 'mixed' : cqQ > 0 ? 'creative' : shortQ > 0 ? 'short' : 'mcq';
+        activeKinds > 1 ? 'mixed' : cqQ > 0 ? 'creative' : diagramQ > 0 ? 'diagram' : shortQ > 0 ? 'short' : 'mcq';
 
       const parts: string[] = [];
-      if (simpleMcq > 0) {
-        parts.push(
-          `ঠিক ${simpleMcq}টি সাধারণ বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "simple", marks: 1, ৪টি options যা ক/খ/গ/ঘ ছাড়া শুধু উত্তর লেখা হবে)`
-        );
+      for (const sec of sectionOrder) {
+        if (sec === 'creative' && cqQ > 0) {
+          parts.push(
+            `সৃজনশীল বিভাগ: ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন (type: "creative", marks: 10, sectionNumber: ১ থেকে শুরু করে ${cqQ} পর্যন্ত)। প্রতিটি প্রশ্নে একটি সংক্ষিপ্ত ও বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions (ক. জ্ঞানমূলক [১], খ. অনুধাবনমূলক [২], গ. প্রয়োগমূলক [৩], ঘ. উচ্চতর দক্ষতামূলক [৪]) এবং answer-এ মূল উত্তর সংকেত দিন।`
+          );
+        }
+        if (sec === 'short' && shortQ > 0) {
+          parts.push(
+            `সংক্ষিপ্ত বিভাগ: ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: 2, sectionNumber: ১ থেকে শুরু করে ${shortQ} পর্যন্ত, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)।`
+          );
+        }
+        if (sec === 'diagram' && diagramQ > 0) {
+          parts.push(
+            `চিত্রভিত্তিক বিভাগ: ঠিক ${diagramQ}টি চিত্রভিত্তিক প্রশ্ন (type: "diagram", marks: 5, sectionNumber: ১ থেকে শুরু করে ${diagramQ} পর্যন্ত)। বিষয়ের সাথে মানানসই একটি diagramTemplate বেছে নিন (right_triangle, circle_chord, electric_circuit, rectangle_diagonal, bar_chart, ray_diagram, plant_cell, equilateral_triangle, coordinate_graph), একটি স্পষ্ট diagramCaption (যেমন: "চিত্র-১: ..."), ২টি subQuestions (ক. [১/২], খ. [৩/৪]) ও answer দিন।`
+          );
+        }
+        if (sec === 'mcq' && totalMcq > 0) {
+          const mcqDetails: string[] = [];
+          if (simpleMcq > 0) {
+            mcqDetails.push(
+              `${simpleMcq}টি সাধারণ MCQ (mcqSubType: "simple", marks: 1, ৪টি options ক/খ/গ/ঘ ছাড়া শুধু উত্তর)`
+            );
+          }
+          if (multiMcq > 0) {
+            mcqDetails.push(
+              `${multiMcq}টি বহুপদী সমাপ্তিসূচক MCQ (mcqSubType: "multi", marks: 1; নতুন লাইনে i. ..., ii. ..., iii. ... ও শেষ লাইনে "নিচের কোনটি সঠিক?"; options: ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"])`
+            );
+          }
+          if (contextMcq > 0) {
+            mcqDetails.push(
+              `${contextMcq}টি অভিন্ন তথ্যভিত্তিক MCQ (mcqSubType: "context", marks: 1; ২টি করে groupId যেমন "ctx-1" দিন, প্রথমটির stem-এ "নিচের উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<উদ্দীপক>" যেখানে X ও Y হবে MCQ বিভাগের নিজস্ব sectionNumber!)`
+            );
+          }
+          parts.push(
+            `বহুনির্বাচনী বিভাগ (sectionNumber আলাদাভাবে ১ থেকে ${totalMcq} পর্যন্ত শুরু হবে): ${mcqDetails.join('; ')}।`
+          );
+        }
       }
-      if (multiMcq > 0) {
-        parts.push(
-          `ঠিক ${multiMcq}টি বহুপদী সমাপ্তিসূচক বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "multi", marks: 1)। প্রশ্নটি ঠিক বোর্ড পরীক্ষার মতো নতুন লাইনে সাজিয়ে দিন: প্রথম লাইনে মূল বাক্য, তারপর আলাদা লাইনে i. ..., ii. ..., iii. ... এবং শেষ লাইনে "নিচের কোনটি সঠিক?"। options-এ থাকবে ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"] ধরনের ৪টি বিকল্প।`
-        );
-      }
-      if (contextMcq > 0) {
-        parts.push(
-          `ঠিক ${contextMcq}টি অভিন্ন তথ্যভিত্তিক বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "context", marks: 1)। এগুলো ২টি করে (বা শেষটি ১/৩টি করে) একই উদ্দীপকের সাথে যুক্ত করুন: প্রতিটি গ্রুপে একটি ইউনিক groupId (যেমন "ctx-1", "ctx-2") দিন এবং গ্রুপের কেবল প্রথম প্রশ্নের stem ফিল্ডে লিখুন "নিচের উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<বাস্তবভিত্তিক উদ্দীপক>"। পরের প্রশ্নগুলোর stem খালি রাখুন।`
-        );
-      }
-      if (shortQ > 0) {
-        parts.push(
-          `ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: 2, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)`
-        );
-      }
-      if (cqQ > 0) {
-        parts.push(
-          `ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন (type: "creative", marks: 10)। প্রতিটি প্রশ্নে একটি বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions (ক. জ্ঞানমূলক (১), খ. অনুধাবনমূলক (২), গ. প্রয়োগমূলক (৩), ঘ. উচ্চতর দক্ষতামূলক (৪)) এবং answer-এ মূল উত্তর সংকেত দিন।`
-        );
-      }
-      typeInstruction = `প্রশ্নগুলো ধারাবাহিকভাবে ১, ২, ৩... ক্রমিক নম্বর দিয়ে ঠিক নিচের বিন্যাসে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
+      typeInstruction = `অত্যন্ত গুরুত্বপূর্ণ: প্রতিটি বিভাগের প্রশ্নের sectionNumber আলাদাভাবে ১ থেকে শুরু করতে হবে (যেমন সৃজনশীল ১,২... তারপর MCQ আবার ১,২,৩...)। ক্রম অনুসারে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
     } else {
       const count = Math.min(Math.max(Number(body.questionCount) || 10, 3), 40);
       typeInstruction =
         paperType === 'mcq'
-          ? `ঠিক ${count}টি বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "simple") তৈরি করুন। প্রতিটি প্রশ্নে অবশ্যই ৪টি options (ক, খ, গ, ঘ ছাড়াই শুধু উত্তর লেখা) থাকবে এবং answer-এ সঠিক option-টির হুবহু টেক্সট থাকবে। প্রতিটি প্রশ্নের নম্বর 1।`
+          ? `ঠিক ${count}টি বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "simple") তৈরি করুন। প্রতিটি প্রশ্নে ৪টি options (ক, খ, গ, ঘ ছাড়াই) থাকবে এবং answer-এ সঠিক option-টির হুবহু টেক্সট থাকবে। প্রতিটি প্রশ্নের নম্বর 1।`
           : paperType === 'short'
           ? `ঠিক ${count}টি সংক্ষিপ্ত প্রশ্ন (type: "short") তৈরি করুন। প্রতিটি প্রশ্নের নম্বর 2 এবং answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর দিন।`
           : paperType === 'creative'
-          ? `ঠিক ${Math.min(count, 8)}টি সৃজনশীল প্রশ্ন (type: "creative") তৈরি করুন। প্রতিটি প্রশ্নে বাংলাদেশের শিক্ষাবোর্ডের নিয়ম অনুযায়ী একটি বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি উপ-প্রশ্ন subQuestions (ক. জ্ঞানমূলক, খ. অনুধাবনমূলক, গ. প্রয়োগমূলক, ঘ. উচ্চতর দক্ষতামূলক), মোট নম্বর 10, এবং answer-এ মূল উত্তর সংকেত দিন।`
-          : `একটি মিশ্র প্রশ্নপত্র তৈরি করুন যেখানে ${Math.max(3, Math.floor(count * 0.6))}টি MCQ (type: "mcq", ৪টি options সহ, নম্বর 1), ${Math.max(2, Math.floor(count * 0.3))}টি সংক্ষিপ্ত প্রশ্ন (type: "short", নম্বর 2) এবং ১টি সৃজনশীল প্রশ্ন (type: "creative", stem ও ৪টি subQuestions সহ, নম্বর 10) থাকবে।`;
+          ? `ঠিক ${Math.min(count, 8)}টি সৃজনশীল প্রশ্ন (type: "creative") তৈরি করুন। প্রতিটি প্রশ্নে বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions, মোট নম্বর 10 এবং answer দিন।`
+          : `একটি মিশ্র প্রশ্নপত্র তৈরি করুন যেখানে প্রতিটি বিভাগের sectionNumber আলাদাভাবে ১ থেকে শুরু হবে: ২টি সৃজনশীল প্রশ্ন (creative, 10), ৫টি সংক্ষিপ্ত প্রশ্ন (short, 2), ১টি চিত্রভিত্তিক প্রশ্ন (diagram, 5) এবং ১৫টি MCQ (mcq, 1)।`;
     }
 
-    const prompt = `বাংলাদেশের জাতীয় শিক্ষাক্রম ও পাঠ্যপুস্তক বোর্ড (NCTB) এবং রাজশাহী শিক্ষাবোর্ডের মান অনুসারে সম্পূর্ণ শুদ্ধ বাংলা ভাষায় একটি মানসম্মত, ছাপার উপযোগী পরীক্ষার প্রশ্নপত্র তৈরি করুন।
+    const prompt = `বাংলাদেশের জাতীয় শিক্ষাক্রম ও পাঠ্যপুস্তক বোর্ড (NCTB) এবং "${boardName}"-এর বিগত বোর্ড পরীক্ষার প্রশ্নপত্রের আদলে সম্পূর্ণ শুদ্ধ বাংলা ভাষায় একটি মানসম্মত, ছাপার উপযোগী (A4 পেপারে সুসজ্জিত) পরীক্ষার প্রশ্নপত্র তৈরি করুন।
 
+বোর্ড মান: ${boardName}
+${examName ? `পরীক্ষার নাম: ${examName}` : ''}
+${examYear ? `সাল: ${examYear}` : ''}
 শ্রেণি: ${classLevel}
 বিষয়: ${subject}${subjectCode ? ` (কোড: ${subjectCode})` : ''}
 অধ্যায় / টপিক: ${topic}
@@ -203,19 +248,18 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
 নির্দেশনা: ${typeInstruction}
 
 শর্তাবলী:
-- প্রতিটি প্রশ্ন নির্ভুল, পাঠ্যবই-সম্মত এবং বোর্ড পরীক্ষার আদলে সংক্ষিপ্ত ও সুস্পষ্ট হতে হবে।
-- গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন ব্যবহার করুন (যেমন: x², H₂O, θ, √, ±, °, →)।
+- প্রশ্নপত্রের ভাষা হবে বোর্ড পরীক্ষার মতো প্রাঞ্জল, সংক্ষিপ্ত ও নির্ভুল, যাতে ৫০ মার্কের একটি প্রশ্নপত্র একটি A4 কাগজের দুই পৃষ্ঠায় (সামনে-পেছনে) সুন্দরভাবে সংকুলান হয়।
+- গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন ব্যবহার করুন (যেমন: x², H₂O, θ, √, ±, °, →, ⊥, Δ, ∠)।
 - answer এবং explanation অবশ্যই স্পষ্ট ও সংক্ষিপ্ত বাংলায় দিন।
 - সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে প্রয়োজনীয় ইংরেজি বাক্য ব্যবহার করুন)।`;
 
     let interaction;
     try {
-      // Ultra-fast free-tier generation using gemini-helium with minimal thinking latency
       interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: prompt,
         system_instruction:
-          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও বোর্ড প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন।',
+          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও সকল শিক্ষাবোর্ডের প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও A4 প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন। প্রতিটি বিভাগের sectionNumber অবশ্যই ১ থেকে শুরু করুন।',
         generation_config: {
           thinking_level: 'minimal',
         },
@@ -231,12 +275,11 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
       if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
         throw primaryErr;
       }
-      // Fallback to ultra-fast free-tier flash-lite model if primary hits rate limit or transient delay
       interaction = await ai.interactions.create({
         model: 'gemini-3.5-flash-lite',
         input: prompt,
         system_instruction:
-          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও বোর্ড প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন।',
+          'আপনি বাংলাদেশের একজন অভিজ্ঞ প্রধান শিক্ষক ও সকল শিক্ষাবোর্ডের প্রশ্নপত্র প্রণেতা। দ্রুত, নির্ভুল, পরিষ্কার ও A4 প্রিন্ট-উপযোগী JSON প্রশ্নপত্র তৈরি করুন। প্রতিটি বিভাগের sectionNumber অবশ্যই ১ থেকে শুরু করুন।',
         store: false,
         response_format: {
           type: 'text',
@@ -254,12 +297,29 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
     }
 
     const parsed = JSON.parse(rawText);
-    const totalMarks = Array.isArray(parsed.questions)
-      ? parsed.questions.reduce((acc: number, q: { marks?: number }) => acc + (Number(q.marks) || 1), 0)
-      : Number(body.totalMarks) || 10;
+    const normalizedQuestions = Array.isArray(parsed.questions)
+      ? (() => {
+          const secCounters: Record<string, number> = {};
+          return parsed.questions.map((q: Record<string, unknown>, idx: number) => {
+            const type = String(q.type || 'mcq');
+            secCounters[type] = (secCounters[type] || 0) + 1;
+            return {
+              ...q,
+              number: idx + 1,
+              sectionNumber: secCounters[type],
+            };
+          });
+        })()
+      : [];
+
+    const totalMarks = normalizedQuestions.reduce(
+      (acc: number, q: { marks?: unknown }) => acc + (Number(q.marks) || 1),
+      0
+    );
 
     return res.json({
       ...parsed,
+      questions: normalizedQuestions,
       classLevel,
       subject,
       subjectCode,
@@ -267,13 +327,17 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
       paperType: computedPaperType,
       difficulty,
       institutionHeader,
+      boardName,
+      examName: examName || parsed.title,
+      examYear,
+      sectionOrder,
       includeAnswerKey,
       duration: String(
         body.duration ||
-          (computedPaperType === 'creative'
-            ? '২ ঘণ্টা ৩০ মিনিট'
-            : computedPaperType === 'mixed'
+          (totalMarks >= 50
             ? '১ ঘণ্টা ৩০ মিনিট'
+            : computedPaperType === 'creative'
+            ? '২ ঘণ্টা ৩০ মিনিট'
             : '৩০ মিনিট')
       ),
       totalMarks,

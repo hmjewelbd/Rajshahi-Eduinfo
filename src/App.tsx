@@ -19,6 +19,7 @@ import {
   Star,
   Sun,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
@@ -838,6 +839,26 @@ export default function App() {
   }, [
     activeTab,
     visibleCount,
+    filteredInstitutions.length,
+    hasMoreRemoteInstitutions,
+    loadingMoreInstitutions,
+    fetchMoreRemoteInstitutions,
+  ]);
+
+  // Auto-load next Firestore page when an active search returns zero matches in loaded pages
+  useEffect(() => {
+    if (
+      activeTab === 'directory' &&
+      searchQuery.trim().length >= 2 &&
+      filteredInstitutions.length === 0 &&
+      hasMoreRemoteInstitutions &&
+      !loadingMoreInstitutions
+    ) {
+      void fetchMoreRemoteInstitutions();
+    }
+  }, [
+    activeTab,
+    searchQuery,
     filteredInstitutions.length,
     hasMoreRemoteInstitutions,
     loadingMoreInstitutions,
@@ -1864,14 +1885,24 @@ export default function App() {
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                 <div className="relative md:col-span-6">
-                  <Search className="w-4 h-4 text-teal-700 dark:text-teal-300 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-teal-700 dark:text-teal-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="যেমন: গণিত কোথায় ভালো পড়ানো হয়? কোন স্যারের রেট কম?"
-                    className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 dark:border-[#243734] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    placeholder="নাম, মোবাইল/WhatsApp, শিক্ষক, বিষয়, ফি/টাকা বা এলাকা..."
+                    className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-slate-300 dark:border-[#243734] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="সার্চ মুছুন"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 <select
                   value={selectedArea}
@@ -2136,9 +2167,16 @@ export default function App() {
             notes={allNotes}
             user={user}
             isAdmin={isAdmin}
+            hasProAccess={Boolean(
+              isAdmin ||
+                (subscription?.status === 'active' &&
+                  new Date(subscription.expiresAt).getTime() > Date.now())
+            )}
             onAddNote={handleAddNote}
             onDeleteNote={handleDeleteNote}
             onRequireLogin={handleLogin}
+            onOpenPayment={() => setShowPaymentModal(true)}
+            onNotify={showToast}
           />
         )}
 

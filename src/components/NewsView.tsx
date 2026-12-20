@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink, Newspaper, Plus, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Newspaper,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
   NEWS_LABELS,
@@ -7,7 +16,7 @@ import {
   type NewsArticle,
   type NewsCategory,
 } from '../types';
-import { IMAGE_ASSETS } from '../data/seedData';
+import { IMAGE_ASSETS, getNewsImage } from '../data/seedData';
 
 export interface NewNewsInput {
   title: string;
@@ -28,6 +37,78 @@ interface Props {
   onRequireLogin: () => void;
 }
 
+type SortMode = 'newest' | 'oldest' | 'title';
+
+const CATEGORY_ALIASES: Record<NewsCategory, string[]> = {
+  admission: ['ভর্তি', 'ভর্তি বিজ্ঞপ্তি', 'admission', 'admit', 'exam', 'বিশ্ববিদ্যালয়', 'মেডিকেল'],
+  routine: ['রুটিন', 'পরীক্ষার রুটিন', 'সময়সূচি', 'routine', 'schedule', 'plan'],
+  result: ['ফলাফল', 'রেজাল্ট', 'মার্কশিট', 'cgpa', 'gpa', 'result', 'marksheet'],
+  scholarship: ['বৃত্তি', 'উপবৃত্তি', 'মেধাবৃত্তি', 'অলিম্পিয়াড', 'scholarship', 'stipend'],
+  campus: ['ক্যাম্পাস', 'উৎসব', 'ল্যাব', 'পাঠাগার', 'campus', 'fest', 'college'],
+  notice: ['নির্দেশিকা', 'নোটিশ', 'সতর্কবার্তা', 'বিজ্ঞপ্তি', 'notice', 'guideline'],
+};
+
+const QUICK_SEARCH_TERMS = [
+  'ভর্তি',
+  'রুটিন',
+  'ফলাফল',
+  'বৃত্তি',
+  'রুয়েট',
+  'এসএসসি',
+  'রাজশাহী কলেজ',
+];
+
+function normalizeSearch(value: string): string {
+  const bn = '০১২৩৪৫৬৭৮৯';
+  return value
+    .toLowerCase()
+    .replace(/[০-৯]/g, (d) => String(bn.indexOf(d)))
+    .replace(/[।,:;!?()[\]{}"'“”‘’—–|/\\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function estimateReadMinutes(body: string): number {
+  const words = body.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 110));
+}
+
+function NewsThumb({
+  article,
+  className,
+  broken,
+  onError,
+}: {
+  article: NewsArticle;
+  className: string;
+  broken: boolean;
+  onError: () => void;
+}) {
+  if (broken) {
+    return (
+      <div
+        className={`${className} bg-gradient-to-br from-slate-200 to-teal-100 dark:from-[#1B2B28] dark:to-[#0F1F1C] flex flex-col items-center justify-center gap-2 p-4 text-center`}
+      >
+        <Newspaper className="w-8 h-8 text-teal-800/70 dark:text-teal-300/70" />
+        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 line-clamp-2">
+          {NEWS_LABELS[article.category]}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <img
+      src={getNewsImage(article.imageKey, article.category, article.id)}
+      alt={article.title}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={onError}
+      className={`${className} object-cover transition-transform duration-300 group-hover:scale-[1.03]`}
+    />
+  );
+}
+
 export function NewsView({
   articles,
   user,
@@ -36,7 +117,13 @@ export function NewsView({
   onDeleteNews,
 }: Props) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | NewsCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
+  const [readerScale, setReaderScale] = useState<0 | 1 | 2>(1);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
 
   const [title, setTitle] = useState('');
@@ -48,10 +135,79 @@ export function NewsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: articles.length };
+    for (const key of Object.keys(NEWS_LABELS) as NewsCategory[]) {
+      counts[key] = 0;
+    }
+    for (const art of articles) {
+      counts[art.category] = (counts[art.category] || 0) + 1;
+    }
+    return counts;
+  }, [articles]);
+
   const filtered = useMemo(() => {
-    if (selectedCategory === 'all') return articles;
-    return articles.filter((a) => a.category === selectedCategory);
-  }, [articles, selectedCategory]);
+    const qNorm = normalizeSearch(searchQuery);
+    const tokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
+
+    const matched = articles.filter((art) => {
+      if (selectedCategory !== 'all' && art.category !== selectedCategory) {
+        return false;
+      }
+      if (tokens.length === 0) return true;
+      const haystack = normalizeSearch(
+        [
+          art.title,
+          NEWS_LABELS[art.category],
+          ...(CATEGORY_ALIASES[art.category] || []),
+          art.source,
+          art.publishedLabel || '',
+          art.excerpt,
+          art.body,
+        ].join(' ')
+      );
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+
+    if (sortMode === 'oldest') {
+      return [...matched].reverse();
+    }
+    if (sortMode === 'title') {
+      return [...matched].sort((a, b) => a.title.localeCompare(b.title, 'bn'));
+    }
+    return matched;
+  }, [articles, selectedCategory, searchQuery, sortMode]);
+
+  const showLeadStory =
+    selectedCategory === 'all' && !searchQuery.trim() && sortMode === 'newest' && filtered.length > 3;
+  const leadArticle = showLeadStory ? filtered[0] : null;
+  const gridArticles = showLeadStory ? filtered.slice(1) : filtered;
+
+  const relatedArticles = useMemo(() => {
+    if (!activeArticle) return [];
+    const sameCat = articles.filter(
+      (a) => a.id !== activeArticle.id && a.category === activeArticle.category
+    );
+    const fallback = articles.filter(
+      (a) => a.id !== activeArticle.id && a.category !== activeArticle.category
+    );
+    return [...sameCat, ...fallback].slice(0, 3);
+  }, [activeArticle, articles]);
+
+  function markBroken(id: string) {
+    setBrokenImages((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  }
+
+  async function handleCopyArticle(art: NewsArticle) {
+    const text = `${art.title}\n\n${art.excerpt}\n\nসূত্র: ${art.source}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(art.id);
+      setTimeout(() => setCopiedId(null), 2200);
+    } catch {
+      // clipboard unavailable
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -88,27 +244,34 @@ export function NewsView({
   }
 
   const inputCls =
-    'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
+
+  const readerTextClass =
+    readerScale === 0
+      ? 'text-sm leading-7'
+      : readerScale === 2
+      ? 'text-lg leading-8'
+      : 'text-[15.5px] leading-7';
 
   return (
     <section className="space-y-6">
-      {/* Banner */}
+      {/* Editorial Hero Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-slate-900 text-white min-h-[190px] flex items-end">
         <img
           src={IMAGE_ASSETS.news}
           alt="রাজশাহী শিক্ষা সংবাদ পোর্টাল"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-cover opacity-60"
+          className="absolute inset-0 h-full w-full object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
         <div className="relative z-10 p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-4 w-full">
-          <div className="space-y-1.5 max-w-xl">
+          <div className="space-y-1.5 max-w-2xl">
             <p className="text-xs font-semibold text-amber-300">শিক্ষা সংবাদ পোর্টাল</p>
-            <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-              ভর্তি, রুটিন, ফলাফল ও বৃত্তির সর্বশেষ খবর
+            <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-balance">
+              ভর্তি, রুটিন, ফলাফল, বৃত্তি ও ক্যাম্পাসের সর্বশেষ খবর
             </h2>
             <p className="text-sm text-white/85">
-              রাজশাহী অঞ্চল ও সারাদেশের শিক্ষাসংক্রান্ত গুরুত্বপূর্ণ আপডেট এক জায়গায়।
+              রাজশাহী অঞ্চল ও সারাদেশের শিক্ষাসংক্রান্ত গুরুত্বপূর্ণ আপডেট — প্রতিটি সংবাদে চিত্র ও সহজ অনুসন্ধান সুবিধা।
             </p>
           </div>
           <button
@@ -122,7 +285,66 @@ export function NewsView({
         </div>
       </div>
 
-      {/* Category Filter */}
+      {/* Modern Smart Search + Quick Terms + Sort Bar */}
+      <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="শিরোনাম, বিষয়, ভর্তি, রুটিন, রুয়েট, বৃত্তি বা যেকোনো শব্দ লিখুন..."
+              aria-label="শিক্ষা সংবাদ খুঁজুন"
+              className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white dark:focus:bg-[#131E1C]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="সার্চ মুছুন"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-200 dark:hover:bg-[#1E2E2B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <select
+            aria-label="সংবাদ সাজানোর ক্রম"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as SortMode)}
+            className="min-h-[46px] sm:w-44 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+          >
+            <option value="newest">সর্বশেষ প্রথমে</option>
+            <option value="oldest">পুরাতন প্রথমে</option>
+            <option value="title">শিরোনাম অনুযায়ী</option>
+          </select>
+        </div>
+
+        {/* Quick 1-tap Keyword Suggestions */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+          <span className="text-slate-500 dark:text-slate-400 font-medium">দ্রুত খুঁজুন:</span>
+          {QUICK_SEARCH_TERMS.map((term) => {
+            const active = searchQuery.trim() === term;
+            return (
+              <button
+                key={term}
+                type="button"
+                onClick={() => setSearchQuery(active ? '' : term)}
+                className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-teal-700 text-white'
+                    : 'bg-slate-100 dark:bg-[#0F1817] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1D2D2A]'
+                }`}
+              >
+                {term}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Category Filter Tabs with Live Counts */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {(
           [
@@ -134,131 +356,356 @@ export function NewsView({
             { id: 'campus', label: 'ক্যাম্পাস নিউজ' },
             { id: 'notice', label: 'নির্দেশিকা' },
           ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setSelectedCategory(tab.id)}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-              selectedCategory === tab.id
-                ? 'bg-teal-700 text-white'
-                : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A2825]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        ).map((tab) => {
+          const isActive = selectedCategory === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSelectedCategory(tab.id)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+                isActive
+                  ? 'bg-teal-700 text-white'
+                  : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A2825]'
+              }`}
+            >
+              {tab.label} ({toBengaliDigits(categoryCounts[tab.id] || 0)})
+            </button>
+          );
+        })}
       </div>
 
-      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-        মোট {toBengaliDigits(filtered.length)}টি সংবাদ
-      </p>
+      {/* Live Result Summary */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <p className="tabular-nums">
+          মোট {toBengaliDigits(filtered.length)}টি সংবাদ পাওয়া গেছে
+          {selectedCategory !== 'all' ? ` · ${NEWS_LABELS[selectedCategory]}` : ''}
+          {searchQuery.trim() ? ` · অনুসন্ধান: “${searchQuery.trim()}”` : ''}
+        </p>
+        {(selectedCategory !== 'all' || searchQuery.trim()) && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('all');
+              setSearchQuery('');
+            }}
+            className="font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap"
+          >
+            ফিল্টার মুছে ফেলুন
+          </button>
+        )}
+      </div>
 
-      {/* Articles List */}
+      {/* Empty State */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-10 text-center space-y-2">
-          <Newspaper className="w-8 h-8 mx-auto text-slate-400" />
-          <p className="font-semibold">এই বিভাগে এখনো কোনো সংবাদ নেই</p>
+        <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-10 text-center space-y-3">
+          <Newspaper className="w-9 h-9 mx-auto text-slate-400" />
+          <p className="font-semibold text-slate-800 dark:text-slate-100">
+            কোনো সংবাদ খুঁজে পাওয়া যায়নি
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            অন্য কোনো শব্দ দিয়ে সার্চ করুন অথবা উপরের ক্যাটাগরি পরিবর্তন করে দেখুন।
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory('all');
+              setSearchQuery('');
+            }}
+            className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+          >
+            সব সংবাদ দেখুন
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((art) => (
+        <div className="space-y-6">
+          {/* Tier 1: Lead Featured Illustrated Story */}
+          {leadArticle && (
             <article
-              key={art.id}
-              onClick={() => setActiveArticle(art)}
-              className="cursor-pointer rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-5 space-y-2.5 hover:border-teal-500/60 transition-colors"
+              onClick={() => {
+                setConfirmDeleteId(null);
+                setActiveArticle(leadArticle);
+              }}
+              className="group cursor-pointer overflow-hidden rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] grid grid-cols-1 lg:grid-cols-12 items-stretch hover:border-teal-500/60 transition-colors"
             >
-              <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-teal-700 dark:text-teal-300">
-                  {NEWS_LABELS[art.category]}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{art.source}</span>
-                {art.publishedLabel && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{art.publishedLabel}</span>
-                  </>
-                )}
+              <div className="lg:col-span-6 overflow-hidden bg-slate-100 dark:bg-[#0F1817] aspect-[4/3] lg:aspect-auto">
+                <NewsThumb
+                  article={leadArticle}
+                  broken={!!brokenImages[leadArticle.id]}
+                  onError={() => markBroken(leadArticle.id)}
+                  className="w-full h-full lg:min-h-[290px]"
+                />
               </div>
-              <h3 className="text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">
-                {art.title}
-              </h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
-                {art.excerpt}
-              </p>
-              <p className="text-xs font-semibold text-teal-700 dark:text-teal-300 pt-1">
-                বিস্তারিত পড়ুন →
-              </p>
+              <div className="lg:col-span-6 p-6 md:p-8 flex flex-col justify-center space-y-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                    প্রধান সংবাদ
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                    {NEWS_LABELS[leadArticle.category]}
+                  </span>
+                  {leadArticle.publishedLabel && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{leadArticle.publishedLabel}</span>
+                    </>
+                  )}
+                </div>
+                <h3 className="text-2xl md:text-[26px] font-bold leading-snug text-slate-900 dark:text-slate-100 text-balance">
+                  {leadArticle.title}
+                </h3>
+                <p className="text-sm md:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                  {leadArticle.excerpt}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-[#1E2E2B]">
+                  <span>
+                    {leadArticle.source} · {toBengaliDigits(estimateReadMinutes(leadArticle.body))} মিনিট পড়া
+                  </span>
+                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                    বিস্তারিত পড়ুন →
+                  </span>
+                </div>
+              </div>
             </article>
-          ))}
+          )}
+
+          {/* Tier 2: Illustrated News Grid (Every card has a 4:3 image!) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {gridArticles.map((art) => (
+              <article
+                key={art.id}
+                onClick={() => {
+                  setConfirmDeleteId(null);
+                  setActiveArticle(art);
+                }}
+                className="group cursor-pointer overflow-hidden rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex flex-col hover:border-teal-500/60 transition-colors"
+              >
+                <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-[#0F1817]">
+                  <NewsThumb
+                    article={art}
+                    broken={!!brokenImages[art.id]}
+                    onError={() => markBroken(art.id)}
+                    className="w-full h-full"
+                  />
+                </div>
+                <div className="p-4 flex flex-col flex-1 gap-2">
+                  <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-teal-700 dark:text-teal-300">
+                      {NEWS_LABELS[art.category]}
+                    </span>
+                    {art.publishedLabel && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{art.publishedLabel}</span>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="text-[16px] font-bold leading-snug text-slate-900 dark:text-slate-100 line-clamp-2">
+                    {art.title}
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 flex-1">
+                    {art.excerpt}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-slate-100 dark:border-[#1E2E2B] text-xs text-slate-500 dark:text-slate-400">
+                    <span className="truncate">{art.source}</span>
+                    <span className="font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap shrink-0">
+                      পড়ুন →
+                    </span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
 
-      {/* Reading Modal */}
+      {/* Rich Illustrated Reading Modal */}
       {activeArticle && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm md:p-6"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
           role="dialog"
           aria-modal="true"
-          onClick={() => setActiveArticle(null)}
+          onClick={() => {
+            setConfirmDeleteId(null);
+            setActiveArticle(null);
+          }}
         >
           <div
-            className="animate-sheet-up w-full md:max-w-2xl max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4"
+            className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {NEWS_LABELS[activeArticle.category]} · {activeArticle.source}
-                  {activeArticle.publishedLabel ? ` · ${activeArticle.publishedLabel}` : ''}
-                </p>
-                <h3 className="text-xl md:text-2xl font-bold leading-snug">
-                  {activeArticle.title}
-                </h3>
-              </div>
+            {/* Cover Image */}
+            <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-900">
+              <NewsThumb
+                article={activeArticle}
+                broken={!!brokenImages[activeArticle.id]}
+                onError={() => markBroken(activeArticle.id)}
+                className="w-full h-full"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/25 pointer-events-none" />
               <button
                 type="button"
-                onClick={() => setActiveArticle(null)}
+                onClick={() => {
+                  setConfirmDeleteId(null);
+                  setActiveArticle(null);
+                }}
                 aria-label="বন্ধ করুন"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-[#1C2B28] shrink-0"
+                className="absolute top-3 right-3 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-black/55 hover:bg-black/75 text-white backdrop-blur-sm"
               >
                 <X className="w-5 h-5" />
               </button>
+              <div className="absolute bottom-3 left-5 right-5 text-xs text-white/90 font-medium">
+                {NEWS_LABELS[activeArticle.category]} · {activeArticle.source}
+                {activeArticle.publishedLabel ? ` · ${activeArticle.publishedLabel}` : ''}
+                {` · ${toBengaliDigits(estimateReadMinutes(activeArticle.body))} মিনিট পড়া`}
+              </div>
             </div>
 
-            <div className="border-t border-slate-200 dark:border-[#223330] pt-4 text-sm md:text-base leading-7 whitespace-pre-wrap text-slate-800 dark:text-slate-200">
-              {activeArticle.body}
-            </div>
+            <div className="p-5 md:p-7 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h3 className="text-xl md:text-2xl font-bold leading-snug text-slate-900 dark:text-slate-100 text-balance">
+                  {activeArticle.title}
+                </h3>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="লেখা ছোট করুন"
+                    onClick={() => setReaderScale((s) => (s > 0 ? ((s - 1) as 0 | 1 | 2) : s))}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                  >
+                    অ−
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="লেখা বড় করুন"
+                    onClick={() => setReaderScale((s) => (s < 2 ? ((s + 1) as 0 | 1 | 2) : s))}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                  >
+                    অ+
+                  </button>
+                </div>
+              </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-[#223330]">
-              {activeArticle.externalUrl ? (
-                <a
-                  href={activeArticle.externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  মূল সূত্র দেখুন
-                </a>
-              ) : (
-                <span />
-              )}
+              <p className="text-sm font-medium text-slate-600 dark:text-slate-300 leading-relaxed pb-4 border-b border-slate-200 dark:border-[#223330]">
+                {activeArticle.excerpt}
+              </p>
 
-              {(activeArticle.id.startsWith('local-') ||
-                (!activeArticle.isSample && user && (activeArticle.authorId === user.uid || isAdmin))) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onDeleteNews(activeArticle.id);
-                    setActiveArticle(null);
-                  }}
-                  className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  মুছুন
-                </button>
+              <div
+                className={`${readerTextClass} whitespace-pre-wrap text-slate-800 dark:text-slate-200 max-w-prose`}
+              >
+                {activeArticle.body}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-200 dark:border-[#223330]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyArticle(activeArticle)}
+                    className="min-h-[40px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] hover:bg-slate-50 dark:hover:bg-[#1C2B28] text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    {copiedId === activeArticle.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        কপি হয়েছে
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        সংবাদ কপি
+                      </>
+                    )}
+                  </button>
+                  {activeArticle.externalUrl && (
+                    <a
+                      href={activeArticle.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      মূল সূত্র দেখুন
+                    </a>
+                  )}
+                </div>
+
+                {(activeArticle.id.startsWith('local-') ||
+                  (!activeArticle.isSample &&
+                    user &&
+                    (activeArticle.authorId === user.uid || isAdmin))) && (
+                  <div className="flex items-center gap-2">
+                    {confirmDeleteId === activeArticle.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteNews(activeArticle.id);
+                            setConfirmDeleteId(null);
+                            setActiveArticle(null);
+                          }}
+                          className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                        >
+                          নিশ্চিত মুছুন
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
+                        >
+                          বাতিল
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(activeArticle.id)}
+                        className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        মুছুন
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Related Illustrated News */}
+              {relatedArticles.length > 0 && (
+                <div className="pt-4 border-t border-slate-200 dark:border-[#223330] space-y-3">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    সম্পর্কিত আরও সংবাদ
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {relatedArticles.map((rel) => (
+                      <button
+                        key={rel.id}
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setActiveArticle(rel);
+                        }}
+                        className="group text-left rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden hover:border-teal-500/60 transition-colors bg-slate-50 dark:bg-[#0F1817]"
+                      >
+                        <div className="aspect-[16/10] w-full overflow-hidden">
+                          <NewsThumb
+                            article={rel}
+                            broken={!!brokenImages[rel.id]}
+                            onError={() => markBroken(rel.id)}
+                            className="w-full h-full"
+                          />
+                        </div>
+                        <div className="p-2.5 space-y-1">
+                          <p className="text-[11px] text-teal-700 dark:text-teal-300 font-semibold">
+                            {NEWS_LABELS[rel.category]}
+                          </p>
+                          <p className="text-xs font-bold leading-snug line-clamp-2 text-slate-900 dark:text-slate-100">
+                            {rel.title}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -277,7 +724,7 @@ export function NewsView({
             className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 border-b border-slate-200 dark:border-[#223330]">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 border-b border-slate-200 dark:border-[#223330]">
               <h3 className="text-lg font-bold">নতুন শিক্ষা সংবাদ প্রকাশ করুন</h3>
               <button
                 type="button"
@@ -289,6 +736,19 @@ export function NewsView({
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
+              {/* Auto Category Thumbnail Preview */}
+              <div className="relative aspect-[16/7] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-[#223330]">
+                <img
+                  src={getNewsImage(undefined, category)}
+                  alt={`${NEWS_LABELS[category]} প্রিভিউ চিত্র`}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
+                <p className="absolute bottom-2 left-3 text-xs font-semibold text-white">
+                  বিভাগ অনুযায়ী স্বয়ংক্রিয় কভার চিত্র: {NEWS_LABELS[category]}
+                </p>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold mb-1.5">সংবাদের শিরোনাম *</label>
                 <input

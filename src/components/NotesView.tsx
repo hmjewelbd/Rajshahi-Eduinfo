@@ -3,8 +3,12 @@ import {
   BookOpen,
   Check,
   Copy,
+  Crown,
   Download,
   ExternalLink,
+  FileDown,
+  FileText,
+  Lock,
   Plus,
   Search,
   Trash2,
@@ -13,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
+  APP_BRAND_NAME,
   CLASS_LEVELS,
   MATERIAL_LABELS,
   toBengaliDigits,
@@ -21,6 +26,7 @@ import {
 } from '../types';
 import { IMAGE_ASSETS } from '../data/seedData';
 import { saveBlobFile } from '../utils/fileExport';
+import { exportNoteToDocx } from '../utils/exportNote';
 
 export interface NewNoteInput {
   title: string;
@@ -37,22 +43,30 @@ interface Props {
   notes: StudyNote[];
   user: User | null;
   isAdmin: boolean;
+  hasProAccess: boolean;
   onAddNote: (data: NewNoteInput) => Promise<void>;
   onDeleteNote: (id: string) => Promise<void>;
   onRequireLogin: () => void;
+  onOpenPayment: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export function NotesView({
   notes,
   user,
   isAdmin,
+  hasProAccess,
   onAddNote,
   onDeleteNote,
+  onOpenPayment,
+  onNotify,
 }: Props) {
   const [selectedClass, setSelectedClass] = useState('সকল শ্রেণি');
   const [selectedType, setSelectedType] = useState<'all' | MaterialType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeNote, setActiveNote] = useState<StudyNote | null>(null);
+  const [printNote, setPrintNote] = useState<StudyNote | null>(null);
+  const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -206,11 +220,59 @@ export function NotesView({
     void saveBlobFile(blob, safeName, note.title);
   }
 
+  function handleDownloadPdf(note: StudyNote) {
+    setPrintNote(note);
+    onNotify?.('প্রিন্ট ডায়ালগ থেকে “Save as PDF” নির্বাচন করে PDF সংরক্ষণ করুন।');
+    const prevTitle = document.title;
+    document.title = note.title.slice(0, 80);
+
+    const cleanup = () => {
+      document.title = prevTitle;
+      setPrintNote(null);
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    window.setTimeout(() => {
+      try {
+        window.print();
+      } catch {
+        cleanup();
+      }
+      // Fallback cleanup for browsers that don't fire afterprint reliably
+      window.setTimeout(cleanup, 12000);
+    }, 120);
+  }
+
+  async function handleDownloadDocx(note: StudyNote) {
+    if (!hasProAccess) {
+      onNotify?.('DOCX ফাইল ডাউনলোড শুধুমাত্র প্রো ইউজারদের জন্য। প্রো প্ল্যান চালু করুন।');
+      onOpenPayment();
+      return;
+    }
+    if (exportingDocxId) return;
+    setExportingDocxId(note.id);
+    try {
+      const result = await exportNoteToDocx(note);
+      onNotify?.(
+        result === 'shared'
+          ? 'DOCX ফাইল শেয়ার/সেভ শিট খোলা হয়েছে।'
+          : 'DOCX ফাইল সফলভাবে ডাউনলোড হয়েছে!'
+      );
+    } catch (err) {
+      console.error('Note DOCX export error:', err);
+      onNotify?.('DOCX ফাইল তৈরি করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    } finally {
+      setExportingDocxId(null);
+    }
+  }
+
   const inputCls =
     'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
 
   return (
-    <section className="space-y-6">
+    <>
+      <section className="no-print space-y-6">
       {/* Header Banner */}
       <div className="relative overflow-hidden rounded-3xl bg-slate-900 text-white min-h-[180px] flex items-end">
         <img
@@ -336,28 +398,54 @@ export function NotesView({
                 )}
               </div>
 
-              <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {note.authorName || 'শিক্ষক'}
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
+              <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="truncate">{note.authorName || 'শিক্ষক'}</span>
                   {note.resourceUrl && (
                     <a
                       href={note.resourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[36px] px-3 rounded-lg bg-slate-100 dark:bg-[#1C2B28] text-xs font-semibold inline-flex items-center gap-1 hover:bg-slate-200 dark:hover:bg-[#243734]"
+                      className="text-teal-700 dark:text-teal-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      লিংক
+                      <ExternalLink className="w-3 h-3" />
+                      ড্রাইভ লিংক
                     </a>
                   )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setActiveNote(note)}
-                    className="min-h-[36px] px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                    className="btn-cta-hover min-h-[36px] px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors"
                   >
                     পড়ুন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadPdf(note)}
+                    className="min-h-[36px] px-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                  >
+                    <FileDown className="w-3.5 h-3.5 shrink-0" />
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingDocxId === note.id}
+                    onClick={() => void handleDownloadDocx(note)}
+                    title={hasProAccess ? 'Word (.docx) ডাউনলোড করুন' : 'প্রো ইউজারদের জন্য DOCX ডাউনলোড'}
+                    className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                      hasProAccess
+                        ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                        : 'border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                    }`}
+                  >
+                    {hasProAccess ? (
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Lock className="w-3 h-3 shrink-0" />
+                    )}
+                    {exportingDocxId === note.id ? '...' : 'DOCX'}
                   </button>
                 </div>
               </div>
@@ -409,6 +497,31 @@ export function NotesView({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-[#223330]">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdf(activeNote)}
+                  className="btn-cta-hover min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <FileDown className="w-4 h-4" />
+                  PDF ডাউনলোড
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingDocxId === activeNote.id}
+                  onClick={() => void handleDownloadDocx(activeNote)}
+                  className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
+                    hasProAccess
+                      ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                  }`}
+                >
+                  {hasProAccess ? <FileText className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
+                  {exportingDocxId === activeNote.id
+                    ? 'তৈরি হচ্ছে...'
+                    : hasProAccess
+                    ? 'DOCX ডাউনলোড'
+                    : 'DOCX (প্রো)'}
+                </button>
                 {activeNote.contentText && (
                   <>
                     <button
@@ -417,15 +530,15 @@ export function NotesView({
                       className="min-h-[40px] px-3.5 rounded-xl bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734] text-xs font-semibold inline-flex items-center gap-1.5"
                     >
                       {copiedId === activeNote.id ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
-                      {copiedId === activeNote.id ? 'কপি হয়েছে' : 'কপি করুন'}
+                      {copiedId === activeNote.id ? 'কপি হয়েছে' : 'কপি'}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDownloadTxt(activeNote)}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1.5"
                     >
                       <Download className="w-4 h-4" />
-                      ডাউনলোড (.txt)
+                      .txt
                     </button>
                   </>
                 )}
@@ -638,5 +751,47 @@ export function NotesView({
         </div>
       )}
     </section>
+
+      {/* Dedicated A4 Print-to-PDF Layout (Crisp Bengali Unicode rendering) */}
+      {printNote && (
+        <article className="hidden print:block print-paper bg-white text-black px-2 py-2 space-y-4">
+          <header className="text-center border-b-2 border-teal-800 pb-3 space-y-1">
+            <p className="text-xs font-bold text-teal-800 tracking-wide">
+              {APP_BRAND_NAME} — স্টাডি নোটস ও লেকচার শীট
+            </p>
+            <h1 className="text-xl font-bold text-black leading-snug">
+              {printNote.title}
+            </h1>
+            <p className="text-xs text-slate-700">
+              {MATERIAL_LABELS[printNote.materialType]} · {printNote.classLevel} · {printNote.subject}
+              {printNote.authorName ? ` · লেখক: ${printNote.authorName}` : ''}
+            </p>
+          </header>
+
+          {printNote.summary && (
+            <div className="rounded-lg border border-teal-700/40 bg-teal-50/70 px-4 py-2.5 text-sm leading-relaxed text-slate-900">
+              <strong className="text-teal-900">সারসংক্ষেপ: </strong>
+              {printNote.summary}
+            </div>
+          )}
+
+          {printNote.contentText && (
+            <div className="text-[11pt] leading-[1.7] whitespace-pre-wrap text-black">
+              {printNote.contentText}
+            </div>
+          )}
+
+          {printNote.resourceUrl && (
+            <p className="text-xs text-slate-700 border-t border-slate-300 pt-2 break-all">
+              <strong>সংযুক্ত রিসোর্স লিংক:</strong> {printNote.resourceUrl}
+            </p>
+          )}
+
+          <footer className="text-center text-[9pt] text-slate-500 border-t border-slate-300 pt-2 mt-6">
+            {APP_BRAND_NAME} · রাজশাহী, বাংলাদেশ
+          </footer>
+        </article>
+      )}
+    </>
   );
 }
