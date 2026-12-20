@@ -1,4 +1,4 @@
-import { Building2, Crown, Edit3, LogOut, ShieldCheck, X } from 'lucide-react';
+import { Building2, Crown, Edit3, LogOut, MessageSquareText, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
   CATEGORY_LABELS,
@@ -23,6 +23,8 @@ interface Props {
   onClose: () => void;
   onOpenAdmin: () => void;
   onOpenPayment: () => void;
+  onOpenSupportChat?: () => void;
+  unreadSupportCount?: number;
   onRequestEdit: (inst: Institution) => void;
   onLogout: () => void;
 }
@@ -43,6 +45,8 @@ export function UserProfileModal({
   onClose,
   onOpenAdmin,
   onOpenPayment,
+  onOpenSupportChat,
+  unreadSupportCount = 0,
   onRequestEdit,
   onLogout,
 }: Props) {
@@ -117,6 +121,24 @@ export function UserProfileModal({
               <Crown className="w-4 h-4" />
               {isProActive ? 'প্রো প্ল্যান চালু আছে' : 'প্রো প্ল্যান নিন (বিকাশ/নগদ)'}
             </button>
+            {onOpenSupportChat && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSupportChat();
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <MessageSquareText className="w-4 h-4" />
+                {isAdmin ? 'হেল্প চ্যাট ইনবক্স' : 'লাইভ হেল্প চ্যাট'}
+                {unreadSupportCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums">
+                    {toBengaliDigits(unreadSupportCount)}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

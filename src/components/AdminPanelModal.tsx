@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Globe,
   MessageCircle,
+  MessageSquareText,
   Settings,
   ShieldCheck,
   Star,
@@ -49,6 +50,8 @@ interface Props {
   onRejectPayment: (pay: PaymentRequest) => Promise<void>;
   onSavePaymentSettings: (settings: PaymentSettings) => Promise<void>;
   onSaveSiteSettings: (settings: SiteSettings) => Promise<void>;
+  supportUnreadCount?: number;
+  onOpenSupportChat?: () => void;
 }
 
 export function AdminPanelModal({
@@ -70,6 +73,8 @@ export function AdminPanelModal({
   onRejectPayment,
   onSavePaymentSettings,
   onSaveSiteSettings,
+  supportUnreadCount = 0,
+  onOpenSupportChat,
 }: Props) {
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -181,6 +186,24 @@ export function AdminPanelModal({
               )}
             </button>
           ))}
+          {onOpenSupportChat && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSupportChat();
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 border border-amber-400/70 text-amber-900 dark:text-amber-200 hover:bg-amber-500/30 text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              হেল্প চ্যাট ইনবক্স
+              {supportUnreadCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold tabular-nums">
+                  {toBengaliDigits(supportUnreadCount)}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">

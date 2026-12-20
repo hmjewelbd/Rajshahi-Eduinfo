@@ -197,6 +197,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "classLevel", "subject", "questions", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SupportChat": {
+      "title": "SupportChat",
+      "description": "Real-time private support chat thread between a signed-in teacher or institution owner and Super Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userRole": {
+          "type": "string",
+          "enum": ["teacher", "school_owner", "college_owner", "madrasah_owner", "coaching_owner", "other"]
+        },
+        "institutionName": { "type": "string", "maxLength": 160 },
+        "topic": {
+          "type": "string",
+          "enum": ["listing", "edit", "payment", "question_gen", "technical", "general"]
+        },
+        "lastMessageText": { "type": "string", "maxLength": 300 },
+        "lastSenderRole": { "type": "string", "enum": ["user", "admin"] },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "unreadByAdmin": { "type": "number" },
+        "unreadByUser": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastMessageAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userRole",
+        "topic",
+        "lastMessageText",
+        "lastSenderRole",
+        "status",
+        "unreadByAdmin",
+        "unreadByUser",
+        "createdAt",
+        "updatedAt",
+        "lastMessageAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual message inside a private SupportChat thread.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "senderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "senderId", "senderName", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -208,6 +262,8 @@
     "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Public ratings and reviews." },
     "/notes/{noteId}": { "schema": { "$ref": "#/entities/StudyNote" }, "description": "Class-wise study notes library." },
     "/news/{newsId}": { "schema": { "$ref": "#/entities/NewsArticle" }, "description": "Education news articles." },
-    "/savedPapers/{paperId}": { "schema": { "$ref": "#/entities/SavedPaper" }, "description": "Private saved generated exam papers." }
+    "/savedPapers/{paperId}": { "schema": { "$ref": "#/entities/SavedPaper" }, "description": "Private saved generated exam papers." },
+    "/supportChats/{chatId}": { "schema": { "$ref": "#/entities/SupportChat" }, "description": "Private real-time help chat threads for teachers and institution owners." },
+    "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." }
   }
 }

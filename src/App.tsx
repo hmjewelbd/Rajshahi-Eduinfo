@@ -9,6 +9,7 @@ import {
   LogIn,
   MapPin,
   MessageCircle,
+  MessageSquareText,
   Moon,
   Newspaper,
   Plus,
@@ -33,6 +34,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -67,6 +69,7 @@ import {
   type Review,
   type SiteSettings,
   type StudyNote,
+  type SupportChat,
   type UserSubscription,
 } from './types';
 import {
@@ -78,6 +81,7 @@ import {
   SAMPLE_REVIEWS,
 } from './data/seedData';
 import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
+import { isNativeCapacitor } from './utils/fileExport';
 import { InstitutionModal } from './components/InstitutionModal';
 import {
   AddInstitutionModal,
@@ -92,6 +96,7 @@ import { QuestionGeneratorView } from './components/QuestionGeneratorView';
 import { NewsView, type NewNewsInput } from './components/NewsView';
 import { AdminPanelModal, type AdminTab } from './components/AdminPanelModal';
 import { PaymentModal } from './components/PaymentModal';
+import { SupportChatModal } from './components/SupportChatModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { SiteFooter } from './components/SiteFooter';
 
@@ -451,6 +456,10 @@ export default function App() {
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('pending');
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showSupportChat, setShowSupportChat] = useState(false);
+  const [supportChats, setSupportChats] = useState<SupportChat[]>([]);
+  const [mobileInstallBannerVisible, setMobileInstallBannerVisible] = useState(false);
+  const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
@@ -610,6 +619,33 @@ export default function App() {
     };
   }, [authReady, user, isAdmin]);
 
+  // Real-time Help & Support Chat listener (strictly login-gated)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setSupportChats([]);
+      return;
+    }
+    const chatQ = isAdmin
+      ? query(collection(db, 'supportChats'), limit(100))
+      : query(collection(db, 'supportChats'), where('userId', '==', user.uid), limit(1));
+
+    const unsubscribe = onSnapshot(
+      chatQ,
+      (snap) => {
+        setSupportChats(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SupportChat, 'id'>),
+          }))
+        );
+      },
+      (err) => {
+        console.error('Support chats listener error:', err);
+      }
+    );
+    return () => unsubscribe();
+  }, [authReady, user, isAdmin]);
+
   // All institutions (including pending/rejected for Admin & owner)
   const allManagedInstitutions = useMemo(
     () => [...localInstitutions, ...remoteInstitutions, ...SAMPLE_INSTITUTIONS],
@@ -628,13 +664,22 @@ export default function App() {
     return allManagedInstitutions.filter((inst) => !inst.isSample && inst.ownerId === user.uid);
   }, [allManagedInstitutions, user]);
 
+  const unreadSupportCount = useMemo(() => {
+    if (!user) return 0;
+    if (isAdmin) {
+      return supportChats.reduce((sum, c) => sum + (c.unreadByAdmin || 0), 0);
+    }
+    const myThread = supportChats.find((c) => c.id === user.uid);
+    return myThread?.unreadByUser || 0;
+  }, [isAdmin, supportChats, user]);
+
   const adminPendingCount = useMemo(() => {
     if (!isAdmin) return 0;
     const pInst = remoteInstitutions.filter((i) => i.status === 'pending').length;
     const pEdit = editRequests.filter((r) => r.status === 'pending').length;
     const pPay = payments.filter((p) => p.status === 'pending').length;
-    return pInst + pEdit + pPay;
-  }, [isAdmin, remoteInstitutions, editRequests, payments]);
+    return pInst + pEdit + pPay + unreadSupportCount;
+  }, [isAdmin, remoteInstitutions, editRequests, payments, unreadSupportCount]);
 
   const allReviews = useMemo(
     () => [...localReviews, ...remoteReviews, ...SAMPLE_REVIEWS],
@@ -704,20 +749,37 @@ export default function App() {
     [institutions, compareIds]
   );
 
+  const hostedWebAppUrl = (
+    import.meta.env.VITE_WEB_APP_URL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    'https://ais-pre-p3khqful72er6kvj55vyix-353509509517.asia-east1.run.app'
+  ).replace(/\/+$/, '');
+
   // Auth helpers
   async function handleLogin() {
+    // Google blocks Web OAuth popups inside Capacitor Android WebView (causes "The requested action is invalid")
+    if (isNativeCapacitor()) {
+      setShowApkLoginNotice(true);
+      return;
+    }
+
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('সফলভাবে লগিন হয়েছে!');
     } catch (err: unknown) {
       console.error('Login error:', err);
       const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : '';
       if (
-        code === 'auth/popup-blocked' ||
+        code === 'auth/invalid-action' ||
+        code === 'auth/unauthorized-domain' ||
         code === 'auth/operation-not-supported-in-this-environment' ||
-        code === 'auth/unauthorized-domain'
+        msg.includes('requested action is invalid') ||
+        msg.includes('disallowed_useragent')
       ) {
-        showToast('এই অ্যাপ বা ব্রাউজারে Google পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
+        setShowApkLoginNotice(true);
+      } else if (code === 'auth/popup-blocked') {
+        showToast('পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
       } else if (code === 'auth/network-request-failed') {
         showToast('ইন্টারনেট সংযোগ দুর্বল। নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।');
       } else {
@@ -1993,6 +2055,7 @@ export default function App() {
           setAdminInitialTab('site');
           setShowAdminPanel(true);
         }}
+        onOpenSupportChat={() => setShowSupportChat(true)}
       />
 
       {/* Mobile Bottom Navigation Bar */}
@@ -2094,6 +2157,8 @@ export default function App() {
           onRejectPayment={handleRejectPayment}
           onSavePaymentSettings={handleSavePaymentSettings}
           onSaveSiteSettings={handleSaveSiteSettings}
+          supportUnreadCount={unreadSupportCount}
+          onOpenSupportChat={() => setShowSupportChat(true)}
         />
       )}
 
@@ -2121,13 +2186,91 @@ export default function App() {
           onClose={() => setShowProfileModal(false)}
           onOpenAdmin={() => setShowAdminPanel(true)}
           onOpenPayment={() => setShowPaymentModal(true)}
+          onOpenSupportChat={() => setShowSupportChat(true)}
+          unreadSupportCount={unreadSupportCount}
           onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
           onLogout={handleLogout}
         />
       )}
 
+      {/* Real-Time Help & Support Chat Modal */}
+      {showSupportChat && (
+        <SupportChatModal
+          user={user}
+          isAdmin={isAdmin}
+          chats={supportChats}
+          myInstitutions={myInstitutions}
+          onClose={() => setShowSupportChat(false)}
+          onRequireLogin={handleLogin}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* APK / Restricted WebView Google Login Notice */}
+      {showApkLoginNotice && (
+        <div
+          className="fixed inset-0 z-[75] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowApkLoginNotice(false)}
+        >
+          <div
+            className="animate-sheet-up w-full md:max-w-md rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-slate-900 dark:text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold">APK অ্যাপে Google লগিন সীমাবদ্ধতা</h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              নিরাপত্তা নীতির কারণে Google সাধারণ Android APK WebView-এর ভেতরে ওয়েব লগিন বন্ধ রাখে (ফলে <em>“The requested action is invalid”</em> দেখায়)। তবে লগিন ছাড়াই এই APK-তে <strong>ডিরেক্টরি, স্মার্ট সার্চ, তুলনা, নোটস ও অফলাইন প্রশ্নপত্র তৈরি</strong> শতভাগ কাজ করবে।
+            </p>
+            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 rounded-xl px-3.5 py-2.5 leading-relaxed">
+              Google লগিন, সুপার এডমিন প্যানেল, প্রতিষ্ঠান আবেদন বা পেমেন্ট রিকোয়েস্টের জন্য নিচের বাটনে চাপ দিয়ে <strong>Chrome ব্রাউজারে</strong> খুলুন। সেখানে ⋮ মেনু থেকে “Install app” দিলে সরাসরি লগিনসহ ফুল-স্ক্রিন অ্যাপ হিসেবেও ব্যবহার করতে পারবেন।
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <a
+                href={hostedWebAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-cta-hover flex-1 min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Chrome-এ খুলে লগিন করুন
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowApkLoginNotice(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-sm font-semibold"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Real-Time Help Chat Trigger */}
+      <button
+        type="button"
+        onClick={() => setShowSupportChat(true)}
+        aria-label={isAdmin ? 'সুপার এডমিন সাপোর্ট ইনবক্স খুলুন' : 'লাইভ হেল্প চ্যাট খুলুন'}
+        className={`no-print btn-cta-hover fixed ${
+          mobileInstallBannerVisible ? 'bottom-[138px]' : 'bottom-[78px]'
+        } lg:bottom-6 right-4 z-30 min-h-[48px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border transition-[bottom] duration-200 ${
+          isAdmin
+            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+            : 'bg-teal-700 hover:bg-teal-800 text-white border-teal-500/40'
+        }`}
+      >
+        <MessageSquareText className="w-5 h-5 shrink-0" />
+        <span className="hidden sm:inline">{isAdmin ? 'সাপোর্ট ইনবক্স' : 'হেল্প চ্যাট'}</span>
+        {unreadSupportCount > 0 && (
+          <span className="absolute -top-2 -right-1.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow">
+            {toBengaliDigits(unreadSupportCount)}
+          </span>
+        )}
+      </button>
+
       {/* Mobile Direct Android Install Banner */}
-      <PWAInstallButton variant="banner" />
+      <PWAInstallButton variant="banner" onBannerVisibleChange={setMobileInstallBannerVisible} />
 
       {/* Offline Mode Indicator */}
       <OfflineIndicator />

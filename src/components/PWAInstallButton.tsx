@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -16,11 +16,16 @@ export type PWAInstallVariant = 'hero' | 'header' | 'banner' | 'footer';
 interface Props {
   variant?: PWAInstallVariant;
   isAdminHeader?: boolean;
+  onBannerVisibleChange?: (visible: boolean) => void;
 }
 
 const DISMISS_KEY = 'rajshahi_edu_install_banner_dismissed';
 
-export function PWAInstallButton({ variant = 'hero', isAdminHeader = false }: Props) {
+export function PWAInstallButton({
+  variant = 'hero',
+  isAdminHeader = false,
+  onBannerVisibleChange,
+}: Props) {
   const { isInstallable, isInstalled, isIOS, isAndroid, isInIframe, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -32,6 +37,14 @@ export function PWAInstallButton({ variant = 'hero', isAdminHeader = false }: Pr
       return false;
     }
   });
+
+  const isBannerShowing = variant === 'banner' && !isInstalled && !bannerDismissed;
+
+  useEffect(() => {
+    if (variant === 'banner' && onBannerVisibleChange) {
+      onBannerVisibleChange(isBannerShowing);
+    }
+  }, [isBannerShowing, onBannerVisibleChange, variant]);
 
   // Hide completely if already running as installed standalone PWA or Android APK
   if (isInstalled) {

@@ -6,6 +6,7 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  MessageSquareText,
   Phone,
   Plus,
   ShieldCheck,
@@ -30,6 +31,7 @@ interface Props {
   onOpenAddInstitution: () => void;
   onOpenPayment: () => void;
   onOpenEditSiteSettings: () => void;
+  onOpenSupportChat?: () => void;
 }
 
 export function SiteFooter({
@@ -43,6 +45,7 @@ export function SiteFooter({
   onOpenAddInstitution,
   onOpenPayment,
   onOpenEditSiteSettings,
+  onOpenSupportChat,
 }: Props) {
   const waHref = buildWhatsAppUrl(
     settings.supportWhatsapp || settings.supportPhone,
@@ -266,6 +269,16 @@ export function SiteFooter({
               )}
 
               <div className="flex flex-wrap gap-2 pt-1">
+                {onOpenSupportChat && (
+                  <button
+                    type="button"
+                    onClick={onOpenSupportChat}
+                    className="min-h-[36px] px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <MessageSquareText className="w-3.5 h-3.5" />
+                    লাইভ হেল্প চ্যাট
+                  </button>
+                )}
                 {waHref && (
                   <a
                     href={waHref}

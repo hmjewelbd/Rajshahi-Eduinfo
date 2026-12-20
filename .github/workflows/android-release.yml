@@ -41,6 +41,7 @@ jobs:
         env:
           VITE_BASE_PATH: ./
           VITE_API_BASE_URL: ${{ vars.APP_URL || secrets.APP_URL || '' }}
+          VITE_WEB_APP_URL: ${{ vars.APP_URL || secrets.APP_URL || '' }}
         run: npm run build
 
       - name: Setup Capacitor Android project
@@ -93,12 +94,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "রাজশাহী শিক্ষা (Android APK)"
+          name: "Rajshahi Edu Hub (Android APK)"
           body: |
-            রাজশাহী শিক্ষা অ্যাপের সর্বশেষ Android `.apk` ফাইল।
+            **Rajshahi Edu Hub** অ্যাপের সর্বশেষ Android `.apk` ফাইল।
 
             **ইনস্টল করার নিয়ম:**
             1. নিচের **rajshahi-shikkha.apk** ফাইলে ক্লিক করে মোবাইলে ডাউনলোড করুন।
             2. ডাউনলোড শেষে ফাইলটি খুলে **Install** চাপুন (প্রয়োজনে *Install unknown apps* অনুমতি দিন)।
+            3. Google লগিন বা সুপার এডমিন প্যানেল ব্যবহার করতে অ্যাপের ভেতরের **Chrome-এ খুলে লগিন করুন** বাটন ব্যবহার করুন (অথবা Chrome থেকে ওয়েব অ্যাপটি Install করুন)।
           files: rajshahi-shikkha.apk
           make_latest: "true"

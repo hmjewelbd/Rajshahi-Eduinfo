@@ -106,6 +106,51 @@ export interface SiteSettings {
   copyrightText: string;
 }
 
+export type SupportChatRole =
+  | 'teacher'
+  | 'school_owner'
+  | 'college_owner'
+  | 'madrasah_owner'
+  | 'coaching_owner'
+  | 'other';
+
+export type SupportChatTopic =
+  | 'listing'
+  | 'edit'
+  | 'payment'
+  | 'question_gen'
+  | 'technical'
+  | 'general';
+
+export type SupportChatStatus = 'open' | 'resolved';
+
+export interface SupportChat {
+  id: string;
+  userId: string;
+  userName: string;
+  userRole: SupportChatRole;
+  institutionName?: string;
+  topic: SupportChatTopic;
+  lastMessageText: string;
+  lastSenderRole: 'user' | 'admin';
+  status: SupportChatStatus;
+  unreadByAdmin: number;
+  unreadByUser: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  lastMessageAt?: unknown;
+}
+
+export interface SupportMessage {
+  id: string;
+  chatId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: 'user' | 'admin';
+  text: string;
+  createdAt?: unknown;
+}
+
 export interface Review {
   id: string;
   institutionId: string;
@@ -351,6 +396,29 @@ export const STATUS_LABELS: Record<ListingStatus, string> = {
   pending: 'অনুমোদনের অপেক্ষায়',
   approved: 'অনুমোদিত',
   rejected: 'প্রত্যাখ্যাত',
+};
+
+export const SUPPORT_ROLE_LABELS: Record<SupportChatRole, string> = {
+  teacher: 'শিক্ষক / প্রাইভেট স্যার',
+  school_owner: 'স্কুল মালিক / প্রধান',
+  college_owner: 'কলেজ প্রতিনিধি',
+  madrasah_owner: 'মাদ্রাসা প্রতিনিধি',
+  coaching_owner: 'কোচিং সেন্টার মালিক',
+  other: 'অন্যান্য',
+};
+
+export const SUPPORT_TOPIC_LABELS: Record<SupportChatTopic, string> = {
+  listing: 'প্রতিষ্ঠান / শিক্ষক যুক্ত করা',
+  edit: 'তথ্য পরিবর্তন ও এডিট',
+  payment: 'পেমেন্ট ও প্রো প্ল্যান',
+  question_gen: 'প্রশ্নপত্র জেনারেটর',
+  technical: 'অ্যাপ বা টেকনিক্যাল সমস্যা',
+  general: 'সাধারণ জিজ্ঞাসা',
+};
+
+export const SUPPORT_STATUS_LABELS: Record<SupportChatStatus, string> = {
+  open: 'খোলা',
+  resolved: 'সমাধান হয়েছে',
 };
 
 export const ADMIN_EMAIL = 'hmjewelbd@gmail.com';

@@ -254,6 +254,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: SupportChat (private thread per signed-in teacher/owner UID)
+    function isValidSupportChat(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'userRole', 'topic', 'lastMessageText',
+          'lastSenderRole', 'status', 'unreadByAdmin', 'unreadByUser',
+          'createdAt', 'updatedAt', 'lastMessageAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userRole', 'institutionName', 'topic',
+          'lastMessageText', 'lastSenderRole', 'status', 'unreadByAdmin',
+          'unreadByUser', 'createdAt', 'updatedAt', 'lastMessageAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.userRole is string && data.userRole in ['teacher', 'school_owner', 'college_owner', 'madrasah_owner', 'coaching_owner', 'other']
+        && isOptionalString(data, 'institutionName', 160)
+        && data.topic is string && data.topic in ['listing', 'edit', 'payment', 'question_gen', 'technical', 'general']
+        && data.lastMessageText is string && data.lastMessageText.size() <= 300
+        && data.lastSenderRole is string && data.lastSenderRole in ['user', 'admin']
+        && data.status is string && data.status in ['open', 'resolved']
+        && data.unreadByAdmin is number && data.unreadByAdmin >= 0 && data.unreadByAdmin <= 9999
+        && data.unreadByUser is number && data.unreadByUser >= 0 && data.unreadByUser <= 9999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.lastMessageAt is timestamp;
+    }
+
+    // Validation Blueprint: SupportMessage (immutable chat message)
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll(['chatId', 'senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['chatId', 'senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 128 && data.chatId.matches('^[a-zA-Z0-9_-]+$')
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 && data.senderId.matches('^[a-zA-Z0-9_-]+$')
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderRole is string && data.senderRole in ['user', 'admin']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
     // Admins collection (read-only self check; managed via Firebase console)
     match /admins/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -448,6 +487,78 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(paperId)
         && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Private real-time help & support chat threads (teachers & institution owners <-> Super Admin)
+    match /supportChats/{chatId} {
+      allow get: if isValidId(chatId) && isSignedIn() && (request.auth.uid == chatId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidSupportChat(incoming())
+        && chatId == request.auth.uid
+        && incoming().userId == request.auth.uid
+        && incoming().lastSenderRole == 'user'
+        && incoming().status == 'open'
+        && incoming().unreadByUser == 0
+        && incoming().unreadByAdmin == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastMessageAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidSupportChat(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin can reply, mark resolved/open, or clear unread count
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastMessageText', 'lastSenderRole', 'status', 'unreadByAdmin',
+            'unreadByUser', 'updatedAt', 'lastMessageAt'
+          ])) ||
+          // Owner action: send new message (re-opens if resolved, increments unreadByAdmin)
+          (request.auth.uid == chatId
+            && incoming().lastSenderRole == 'user'
+            && incoming().status == 'open'
+            && incoming().lastMessageAt == request.time
+            && incoming().unreadByAdmin == existing().unreadByAdmin + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'userName', 'userRole', 'institutionName', 'topic',
+              'lastMessageText', 'lastSenderRole', 'status',
+              'unreadByAdmin', 'unreadByUser', 'updatedAt', 'lastMessageAt'
+            ])) ||
+          // Owner action: mark admin replies as read
+          (request.auth.uid == chatId
+            && incoming().unreadByUser == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['unreadByUser', 'updatedAt'])) ||
+          // Owner action: update role, institution name, or topic
+          (request.auth.uid == chatId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'userName', 'userRole', 'institutionName', 'topic', 'updatedAt'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(chatId);
+
+      // Immutable real-time messages subcollection
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (request.auth.uid == chatId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == chatId || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidSupportMessage(incoming())
+          && incoming().chatId == chatId
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (isAdmin() && incoming().senderRole == 'admin') ||
+            (request.auth.uid == chatId && incoming().senderRole == 'user')
+          )
+          && existsAfter(/databases/$(database)/documents/supportChats/$(chatId));
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(chatId) && isValidId(messageId);
+      }
     }
   }
 }
