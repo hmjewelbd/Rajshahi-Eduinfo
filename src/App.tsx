@@ -1444,6 +1444,8 @@ export default function App() {
 
           {/* Right Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton variant="header" isAdminHeader={isAdmin} />
+
             <button
               type="button"
               onClick={() => setShowPaymentModal(true)}
@@ -2023,6 +2025,9 @@ export default function App() {
           onLogout={handleLogout}
         />
       )}
+
+      {/* Mobile Direct Android Install Banner */}
+      <PWAInstallButton variant="banner" />
 
       {/* Offline Mode Indicator */}
       <OfflineIndicator />

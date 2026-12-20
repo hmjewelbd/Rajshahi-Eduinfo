@@ -17,6 +17,7 @@ import {
   type AppTab,
   type SiteSettings,
 } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface Props {
   settings: SiteSettings;
@@ -190,6 +191,7 @@ export function SiteFooter({
                   <Crown className="w-3.5 h-3.5" />
                   প্রো প্ল্যান
                 </button>
+                <PWAInstallButton variant="footer" />
               </li>
             </ul>
           </div>

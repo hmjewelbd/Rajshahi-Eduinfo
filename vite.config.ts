@@ -26,7 +26,7 @@ export default defineConfig(() => {
         manifest: {
           id: basePath,
           name: 'Rajshahi Edu Hub — শিক্ষাপ্রতিষ্ঠান ডিরেক্টরি',
-          short_name: 'Rajshahi Edu Hub',
+          short_name: 'Raj Edu Hub',
           description:
             'রাজশাহী শহরের কোচিং সেন্টার, স্কুল, কলেজ, মাদ্রাসা, বিশ্ববিদ্যালয় ও ব্যক্তিগত শিক্ষকদের ডিরেক্টরি, স্মার্ট সার্চ, তুলনা, নোটস লাইব্রেরি ও দ্রুত প্রশ্নপত্র জেনারেটর।',
           lang: 'bn',
