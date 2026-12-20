@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -31,15 +31,20 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 import {
@@ -90,7 +95,6 @@ import {
 } from './components/AddInstitutionModal';
 import { CompareView } from './components/CompareView';
 import { NotesView, type NewNoteInput } from './components/NotesView';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { QuestionGeneratorView } from './components/QuestionGeneratorView';
 import { NewsView, type NewNewsInput } from './components/NewsView';
@@ -182,7 +186,10 @@ function writeLocal<T>(key: string, items: T[]) {
   }
 }
 
-function InstitutionCard({
+const INST_SERVER_PAGE_SIZE = 48;
+const INST_DISPLAY_BATCH = 9;
+
+const InstitutionCard = memo(function InstitutionCard({
   institution,
   avgRating,
   reviewCount,
@@ -224,6 +231,8 @@ function InstitutionCard({
           <img
             src={coverSrc}
             alt={institution.name}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -247,6 +256,8 @@ function InstitutionCard({
             src={institution.headTeacherPhoto}
             alt={institution.headTeacher}
             title={institution.headTeacher}
+            loading="lazy"
+            decoding="async"
             className="absolute top-2.5 right-2.5 w-12 h-12 rounded-full object-cover ring-2 ring-white shadow-md bg-white"
           />
         )}
@@ -371,7 +382,7 @@ function InstitutionCard({
       </div>
     </article>
   );
-}
+});
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('directory');
@@ -414,6 +425,12 @@ export default function App() {
     ...(initialCache?.siteSettings || {}),
   }));
   const [loadingCatalog, setLoadingCatalog] = useState(!initialCache);
+  const [hasMoreRemoteInstitutions, setHasMoreRemoteInstitutions] = useState(false);
+  const [loadingMoreInstitutions, setLoadingMoreInstitutions] = useState(false);
+  const lastInstDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const loadingMoreRef = useRef(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [visibleCount, setVisibleCount] = useState(INST_DISPLAY_BATCH);
 
   // Local device persistence (Android APK / offline / guest drafts)
   const [localInstitutions, setLocalInstitutions] = useState<Institution[]>(() =>
@@ -458,7 +475,6 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSupportChat, setShowSupportChat] = useState(false);
   const [supportChats, setSupportChats] = useState<SupportChat[]>([]);
-  const [mobileInstallBannerVisible, setMobileInstallBannerVisible] = useState(false);
   const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -499,7 +515,7 @@ export default function App() {
       }
       try {
         const [instSnap, revSnap, noteSnap, newsSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
-          getDocs(query(collection(db, 'institutions'), limit(120))),
+          getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
           getDocs(query(collection(db, 'notes'), limit(80))),
           getDocs(query(collection(db, 'news'), limit(50))),
@@ -512,6 +528,9 @@ export default function App() {
           id: d.id,
           ...(d.data() as Omit<Institution, 'id'>),
         }));
+        lastInstDocRef.current =
+          instSnap.docs.length > 0 ? instSnap.docs[instSnap.docs.length - 1] : null;
+        setHasMoreRemoteInstitutions(instSnap.docs.length === INST_SERVER_PAGE_SIZE);
         const nextRev = revSnap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<Review, 'id'>),
@@ -565,6 +584,43 @@ export default function App() {
       active = false;
     };
   }, [initialCache]);
+
+  // Fetch the next Firestore page of institutions for unlimited scrolling
+  const fetchMoreRemoteInstitutions = useCallback(async () => {
+    if (!hasMoreRemoteInstitutions || !lastInstDocRef.current || loadingMoreRef.current) {
+      return;
+    }
+    loadingMoreRef.current = true;
+    setLoadingMoreInstitutions(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'institutions'),
+          orderBy(documentId()),
+          startAfter(lastInstDocRef.current),
+          limit(INST_SERVER_PAGE_SIZE)
+        )
+      );
+      if (nextSnap.docs.length > 0) {
+        lastInstDocRef.current = nextSnap.docs[nextSnap.docs.length - 1];
+        const batch = nextSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Institution, 'id'>),
+        }));
+        setRemoteInstitutions((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const unique = batch.filter((item) => !seen.has(item.id));
+          return unique.length > 0 ? [...prev, ...unique] : prev;
+        });
+      }
+      setHasMoreRemoteInstitutions(nextSnap.docs.length === INST_SERVER_PAGE_SIZE);
+    } catch (err) {
+      console.error('Load more institutions error:', err);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMoreInstitutions(false);
+    }
+  }, [hasMoreRemoteInstitutions]);
 
   // Load private saved papers, edit requests, payments, and subscription for signed-in user / Super Admin
   useEffect(() => {
@@ -743,6 +799,50 @@ export default function App() {
   ]);
 
   const filteredInstitutions = smartSearchOutput.results;
+
+  // Reset progressive render batch when search, filter, or sort changes
+  useEffect(() => {
+    setVisibleCount(INST_DISPLAY_BATCH);
+  }, [
+    selectedCategory,
+    selectedArea,
+    selectedSubject,
+    selectedStudyType,
+    maxFee,
+    searchQuery,
+    sortBy,
+  ]);
+
+  // Automatic unlimited scrolling via IntersectionObserver
+  useEffect(() => {
+    if (activeTab !== 'directory') return;
+    const node = loadMoreSentinelRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry || !entry.isIntersecting) return;
+        if (visibleCount < filteredInstitutions.length) {
+          setVisibleCount((prev) => prev + INST_DISPLAY_BATCH);
+        } else if (hasMoreRemoteInstitutions) {
+          void fetchMoreRemoteInstitutions();
+        }
+      },
+      { rootMargin: '420px 0px' }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    activeTab,
+    visibleCount,
+    filteredInstitutions.length,
+    hasMoreRemoteInstitutions,
+    loadingMoreInstitutions,
+    fetchMoreRemoteInstitutions,
+  ]);
 
   const comparedInstitutions = useMemo(
     () => institutions.filter((i) => compareIds.includes(i.id)),
@@ -1606,8 +1706,6 @@ export default function App() {
 
           {/* Right Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <PWAInstallButton variant="header" isAdminHeader={isAdmin} />
-
             <button
               type="button"
               onClick={() => setShowPaymentModal(true)}
@@ -1718,7 +1816,6 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <PWAInstallButton />
                   <button
                     type="button"
                     onClick={() => setInstFormState({ open: true, mode: 'create', target: null })}
@@ -1902,7 +1999,7 @@ export default function App() {
                 <span className="tabular-nums font-medium">
                   {loadingCatalog
                     ? 'তথ্য লোড হচ্ছে...'
-                    : `${toBengaliDigits(filteredInstitutions.length)}টি প্রতিষ্ঠান/শিক্ষক দেখানো হচ্ছে`}
+                    : `${toBengaliDigits(filteredInstitutions.length)}${hasMoreRemoteInstitutions ? '+' : ''}টি প্রতিষ্ঠান/শিক্ষক`}
                 </span>
                 {smartSearchOutput.intentHint && (
                   <span className="text-teal-700 dark:text-teal-300 font-semibold">
@@ -1940,7 +2037,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Directory Grid */}
+            {/* Directory Grid (Fast progressive infinite scroll) */}
             {filteredInstitutions.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-12 text-center space-y-3">
                 <Building2 className="w-8 h-8 mx-auto text-slate-400" />
@@ -1964,26 +2061,61 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {filteredInstitutions.map((inst) => {
-                  const revs = reviewsByInst[inst.id] || [];
-                  const avg = revs.length
-                    ? revs.reduce((s, r) => s + r.rating, 0) / revs.length
-                    : 0;
-                  return (
-                    <InstitutionCard
-                      key={inst.id}
-                      institution={inst}
-                      avgRating={avg}
-                      reviewCount={revs.length}
-                      isCompared={compareIds.includes(inst.id)}
-                      isAdmin={isAdmin}
-                      onSelect={() => setSelectedInstitution(inst)}
-                      onToggleCompare={() => handleToggleCompare(inst.id)}
-                    />
-                  );
-                })}
-              </div>
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {filteredInstitutions.slice(0, visibleCount).map((inst) => {
+                    const revs = reviewsByInst[inst.id] || [];
+                    const avg = revs.length
+                      ? revs.reduce((s, r) => s + r.rating, 0) / revs.length
+                      : 0;
+                    return (
+                      <InstitutionCard
+                        key={inst.id}
+                        institution={inst}
+                        avgRating={avg}
+                        reviewCount={revs.length}
+                        isCompared={compareIds.includes(inst.id)}
+                        isAdmin={isAdmin}
+                        onSelect={() => setSelectedInstitution(inst)}
+                        onToggleCompare={() => handleToggleCompare(inst.id)}
+                      />
+                    );
+                  })}
+                </div>
+
+                {/* Infinite scroll sentinel & status */}
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="pt-4 pb-2 flex flex-col items-center justify-center gap-2.5 text-xs text-slate-500 dark:text-slate-400"
+                >
+                  {loadingMoreInstitutions ? (
+                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-200 font-semibold">
+                      <span className="w-3.5 h-3.5 rounded-full border-2 border-teal-600 border-t-transparent animate-spin" />
+                      আরো প্রতিষ্ঠান লোড হচ্ছে...
+                    </div>
+                  ) : visibleCount < filteredInstitutions.length || hasMoreRemoteInstitutions ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisibleCount((prev) => prev + INST_DISPLAY_BATCH);
+                        if (
+                          visibleCount + INST_DISPLAY_BATCH >= filteredInstitutions.length - 6 &&
+                          hasMoreRemoteInstitutions
+                        ) {
+                          void fetchMoreRemoteInstitutions();
+                        }
+                      }}
+                      className="btn-cta-hover min-h-[42px] px-5 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-[#131E1C] text-teal-800 dark:text-teal-200 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                    >
+                      আরো প্রতিষ্ঠান দেখুন (দেখানো হচ্ছে {toBengaliDigits(Math.min(visibleCount, filteredInstitutions.length))} / {toBengaliDigits(filteredInstitutions.length)}{hasMoreRemoteInstitutions ? '+' : ''})
+                    </button>
+                  ) : (
+                    <p className="tabular-nums">
+                      সবগুলো {toBengaliDigits(filteredInstitutions.length)}টি প্রতিষ্ঠান/শিক্ষক দেখানো হয়েছে
+                    </p>
+                  )}
+                </div>
+              </>
             )}
           </div>
         )}
@@ -2252,9 +2384,7 @@ export default function App() {
         type="button"
         onClick={() => setShowSupportChat(true)}
         aria-label={isAdmin ? 'সুপার এডমিন সাপোর্ট ইনবক্স খুলুন' : 'লাইভ হেল্প চ্যাট খুলুন'}
-        className={`no-print btn-cta-hover fixed ${
-          mobileInstallBannerVisible ? 'bottom-[138px]' : 'bottom-[78px]'
-        } lg:bottom-6 right-4 z-30 min-h-[48px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border transition-[bottom] duration-200 ${
+        className={`no-print btn-cta-hover fixed bottom-[78px] lg:bottom-6 right-4 z-30 min-h-[48px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border ${
           isAdmin
             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
             : 'bg-teal-700 hover:bg-teal-800 text-white border-teal-500/40'
@@ -2268,9 +2398,6 @@ export default function App() {
           </span>
         )}
       </button>
-
-      {/* Mobile Direct Android Install Banner */}
-      <PWAInstallButton variant="banner" onBannerVisibleChange={setMobileInstallBannerVisible} />
 
       {/* Offline Mode Indicator */}
       <OfflineIndicator />
