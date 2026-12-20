@@ -81,13 +81,13 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../rajshahi-shikkha.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../raj-edu-hub.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rajshahi-shikkha-apk
-          path: rajshahi-shikkha.apk
+          name: raj-edu-hub-apk
+          path: raj-edu-hub.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
@@ -99,8 +99,8 @@ jobs:
             **Rajshahi Edu Hub** অ্যাপের সর্বশেষ Android `.apk` ফাইল।
 
             **ইনস্টল করার নিয়ম:**
-            1. নিচের **rajshahi-shikkha.apk** ফাইলে ক্লিক করে মোবাইলে ডাউনলোড করুন।
+            1. নিচের **raj-edu-hub.apk** ফাইলে ক্লিক করে মোবাইলে ডাউনলোড করুন।
             2. ডাউনলোড শেষে ফাইলটি খুলে **Install** চাপুন (প্রয়োজনে *Install unknown apps* অনুমতি দিন)।
             3. Google লগিন বা সুপার এডমিন প্যানেল ব্যবহার করতে অ্যাপের ভেতরের **Chrome-এ খুলে লগিন করুন** বাটন ব্যবহার করুন (অথবা Chrome থেকে ওয়েব অ্যাপটি Install করুন)।
-          files: rajshahi-shikkha.apk
+          files: raj-edu-hub.apk
           make_latest: "true"
