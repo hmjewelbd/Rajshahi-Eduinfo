@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Building2, GraduationCap, MessageCircle, X } from 'lucide-react';
+import { Building2, Clock, Copy, GraduationCap, MessageCircle, Plus, Trash2, X } from 'lucide-react';
 import {
   CATEGORY_LIST,
   RAJSHAHI_AREAS,
+  toBengaliDigits,
   type Institution,
+  type InstitutionBatch,
   type InstitutionCategory,
 } from '../types';
 import { RoundImageUpload } from './RoundImageUpload';
@@ -26,6 +28,7 @@ export interface NewInstitutionInput {
   headTeacher: string;
   batchSize?: string;
   schedule?: string;
+  batches?: InstitutionBatch[];
   facilities: string[];
   subjects: string[];
   specialties: string[];
@@ -69,6 +72,7 @@ export function AddInstitutionModal({
   const [headTeacher, setHeadTeacher] = useState(initial?.headTeacher || '');
   const [batchSize, setBatchSize] = useState(initial?.batchSize || '');
   const [schedule, setSchedule] = useState(initial?.schedule || '');
+  const [batches, setBatches] = useState<InstitutionBatch[]>(initial?.batches || []);
   const [subjectsText, setSubjectsText] = useState((initial?.subjects || []).join(', '));
   const [specialtiesText, setSpecialtiesText] = useState((initial?.specialties || []).join(', '));
   const [facilitiesText, setFacilitiesText] = useState((initial?.facilities || []).join(', '));
@@ -176,6 +180,21 @@ export function AddInstitutionModal({
           headTeacher: headTeacher.trim().slice(0, 120),
           batchSize: batchSize.trim().slice(0, 60),
           schedule: schedule.trim().slice(0, 120),
+          batches: batches
+            .filter((b) => b.name.trim() && b.schedule.trim())
+            .slice(0, 20)
+            .map((b) => ({
+              name: b.name.trim().slice(0, 80),
+              level: (b.level || '').trim().slice(0, 60),
+              schedule: b.schedule.trim().slice(0, 120),
+              fee:
+                b.fee !== undefined && Number.isFinite(Number(b.fee))
+                  ? Math.max(0, Math.min(Number(b.fee), 5000000))
+                  : 0,
+              feeLabel: (b.feeLabel || 'মাসিক').trim().slice(0, 40),
+              seatInfo: (b.seatInfo || '').trim().slice(0, 60),
+              teacher: (b.teacher || '').trim().slice(0, 80),
+            })),
           facilities: splitClean(facilitiesText),
           subjects: splitClean(subjectsText),
           specialties: splitClean(specialtiesText),
@@ -492,7 +511,7 @@ export function AddInstitutionModal({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold mb-1.5">ক্লাসের সময়সূচি</label>
+              <label className="block text-xs font-semibold mb-1.5">সাধারণ ক্লাসের সময়সূচি</label>
               <input
                 type="text"
                 maxLength={120}
@@ -501,6 +520,207 @@ export function AddInstitutionModal({
                 placeholder="যেমন: রবি-মঙ্গল-বৃহঃ, বিকাল ৪টা – সন্ধ্যা ৭টা"
                 className={inputCls}
               />
+            </div>
+
+            {/* Smart Multiple Batches, Separate Schedules & Fees Builder */}
+            <div className="sm:col-span-2 rounded-2xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/45 dark:bg-teal-950/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                    একাধিক ব্যাচ, আলাদা সময়সূচি ও ফি ({toBengaliDigits(batches.length)}/২০)
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    প্রতিষ্ঠানের প্রতিটি ব্যাচের নাম, শ্রেণি, সময়সূচি, ফি ও আসন সংখ্যা আলাদাভাবে যুক্ত করুন।
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={batches.length >= 20}
+                  onClick={() =>
+                    setBatches((prev) => [
+                      ...prev,
+                      {
+                        name: `ব্যাচ-${toBengaliDigits(prev.length + 1)}`,
+                        level: '',
+                        schedule: '',
+                        fee: courseFee ? Number(courseFee) || 0 : 0,
+                        feeLabel: 'মাসিক',
+                        seatInfo: 'ভর্তি চলছে',
+                        teacher: '',
+                      },
+                    ])
+                  }
+                  className="min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  ব্যাচ যোগ করুন
+                </button>
+              </div>
+
+              {/* Quick preset pills */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { name: 'মর্নিং ব্যাচ', schedule: 'শনি-সোম-বুধ · সকাল ৭:০০ – ৮:৩০' },
+                  { name: 'বিকেল ব্যাচ', schedule: 'রবি-মঙ্গল-বৃহঃ · বিকাল ৪:০০ – ৫:৩০' },
+                  { name: 'শুক্রবার স্পেশাল', schedule: 'প্রতি শুক্রবার · সকাল ৯:০০ – ১১:৩০' },
+                  { name: 'অনলাইন ব্যাচ', schedule: 'রাত ৮:০০ – ৯:৩০ (Zoom/Live)' },
+                ].map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    disabled={batches.length >= 20}
+                    onClick={() =>
+                      setBatches((prev) => [
+                        ...prev,
+                        {
+                          name: preset.name,
+                          level: '',
+                          schedule: preset.schedule,
+                          fee: courseFee ? Number(courseFee) || 0 : 0,
+                          feeLabel: 'মাসিক',
+                          seatInfo: 'ভর্তি চলছে',
+                          teacher: '',
+                        },
+                      ])
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#131E1C] border border-teal-300/70 dark:border-teal-800 text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100/60"
+                  >
+                    + {preset.name}
+                  </button>
+                ))}
+              </div>
+
+              {batches.length > 0 && (
+                <div className="space-y-2.5">
+                  {batches.map((b, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300">
+                          ব্যাচ #{toBengaliDigits(idx + 1)}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={batches.length >= 20}
+                            onClick={() =>
+                              setBatches((prev) => [
+                                ...prev.slice(0, idx + 1),
+                                { ...b, name: `${b.name} (কপি)` },
+                                ...prev.slice(idx + 1),
+                              ])
+                            }
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+                            title="ডুপ্লিকেট করুন"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBatches((prev) => prev.filter((_, i) => i !== idx))}
+                            className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                            title="মুছে ফেলুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={b.name}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                            )
+                          }
+                          placeholder="ব্যাচের নাম * (যেমন: SSC বিজ্ঞান-১)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={b.level || ''}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, level: e.target.value } : item))
+                            )
+                          }
+                          placeholder="শ্রেণি/বিভাগ (যেমন: ৯ম-১০ম SSC)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={b.schedule}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, schedule: e.target.value } : item))
+                            )
+                          }
+                          placeholder="সময়সূচি * (যেমন: শনি-সোম বিকাল ৪টা–৫:৩০)"
+                          className="w-full sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={5000000}
+                          value={b.fee ? String(b.fee) : ''}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, fee: Number(e.target.value) || 0 } : item
+                              )
+                            )
+                          }
+                          placeholder="ফি (টাকা, যেমন: 1500)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={b.feeLabel || ''}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, feeLabel: e.target.value } : item))
+                            )
+                          }
+                          placeholder="ফি-এর ধরন (মাসিক / কোর্স)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={b.seatInfo || ''}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, seatInfo: e.target.value } : item))
+                            )
+                          }
+                          placeholder="আসন / স্ট্যাটাস (যেমন: সর্বোচ্চ ১৫ জন)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={b.teacher || ''}
+                          onChange={(e) =>
+                            setBatches((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, teacher: e.target.value } : item))
+                            )
+                          }
+                          placeholder="দায়িত্বপ্রাপ্ত শিক্ষক (ঐচ্ছিক)"
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="sm:col-span-2">

@@ -24,6 +24,7 @@
         "headTeacher": { "type": "string", "minLength": 2, "maxLength": 120 },
         "batchSize": { "type": "string", "maxLength": 60 },
         "schedule": { "type": "string", "maxLength": 120 },
+        "batches": { "type": "array" },
         "facilities": { "type": "array" },
         "subjects": { "type": "array" },
         "specialties": { "type": "array" },
@@ -251,10 +252,40 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["chatId", "senderId", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "OfferItem": {
+      "title": "OfferItem",
+      "description": "Paid offers, hot packages, admission discounts, and important notices displayed in the Offers tab and top ticker bar.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "badge": { "type": "string", "enum": ["hot", "discount", "package", "admission", "notice"] },
+        "institutionId": { "type": "string", "maxLength": 128 },
+        "institutionName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "area": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "minLength": 4, "maxLength": 320 },
+        "details": { "type": "string", "minLength": 4, "maxLength": 3000 },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "originalFee": { "type": "number" },
+        "offerFee": { "type": "number" },
+        "validUntil": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "isPaid": { "type": "boolean" },
+        "isPinnedTicker": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "badge", "institutionName", "summary", "details", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/institutions/{institutionId}": { "schema": { "$ref": "#/entities/Institution" }, "description": "Directory of educational institutions and private tutors (approval-gated)." },
+    "/offers/{offerId}": { "schema": { "$ref": "#/entities/OfferItem" }, "description": "Paid offers, hot packages, discounts, and notices (approval-gated)." },
     "/editRequests/{requestId}": { "schema": { "$ref": "#/entities/EditRequest" }, "description": "Pending edit requests submitted by users for Super Admin review." },
     "/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Manual bKash/Nagad/Rocket payment submissions awaiting Super Admin verification." },
     "/subscriptions/{userId}": { "schema": { "$ref": "#/entities/UserSubscription" }, "description": "Active paid user subscriptions managed by Super Admin." },

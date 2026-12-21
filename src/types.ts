@@ -9,6 +9,16 @@ export type InstitutionCategory =
 
 export type ListingStatus = 'pending' | 'approved' | 'rejected';
 
+export interface InstitutionBatch {
+  name: string;
+  level?: string;
+  schedule: string;
+  fee?: number;
+  feeLabel?: string;
+  seatInfo?: string;
+  teacher?: string;
+}
+
 export interface Institution {
   id: string;
   name: string;
@@ -27,6 +37,7 @@ export interface Institution {
   headTeacher: string;
   batchSize?: string;
   schedule?: string;
+  batches?: InstitutionBatch[];
   facilities?: string[];
   subjects?: string[];
   specialties?: string[];
@@ -328,7 +339,43 @@ export interface PaperFolder {
   createdAt: string;
 }
 
-export type AppTab = 'directory' | 'compare' | 'notes' | 'generator' | 'news';
+export type OfferBadge = 'hot' | 'discount' | 'package' | 'admission' | 'notice';
+
+export interface OfferItem {
+  id: string;
+  title: string;
+  badge: OfferBadge;
+  institutionId?: string;
+  institutionName: string;
+  area?: string;
+  summary: string;
+  details: string;
+  promoCode?: string;
+  originalFee?: number;
+  offerFee?: number;
+  validUntil?: string;
+  phone?: string;
+  whatsapp?: string;
+  externalUrl?: string;
+  isPaid?: boolean;
+  isPinnedTicker?: boolean;
+  isActive?: boolean;
+  status?: ListingStatus;
+  ownerId: string;
+  isSample?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const OFFER_BADGE_LABELS: Record<OfferBadge, string> = {
+  hot: 'হট অফার',
+  discount: 'বিশেষ ছাড়',
+  package: 'হট প্যাকেজ',
+  admission: 'ভর্তি চলছে',
+  notice: 'জরুরি নোটিশ',
+};
+
+export type AppTab = 'directory' | 'offers' | 'compare' | 'notes' | 'generator' | 'news';
 
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
   coaching: 'কোচিং সেন্টার',

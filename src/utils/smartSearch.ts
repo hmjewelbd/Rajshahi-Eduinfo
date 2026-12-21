@@ -322,6 +322,9 @@ export function runSmartSearch(
     const addrNorm = normalizeText(inst.address);
     const catNorm = normalizeText(`${CATEGORY_LABELS[inst.category]} ${inst.category}`);
     const subjectsNorm = normalizeText([...(inst.subjects || []), ...(inst.specialties || [])].join(' '));
+    const batchText = (inst.batches || [])
+      .map((b) => `${b.name} ${b.level || ''} ${b.schedule} ${b.fee || ''} ${b.feeLabel || ''} ${b.seatInfo || ''} ${b.teacher || ''}`)
+      .join(' ');
     const metaNorm = normalizeText(
       [
         inst.studyType || '',
@@ -329,6 +332,7 @@ export function runSmartSearch(
         inst.hourlyNote || '',
         inst.schedule || '',
         inst.batchSize || '',
+        batchText,
         inst.description || '',
         inst.createdByName || '',
         ...(inst.facilities || []),

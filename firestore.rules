@@ -56,7 +56,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'category', 'listingType', 'area', 'address', 'phone', 'whatsapp', 'mapUrl',
           'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
-          'studyType', 'headTeacher', 'batchSize', 'schedule',
+          'studyType', 'headTeacher', 'batchSize', 'schedule', 'batches',
           'facilities', 'subjects', 'specialties', 'description',
           'imageKey', 'institutionPhoto', 'headTeacherPhoto',
           'status', 'isFeatured',
@@ -79,6 +79,7 @@ service cloud.firestore {
         && isOptionalString(data, 'studyType', 120)
         && isOptionalString(data, 'batchSize', 60)
         && isOptionalString(data, 'schedule', 120)
+        && (!('batches' in data) || (data.batches is list && data.batches.size() <= 20))
         && isOptionalStringList(data, 'facilities', 16)
         && isOptionalStringList(data, 'subjects', 16)
         && isOptionalStringList(data, 'specialties', 16)
@@ -293,6 +294,39 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: OfferItem (paid offers, hot packages, notices)
+    function isValidOffer(data) {
+      return data.keys().hasAll(['title', 'badge', 'institutionName', 'summary', 'details', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'badge', 'institutionId', 'institutionName', 'area',
+          'summary', 'details', 'promoCode', 'originalFee', 'offerFee',
+          'validUntil', 'phone', 'whatsapp', 'externalUrl',
+          'isPaid', 'isPinnedTicker', 'isActive', 'status',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && data.badge is string && data.badge in ['hot', 'discount', 'package', 'admission', 'notice']
+        && isOptionalString(data, 'institutionId', 128)
+        && data.institutionName is string && data.institutionName.size() >= 2 && data.institutionName.size() <= 160
+        && isOptionalString(data, 'area', 100)
+        && data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 320
+        && data.details is string && data.details.size() >= 4 && data.details.size() <= 3000
+        && isOptionalString(data, 'promoCode', 40)
+        && isOptionalNumber(data, 'originalFee', 0, 5000000)
+        && isOptionalNumber(data, 'offerFee', 0, 5000000)
+        && isOptionalString(data, 'validUntil', 60)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'whatsapp', 40)
+        && isOptionalString(data, 'externalUrl', 500) && (!('externalUrl' in data) || isSafeUrl(data.externalUrl))
+        && isOptionalBool(data, 'isPaid')
+        && isOptionalBool(data, 'isPinnedTicker')
+        && isOptionalBool(data, 'isActive')
+        && (!('status' in data) || (data.status is string && data.status in ['pending', 'approved', 'rejected']))
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Admins collection (read-only self check; managed via Firebase console)
     match /admins/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -320,6 +354,32 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(institutionId);
+    }
+
+    // Public paid offers, hot packages & important notices (Super Admin approval/pinning)
+    match /offers/{offerId} {
+      allow get: if isValidId(offerId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(offerId)
+        && isValidOffer(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          (!('status' in incoming()) || incoming().status == 'pending') &&
+          (!('isPaid' in incoming()) || incoming().isPaid == false) &&
+          (!('isPinnedTicker' in incoming()) || incoming().isPinnedTicker == false)
+        ));
+      allow update: if isAdmin()
+        && isValidId(offerId)
+        && isValidOffer(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser()
+        && isValidId(offerId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Edit requests submitted by signed-in users for Super Admin approval

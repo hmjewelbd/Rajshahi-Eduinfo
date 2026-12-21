@@ -5,6 +5,7 @@ import {
   Crown,
   ExternalLink,
   FileText,
+  Flame,
   GitCompareArrows,
   LogIn,
   MapPin,
@@ -22,8 +23,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -67,6 +70,7 @@ import {
   type Institution,
   type InstitutionCategory,
   type NewsArticle,
+  type OfferItem,
   type PaymentMethod,
   type PaymentRequest,
   type PaymentSettings,
@@ -84,6 +88,7 @@ import {
   SAMPLE_INSTITUTIONS,
   SAMPLE_NEWS,
   SAMPLE_NOTES,
+  SAMPLE_OFFERS,
   SAMPLE_REVIEWS,
 } from './data/seedData';
 import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
@@ -105,6 +110,8 @@ import { PaymentModal } from './components/PaymentModal';
 import { SupportChatModal } from './components/SupportChatModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { SiteFooter } from './components/SiteFooter';
+import { OffersTickerBar } from './components/OffersTickerBar';
+import { OffersView, type NewOfferInput } from './components/OffersView';
 
 const LOCAL_KEYS = {
   institutions: 'rajshahi_local_institutions',
@@ -315,6 +322,12 @@ const InstitutionCard = memo(function InstitutionCard({
             </p>
           )}
 
+          {institution.batches && institution.batches.length > 0 && (
+            <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+              {toBengaliDigits(institution.batches.length)}টি আলাদা ব্যাচ ও সময়সূচি
+            </p>
+          )}
+
           {institution.hourlyFee && institution.hourlyFee > 0 ? (
             <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
               ঘণ্টাভিত্তিক: <span className="font-semibold text-slate-800 dark:text-slate-200">{formatTaka(institution.hourlyFee)}/ঘণ্টা</span>
@@ -414,6 +427,8 @@ export default function App() {
   const [remoteNews, setRemoteNews] = useState<NewsArticle[]>(
     () => initialCache?.news || []
   );
+  const [remoteOffers, setRemoteOffers] = useState<OfferItem[]>([]);
+  const [activeOffer, setActiveOffer] = useState<OfferItem | null>(null);
   const [remotePapers, setRemotePapers] = useState<QuestionPaper[]>([]);
   const [editRequests, setEditRequests] = useState<EditRequest[]>([]);
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
@@ -478,6 +493,7 @@ export default function App() {
   const [showSupportChat, setShowSupportChat] = useState(false);
   const [supportChats, setSupportChats] = useState<SupportChat[]>([]);
   const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
@@ -499,13 +515,164 @@ export default function App() {
     }
   }, [darkMode]);
 
-  // Auth listener
+  // Auth listener + handle redirect sign-in completion on mobile browsers
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
     });
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          showToast('সফলভাবে লগিন হয়েছে!');
+        }
+      })
+      .catch(() => {
+        // Ignore empty or unrelated redirect states
+      });
     return unsub;
+  }, [showToast]);
+
+  // Ref mirroring open UI layers so mobile hardware Back Button / popstate reads latest state
+  const backStateRef = useRef({
+    activeTab,
+    hasModal: false,
+    closeTopModal: () => {},
+  });
+
+  useEffect(() => {
+    const closeTopModal = () => {
+      if (showExitConfirm) {
+        setShowExitConfirm(false);
+        return;
+      }
+      if (showApkLoginNotice) {
+        setShowApkLoginNotice(false);
+        return;
+      }
+      if (activeOffer) {
+        setActiveOffer(null);
+        return;
+      }
+      if (showSupportChat) {
+        setShowSupportChat(false);
+        return;
+      }
+      if (showAdminPanel) {
+        setShowAdminPanel(false);
+        return;
+      }
+      if (showPaymentModal) {
+        setShowPaymentModal(false);
+        return;
+      }
+      if (showProfileModal) {
+        setShowProfileModal(false);
+        return;
+      }
+      if (instFormState.open) {
+        setInstFormState({ open: false, mode: 'create', target: null });
+        return;
+      }
+      if (selectedInstitution) {
+        setSelectedInstitution(null);
+        return;
+      }
+    };
+    const hasModal = Boolean(
+      showExitConfirm ||
+        showApkLoginNotice ||
+        activeOffer ||
+        showSupportChat ||
+        showAdminPanel ||
+        showPaymentModal ||
+        showProfileModal ||
+        instFormState.open ||
+        selectedInstitution
+    );
+    backStateRef.current = { activeTab, hasModal, closeTopModal };
+  }, [
+    activeTab,
+    activeOffer,
+    selectedInstitution,
+    instFormState.open,
+    showAdminPanel,
+    showPaymentModal,
+    showProfileModal,
+    showSupportChat,
+    showApkLoginNotice,
+    showExitConfirm,
+  ]);
+
+  // Mobile Back Button + Browser Popstate Exit Confirmation Guard
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let allowRealExit = false;
+
+    const handleBackAction = () => {
+      const state = backStateRef.current;
+      if (state.hasModal) {
+        state.closeTopModal();
+        return;
+      }
+      if (state.activeTab !== 'directory') {
+        setActiveTab('directory');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      setShowExitConfirm(true);
+    };
+
+    // Push guard history entry for mobile browsers / WebViews without Capacitor App plugin
+    try {
+      if (!window.history.state?.rehExitGuard) {
+        window.history.pushState({ rehExitGuard: true }, '', window.location.href);
+      }
+    } catch {
+      // ignore history errors
+    }
+
+    const onPopState = () => {
+      if (allowRealExit) return;
+      handleBackAction();
+      try {
+        window.history.pushState({ rehExitGuard: true }, '', window.location.href);
+      } catch {
+        // ignore history errors
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+
+    // Capacitor Android native hardware backButton listener
+    const capApp = (
+      window as Window & {
+        Capacitor?: {
+          Plugins?: {
+            App?: {
+              addListener?: (
+                eventName: string,
+                cb: () => void
+              ) => Promise<{ remove: () => void }> | { remove: () => void };
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.App;
+
+    let capRemove: (() => void) | null = null;
+    if (capApp?.addListener) {
+      Promise.resolve(capApp.addListener('backButton', handleBackAction))
+        .then((handle) => {
+          capRemove = () => handle?.remove?.();
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      allowRealExit = true;
+      window.removeEventListener('popstate', onPopState);
+      capRemove?.();
+    };
   }, []);
 
   // Initial public catalog fetch (read-only accessible without login!)
@@ -516,11 +683,12 @@ export default function App() {
         setLoadingCatalog(true);
       }
       try {
-        const [instSnap, revSnap, noteSnap, newsSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
+        const [instSnap, revSnap, noteSnap, newsSnap, offersSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
           getDocs(query(collection(db, 'notes'), limit(80))),
           getDocs(query(collection(db, 'news'), limit(50))),
+          getDocs(query(collection(db, 'offers'), limit(60))).catch(() => null),
           getDoc(doc(db, 'settings', 'payment')).catch(() => null),
           getDoc(doc(db, 'settings', 'site')).catch(() => null),
         ]);
@@ -560,10 +728,17 @@ export default function App() {
               }
             : DEFAULT_SITE_SETTINGS;
 
+        const nextOffers: OfferItem[] = offersSnap
+          ? offersSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<OfferItem, 'id'>),
+            }))
+          : [];
         setRemoteInstitutions(nextInst);
         setRemoteReviews(nextRev);
         setRemoteNotes(nextNotes);
         setRemoteNews(nextNews);
+        setRemoteOffers(nextOffers);
         setPaymentSettings(nextPaySettings);
         setSiteSettings(nextSiteSettings);
 
@@ -751,6 +926,10 @@ export default function App() {
     () => [...localNews, ...remoteNews, ...SAMPLE_NEWS],
     [localNews, remoteNews]
   );
+  const allOffers = useMemo(
+    () => [...remoteOffers, ...SAMPLE_OFFERS],
+    [remoteOffers]
+  );
   const savedPapers = useMemo(
     () => [...localPapers, ...remotePapers],
     [localPapers, remotePapers]
@@ -878,20 +1057,35 @@ export default function App() {
   ).replace(/\/+$/, '');
 
   // Auth helpers
-  async function handleLogin() {
-    // Google blocks Web OAuth popups inside Capacitor Android WebView (causes "The requested action is invalid")
-    if (isNativeCapacitor()) {
+  async function performLogin(forcePopup = false) {
+    // Inside Android APK WebView, Google blocks embedded OAuth ("The requested action is invalid").
+    // Show our smart login helper modal unless the user explicitly taps retry.
+    if (isNativeCapacitor() && !forcePopup) {
       setShowApkLoginNotice(true);
       return;
     }
 
     try {
       await signInWithPopup(auth, googleProvider);
+      setShowApkLoginNotice(false);
       showToast('সফলভাবে লগিন হয়েছে!');
     } catch (err: unknown) {
       console.error('Login error:', err);
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : '';
+      // On mobile web browsers, seamlessly fallback to redirect sign-in when popups are blocked
+      if (
+        !isNativeCapacitor() &&
+        (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request')
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch {
+          showToast('পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
+          return;
+        }
+      }
       if (
         code === 'auth/invalid-action' ||
         code === 'auth/unauthorized-domain' ||
@@ -900,14 +1094,16 @@ export default function App() {
         msg.includes('disallowed_useragent')
       ) {
         setShowApkLoginNotice(true);
-      } else if (code === 'auth/popup-blocked') {
-        showToast('পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
       } else if (code === 'auth/network-request-failed') {
         showToast('ইন্টারনেট সংযোগ দুর্বল। নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।');
       } else {
         showToast('লগিন বাতিল হয়েছে।');
       }
     }
+  }
+
+  function handleLogin() {
+    void performLogin(false);
   }
 
   async function handleLogout() {
@@ -984,6 +1180,7 @@ export default function App() {
       headTeacher: data.headTeacher.trim().slice(0, 120),
       batchSize: (data.batchSize || '').trim().slice(0, 60),
       schedule: (data.schedule || '').trim().slice(0, 120),
+      batches: Array.isArray(data.batches) ? data.batches.slice(0, 20) : [],
       facilities: sanitizeStringList(data.facilities),
       subjects: sanitizeStringList(data.subjects),
       specialties: sanitizeStringList(data.specialties),
@@ -1653,8 +1850,114 @@ export default function App() {
     }
   }
 
+  // Offers CRUD handlers
+  async function handleAddOffer(data: NewOfferInput) {
+    if (!user) return;
+    if (!isAdmin) {
+      const gate = checkActionCooldown('create_offer', 10_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+        return;
+      }
+    }
+    const cleanUrl = normalizeHttpUrl(data.externalUrl);
+    const payload: Record<string, unknown> = {
+      title: data.title.trim().slice(0, 180),
+      badge: data.badge,
+      institutionName: data.institutionName.trim().slice(0, 160),
+      area: (data.area || '').trim().slice(0, 100),
+      summary: data.summary.trim().slice(0, 320),
+      details: data.details.trim().slice(0, 3000),
+      isPaid: Boolean(isAdmin && data.isPaid),
+      isPinnedTicker: Boolean(isAdmin && data.isPinnedTicker),
+      isActive: true,
+      status: isAdmin ? 'approved' : 'pending',
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (data.institutionId) payload.institutionId = data.institutionId.slice(0, 128);
+    if (data.promoCode) payload.promoCode = data.promoCode.trim().slice(0, 40);
+    if (typeof data.originalFee === 'number') payload.originalFee = data.originalFee;
+    if (typeof data.offerFee === 'number') payload.offerFee = data.offerFee;
+    if (data.validUntil) payload.validUntil = data.validUntil.trim().slice(0, 60);
+    if (data.phone) payload.phone = data.phone.trim().slice(0, 40);
+    if (data.whatsapp) payload.whatsapp = data.whatsapp.trim().slice(0, 40);
+    if (cleanUrl) payload.externalUrl = cleanUrl;
+
+    try {
+      const ref = await addDocWithTokenRetry('offers', payload);
+      setRemoteOffers((prev) => [
+        {
+          id: ref.id,
+          ...data,
+          externalUrl: cleanUrl,
+          isPaid: Boolean(isAdmin && data.isPaid),
+          isPinnedTicker: Boolean(isAdmin && data.isPinnedTicker),
+          isActive: true,
+          status: isAdmin ? 'approved' : 'pending',
+          ownerId: user.uid,
+        },
+        ...prev,
+      ]);
+      showToast(
+        isAdmin
+          ? 'অফার/নোটিশ সফলভাবে প্রকাশিত হয়েছে!'
+          : 'অফার আবেদন জমা হয়েছে! অনুমোদনের পর প্রকাশ পাবে।'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'offers');
+    }
+  }
+
+  async function handleApproveOffer(offer: OfferItem) {
+    if (!isAdmin || offer.isSample) return;
+    try {
+      await updateDoc(doc(db, 'offers', offer.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteOffers((prev) =>
+        prev.map((o) => (o.id === offer.id ? { ...o, status: 'approved' } : o))
+      );
+      showToast('অফারটি অনুমোদন করা হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `offers/${offer.id}`);
+    }
+  }
+
+  async function handleToggleOfferPin(offer: OfferItem) {
+    if (!isAdmin || offer.isSample) return;
+    const nextPinned = !offer.isPinnedTicker;
+    try {
+      await updateDoc(doc(db, 'offers', offer.id), {
+        isPinnedTicker: nextPinned,
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteOffers((prev) =>
+        prev.map((o) => (o.id === offer.id ? { ...o, isPinnedTicker: nextPinned } : o))
+      );
+      showToast(nextPinned ? 'চলমান বারে পিন করা হয়েছে!' : 'চলমান বার থেকে সরানো হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `offers/${offer.id}`);
+    }
+  }
+
+  async function handleDeleteOffer(offerId: string) {
+    if (offerId.startsWith('sample-')) return;
+    try {
+      await deleteDoc(doc(db, 'offers', offerId));
+      setRemoteOffers((prev) => prev.filter((o) => o.id !== offerId));
+      if (activeOffer?.id === offerId) setActiveOffer(null);
+      showToast('অফারটি মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `offers/${offerId}`);
+    }
+  }
+
   const navItems: { id: AppTab; label: string; shortLabel: string; icon: typeof Building2 }[] = [
     { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', icon: Building2 },
+    { id: 'offers', label: 'অফার', shortLabel: 'অফার', icon: Flame },
     { id: 'compare', label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা', shortLabel: 'তুলনা', icon: GitCompareArrows },
     { id: 'notes', label: 'নোটস', shortLabel: 'নোটস', icon: BookOpen },
     { id: 'generator', label: 'প্রশ্নপত্র', shortLabel: 'প্রশ্ন', icon: FileText },
@@ -1711,6 +2014,21 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Dynamic Paid Offers, Hot Packages & Notices Ticker Bar */}
+      <OffersTickerBar
+        offers={allOffers}
+        isAdmin={isAdmin}
+        onSelectOffer={(offer) => {
+          setActiveTab('offers');
+          setActiveOffer(offer);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenOffersTab={() => {
+          setActiveTab('offers');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
 
       {/* Top Bar Contract: distinct Dark-Gold header in Admin mode, clean Teal/White for normal users */}
       <header
@@ -2203,6 +2521,32 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'offers' && (
+          <OffersView
+            offers={allOffers}
+            institutions={institutions}
+            activeOffer={activeOffer}
+            user={user}
+            isAdmin={isAdmin}
+            onSelectOffer={setActiveOffer}
+            onOpenInstitution={(id) => {
+              const found = institutions.find((i) => i.id === id);
+              if (found) {
+                setActiveTab('directory');
+                setSelectedInstitution(found);
+              } else {
+                showToast('প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি।');
+              }
+            }}
+            onAddOffer={handleAddOffer}
+            onApproveOffer={handleApproveOffer}
+            onToggleTickerPin={handleToggleOfferPin}
+            onDeleteOffer={handleDeleteOffer}
+            onRequireLogin={handleLogin}
+            onNotify={showToast}
+          />
+        )}
+
         {activeTab === 'notes' && (
           <NotesView
             notes={allNotes}
@@ -2272,7 +2616,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="প্রধান নেভিগেশন"
-        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-md border-t grid grid-cols-5 items-center transition-colors ${
+        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-md border-t grid grid-cols-6 items-center transition-colors ${
           isAdmin
             ? 'bg-[#1D1710]/95 border-amber-500/50'
             : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
@@ -2417,7 +2761,7 @@ export default function App() {
         />
       )}
 
-      {/* APK / Restricted WebView Google Login Notice */}
+      {/* APK / Restricted WebView Google Login Helper Modal */}
       {showApkLoginNotice && (
         <div
           className="fixed inset-0 z-[75] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
@@ -2429,29 +2773,110 @@ export default function App() {
             className="animate-sheet-up w-full md:max-w-md rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-slate-900 dark:text-slate-100 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-lg font-bold">APK অ্যাপে Google লগিন সীমাবদ্ধতা</h3>
+            <h3 className="text-lg font-bold">Google লগইন সহায়তা</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              নিরাপত্তা নীতির কারণে Google সাধারণ Android APK WebView-এর ভেতরে ওয়েব লগিন বন্ধ রাখে (ফলে <em>“The requested action is invalid”</em> দেখায়)। তবে লগিন ছাড়াই এই APK-তে <strong>ডিরেক্টরি, স্মার্ট সার্চ, তুলনা, নোটস ও অফলাইন প্রশ্নপত্র তৈরি</strong> শতভাগ কাজ করবে।
+              Android APK-এর সাধারণ WebView-তে Google নিরাপত্তা নীতির কারণে সরাসরি ওয়েব পপআপ লগইন বন্ধ থাকে। তবে নিচের যেকোনো একটি উপায়ে সহজেই লগইন করতে পারবেন:
             </p>
-            <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 rounded-xl px-3.5 py-2.5 leading-relaxed">
-              Google লগিন, সুপার এডমিন প্যানেল, প্রতিষ্ঠান আবেদন বা পেমেন্ট রিকোয়েস্টের জন্য নিচের বাটনে চাপ দিয়ে <strong>Chrome ব্রাউজারে</strong> খুলুন। সেখানে ⋮ মেনু থেকে “Install app” দিলে সরাসরি লগিনসহ ফুল-স্ক্রিন অ্যাপ হিসেবেও ব্যবহার করতে পারবেন।
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <div className="space-y-2 text-xs text-teal-900 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800/60 rounded-xl px-3.5 py-2.5 leading-relaxed">
+              <p><strong>১. সবচেয়ে সহজ:</strong> “Chrome-এ খুলে লগইন করুন” বাটনে ট্যাপ করুন, অথবা Chrome মেনু (⋮) থেকে <em>“Install app”</em> করে ফুল-স্ক্রিন অ্যাপ হিসেবে ব্যবহার করুন।</p>
+              <p><strong>২. লগইন ছাড়াই চালু:</strong> ডিরেক্টরি, অফার, স্মার্ট সার্চ, তুলনা, নোটস সরাসরি PDF ডাউনলোড ও প্রশ্নপত্র তৈরি সম্পূর্ণ কাজ করে।</p>
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
               <a
                 href={hostedWebAppUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-cta-hover flex-1 min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+                className="btn-cta-hover w-full min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
               >
                 <ExternalLink className="w-4 h-4" />
-                Chrome-এ খুলে লগিন করুন
+                Chrome-এ খুলে লগইন করুন
               </a>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(hostedWebAppUrl)
+                      .then(() => showToast('লগইন লিংক কপি হয়েছে! Chrome-এ পেস্ট করুন।'))
+                      .catch(() => showToast('লিংক কপি করা যায়নি।'));
+                  }}
+                  className="min-h-[42px] px-3 rounded-xl border border-teal-600/60 text-teal-800 dark:text-teal-300 text-xs font-bold"
+                >
+                  লিংক কপি করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void performLogin(true)}
+                  className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
+                >
+                  আবার চেষ্টা করুন
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowApkLoginNotice(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-sm font-semibold"
+                className="min-h-[40px] px-4 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
               >
                 বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Hardware Back Button Exit Confirmation Alert */}
+      {showExitConfirm && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-5"
+          role="alertdialog"
+          aria-modal="true"
+          onClick={() => setShowExitConfirm(false)}
+        >
+          <div
+            className="animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 flex items-center justify-center font-display font-bold text-xl">
+              ?
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                অ্যাপ থেকে বের হতে চান?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                আপনি কি নিশ্চিত যে {APP_BRAND_NAME} অ্যাপ থেকে বের হয়ে যেতে চান?
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-sm font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
+              >
+                না, থাকুন
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  const capApp = (
+                    window as Window & {
+                      Capacitor?: {
+                        Plugins?: {
+                          App?: { exitApp?: () => void };
+                        };
+                      };
+                    }
+                  ).Capacitor?.Plugins?.App;
+                  if (typeof capApp?.exitApp === 'function') {
+                    capApp.exitApp();
+                  } else {
+                    window.history.go(-2);
+                  }
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold"
+              >
+                হ্যাঁ, বের হোন
               </button>
             </div>
           </div>

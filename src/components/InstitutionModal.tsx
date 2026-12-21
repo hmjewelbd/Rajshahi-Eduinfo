@@ -280,6 +280,49 @@ export function InstitutionModal({
             </div>
           </div>
 
+          {/* Multiple Batches, Separate Schedules & Fees */}
+          {institution.batches && institution.batches.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-sm font-bold flex items-center gap-1.5 text-teal-900 dark:text-teal-200">
+                <Clock className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                চলমান ব্যাচ, আলাদা সময়সূচি ও ফি ({toBengaliDigits(institution.batches.length)}টি ব্যাচ)
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {institution.batches.map((b, idx) => (
+                  <div
+                    key={`${b.name}-${idx}`}
+                    className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/45 dark:bg-teal-950/20 p-3 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                          {b.name}
+                        </p>
+                        {b.level && (
+                          <p className="text-[11px] text-teal-800 dark:text-teal-300 font-medium">
+                            {b.level}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 px-2 py-0.5 rounded-lg bg-teal-700 text-white text-[11px] font-bold tabular-nums">
+                        {b.fee && b.fee > 0 ? formatTaka(b.fee) : 'আলোচনা সাপেক্ষে'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                      {b.schedule}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {b.feeLabel && <span>{b.feeLabel}</span>}
+                      {b.seatInfo && <span>· {b.seatInfo}</span>}
+                      {b.teacher && <span>· শিক্ষক: {b.teacher}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Mobile / WhatsApp & Role-Gated Edit/Delete Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <div>

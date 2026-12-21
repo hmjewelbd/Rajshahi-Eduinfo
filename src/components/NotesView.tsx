@@ -26,7 +26,7 @@ import {
 } from '../types';
 import { IMAGE_ASSETS } from '../data/seedData';
 import { saveBlobFile } from '../utils/fileExport';
-import { exportNoteToDocx } from '../utils/exportNote';
+import { exportNoteToDocx, exportNoteToPdf } from '../utils/exportNote';
 
 export interface NewNoteInput {
   title: string;
@@ -66,6 +66,7 @@ export function NotesView({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeNote, setActiveNote] = useState<StudyNote | null>(null);
   const [printNote, setPrintNote] = useState<StudyNote | null>(null);
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -220,28 +221,30 @@ export function NotesView({
     void saveBlobFile(blob, safeName, note.title);
   }
 
-  function handleDownloadPdf(note: StudyNote) {
-    setPrintNote(note);
-    onNotify?.('প্রিন্ট ডায়ালগ থেকে “Save as PDF” নির্বাচন করে PDF সংরক্ষণ করুন।');
-    const prevTitle = document.title;
-    document.title = note.title.slice(0, 80);
-
-    const cleanup = () => {
-      document.title = prevTitle;
-      setPrintNote(null);
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-
-    window.setTimeout(() => {
-      try {
-        window.print();
-      } catch {
-        cleanup();
-      }
-      // Fallback cleanup for browsers that don't fire afterprint reliably
-      window.setTimeout(cleanup, 12000);
-    }, 120);
+  async function handleDownloadPdf(note: StudyNote) {
+    if (exportingPdfId) return;
+    setExportingPdfId(note.id);
+    try {
+      const result = await exportNoteToPdf(note);
+      onNotify?.(
+        result === 'shared'
+          ? 'PDF ফাইল শেয়ার/সেভ শিট খোলা হয়েছে।'
+          : 'PDF ফাইল সরাসরি ডাউনলোড হয়েছে!'
+      );
+    } catch {
+      onNotify?.('সরাসরি PDF তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      // Quiet fallback print only if canvas fails unexpectedly
+      setPrintNote(note);
+      window.setTimeout(() => {
+        try {
+          window.print();
+        } finally {
+          window.setTimeout(() => setPrintNote(null), 5000);
+        }
+      }, 150);
+    } finally {
+      setExportingPdfId(null);
+    }
   }
 
   async function handleDownloadDocx(note: StudyNote) {
@@ -423,11 +426,12 @@ export function NotesView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDownloadPdf(note)}
-                    className="min-h-[36px] px-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                    disabled={exportingPdfId === note.id}
+                    onClick={() => void handleDownloadPdf(note)}
+                    className="min-h-[36px] px-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
                   >
                     <FileDown className="w-3.5 h-3.5 shrink-0" />
-                    PDF
+                    {exportingPdfId === note.id ? '...' : 'PDF'}
                   </button>
                   <button
                     type="button"
@@ -499,11 +503,12 @@ export function NotesView({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleDownloadPdf(activeNote)}
-                  className="btn-cta-hover min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  disabled={exportingPdfId === activeNote.id}
+                  onClick={() => void handleDownloadPdf(activeNote)}
+                  className="btn-cta-hover min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <FileDown className="w-4 h-4" />
-                  PDF ডাউনলোড
+                  {exportingPdfId === activeNote.id ? 'PDF তৈরি হচ্ছে...' : 'PDF ডাউনলোড'}
                 </button>
                 <button
                   type="button"

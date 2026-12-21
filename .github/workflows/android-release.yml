@@ -47,7 +47,7 @@ jobs:
       - name: Setup Capacitor Android project
         run: |
           test -f dist/index.html || (echo "dist/index.html missing!" && exit 1)
-          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6
           node -e "require('fs').writeFileSync('capacitor.config.json', JSON.stringify({ appId: 'com.rajshahishikkha.app', appName: 'Rajshahi Edu Hub', webDir: 'dist', server: { androidScheme: 'https' }, android: { allowMixedContent: false, webContentsDebuggingEnabled: false } }, null, 2))"
           npx cap add android
           npx cap sync android

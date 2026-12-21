@@ -94,12 +94,34 @@
   }
 }
 
+@keyframes rehTickerScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.reh-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: rehTickerScroll 38s linear infinite;
+  will-change: transform;
+}
+
+.reh-ticker-viewport:hover .reh-ticker-track,
+.reh-ticker-viewport:focus-within .reh-ticker-track {
+  animation-play-state: paused;
+}
+
 .animate-sheet-up {
   animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet-up {
+  .animate-sheet-up,
+  .reh-ticker-track {
     animation: none;
   }
   button:not(:disabled):hover,
