@@ -63,7 +63,10 @@ import {
   CATEGORY_LIST,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SITE_SETTINGS,
+  EMPTY_SAMPLE_OVERRIDES,
   formatTaka,
+  LEGACY_ADMIN_EMAILS,
+  normalizeSiteSettings,
   RAJSHAHI_AREAS,
   STUDY_TYPE_FILTERS,
   SUBJECT_FILTERS,
@@ -80,6 +83,8 @@ import {
   type PlanId,
   type QuestionPaper,
   type Review,
+  type SampleCategoryKey,
+  type SampleOverrides,
   type SiteSettings,
   type StudyNote,
   type SupportChat,
@@ -96,7 +101,7 @@ import {
 } from './data/seedData';
 import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
 import { checkActionCooldown } from './utils/security';
-import { isNativeCapacitor } from './utils/fileExport';
+import { isEmbeddedWebView, isNativeCapacitor } from './utils/fileExport';
 import type { InstitutionFormMode, NewInstitutionInput } from './components/AddInstitutionModal';
 import type { NewNoteInput } from './components/NotesView';
 import type { NewNewsInput } from './components/NewsView';
@@ -146,6 +151,9 @@ const MessView = lazy(() =>
 const FoodView = lazy(() =>
   import('./components/FoodView').then((m) => ({ default: m.FoodView }))
 );
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
 
 function ViewLoadingFallback() {
   return (
@@ -163,6 +171,7 @@ const LOCAL_KEYS = {
   news: 'rajshahi_local_news',
   papers: 'rajshahi_local_papers',
   catalogCache: 'rajshahi_catalog_cache_v1',
+  sampleOverrides: 'reh_sample_overrides_v1',
 } as const;
 
 interface CatalogCacheSnapshot {
@@ -172,6 +181,35 @@ interface CatalogCacheSnapshot {
   news: NewsArticle[];
   paymentSettings?: PaymentSettings;
   siteSettings?: SiteSettings;
+  sampleOverrides?: SampleOverrides;
+}
+
+function normalizeSampleOverrides(raw: unknown): SampleOverrides {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<SampleOverrides>;
+  const h = (src.hiddenIds && typeof src.hiddenIds === 'object' ? src.hiddenIds : {}) as Record<string, unknown>;
+  const e = (src.edited && typeof src.edited === 'object' ? src.edited : {}) as Record<string, unknown>;
+  const toArr = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 400) : [];
+  const toMap = <T,>(v: unknown): Record<string, Partial<T>> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Partial<T>>) : {};
+  return {
+    hiddenIds: {
+      institutions: toArr(h.institutions),
+      offers: toArr(h.offers),
+      mess: toArr(h.mess),
+      food: toArr(h.food),
+      notes: toArr(h.notes),
+      news: toArr(h.news),
+    },
+    edited: {
+      institutions: toMap<Institution>(e.institutions),
+      offers: toMap<OfferItem>(e.offers),
+      mess: toMap(e.mess),
+      food: toMap(e.food),
+      notes: toMap<StudyNote>(e.notes),
+      news: toMap<NewsArticle>(e.news),
+    },
+  };
 }
 
 function readCatalogCache(): CatalogCacheSnapshot | null {
@@ -187,6 +225,9 @@ function readCatalogCache(): CatalogCacheSnapshot | null {
       news: Array.isArray(parsed.news) ? parsed.news : [],
       paymentSettings: parsed.paymentSettings,
       siteSettings: parsed.siteSettings,
+      sampleOverrides: parsed.sampleOverrides
+        ? normalizeSampleOverrides(parsed.sampleOverrides)
+        : undefined,
     };
   } catch {
     return null;
@@ -455,6 +496,9 @@ export default function App() {
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [, setAuthRevision] = useState(0);
+  const needsLegacyEmailHealRef = useRef(false);
+  const legacyEmailHealedRef = useRef(false);
 
   // Public + remote data from Firestore (hydrated immediately from cache for offline Android startup)
   const initialCache = useMemo(() => readCatalogCache(), []);
@@ -480,10 +524,19 @@ export default function App() {
     ...DEFAULT_PAYMENT_SETTINGS,
     ...(initialCache?.paymentSettings || {}),
   }));
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => ({
-    ...DEFAULT_SITE_SETTINGS,
-    ...(initialCache?.siteSettings || {}),
-  }));
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
+    normalizeSiteSettings(initialCache?.siteSettings)
+  );
+  const [sampleOverrides, setSampleOverrides] = useState<SampleOverrides>(() => {
+    if (initialCache?.sampleOverrides) return initialCache.sampleOverrides;
+    try {
+      const raw = localStorage.getItem(LOCAL_KEYS.sampleOverrides);
+      if (raw) return normalizeSampleOverrides(JSON.parse(raw));
+    } catch {
+      // ignore
+    }
+    return EMPTY_SAMPLE_OVERRIDES;
+  });
   const [loadingCatalog, setLoadingCatalog] = useState(!initialCache);
   const [hasMoreRemoteInstitutions, setHasMoreRemoteInstitutions] = useState(false);
   const [loadingMoreInstitutions, setLoadingMoreInstitutions] = useState(false);
@@ -536,11 +589,16 @@ export default function App() {
   const [showSupportChat, setShowSupportChat] = useState(false);
   const [supportChats, setSupportChats] = useState<SupportChat[]>([]);
   const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
+  const isAdmin = Boolean(
+    user &&
+      user.emailVerified &&
+      (user.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -571,8 +629,11 @@ export default function App() {
           showToast('সফলভাবে লগিন হয়েছে!');
         }
       })
-      .catch(() => {
-        // Ignore empty or unrelated redirect states
+      .catch((err: unknown) => {
+        const code = (err as { code?: string } | null)?.code || '';
+        if (code && code !== 'auth/no-current-user') {
+          showToast('মোবাইল রিডাইরেক্ট লগইন সম্পন্ন হয়নি। ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।');
+        }
       });
     return unsub;
   }, [showToast]);
@@ -592,6 +653,10 @@ export default function App() {
       }
       if (showMoreMenu) {
         setShowMoreMenu(false);
+        return;
+      }
+      if (showAuthModal) {
+        setShowAuthModal(false);
         return;
       }
       if (showApkLoginNotice) {
@@ -630,6 +695,7 @@ export default function App() {
     const hasModal = Boolean(
       showExitConfirm ||
         showMoreMenu ||
+        showAuthModal ||
         showApkLoginNotice ||
         activeOffer ||
         showSupportChat ||
@@ -650,6 +716,7 @@ export default function App() {
     showProfileModal,
     showSupportChat,
     showMoreMenu,
+    showAuthModal,
     showApkLoginNotice,
     showExitConfirm,
   ]);
@@ -733,7 +800,16 @@ export default function App() {
         setLoadingCatalog(true);
       }
       try {
-        const [instSnap, revSnap, noteSnap, newsSnap, offersSnap, paySettingsSnap, siteSettingsSnap] = await Promise.all([
+        const [
+          instSnap,
+          revSnap,
+          noteSnap,
+          newsSnap,
+          offersSnap,
+          paySettingsSnap,
+          siteSettingsSnap,
+          sampleOverridesSnap,
+        ] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
           getDocs(query(collection(db, 'notes'), limit(80))),
@@ -741,6 +817,7 @@ export default function App() {
           getDocs(query(collection(db, 'offers'), limit(60))).catch(() => null),
           getDoc(doc(db, 'settings', 'payment')).catch(() => null),
           getDoc(doc(db, 'settings', 'site')).catch(() => null),
+          getDoc(doc(db, 'settings', 'sampleOverrides')).catch(() => null),
         ]);
 
         if (!active) return;
@@ -770,13 +847,23 @@ export default function App() {
                 ...(paySettingsSnap.data() as Partial<PaymentSettings>),
               }
             : DEFAULT_PAYMENT_SETTINGS;
-        const nextSiteSettings: SiteSettings =
+        const rawSiteSettings =
           siteSettingsSnap && siteSettingsSnap.exists()
-            ? {
-                ...DEFAULT_SITE_SETTINGS,
-                ...(siteSettingsSnap.data() as Partial<SiteSettings>),
-              }
-            : DEFAULT_SITE_SETTINGS;
+            ? (siteSettingsSnap.data() as Partial<SiteSettings>)
+            : null;
+        if (
+          rawSiteSettings?.supportEmail &&
+          LEGACY_ADMIN_EMAILS.includes(rawSiteSettings.supportEmail.trim().toLowerCase())
+        ) {
+          needsLegacyEmailHealRef.current = true;
+        }
+        const nextSiteSettings: SiteSettings = rawSiteSettings
+          ? normalizeSiteSettings(rawSiteSettings)
+          : DEFAULT_SITE_SETTINGS;
+        const nextSampleOverrides: SampleOverrides =
+          sampleOverridesSnap && sampleOverridesSnap.exists()
+            ? normalizeSampleOverrides(sampleOverridesSnap.data())
+            : EMPTY_SAMPLE_OVERRIDES;
 
         const nextOffers: OfferItem[] = offersSnap
           ? offersSnap.docs.map((d) => ({
@@ -791,6 +878,12 @@ export default function App() {
         setRemoteOffers(nextOffers);
         setPaymentSettings(nextPaySettings);
         setSiteSettings(nextSiteSettings);
+        setSampleOverrides(nextSampleOverrides);
+        try {
+          localStorage.setItem(LOCAL_KEYS.sampleOverrides, JSON.stringify(nextSampleOverrides));
+        } catch {
+          // ignore
+        }
 
         writeCatalogCache({
           institutions: nextInst,
@@ -799,6 +892,7 @@ export default function App() {
           news: nextNews,
           paymentSettings: nextPaySettings,
           siteSettings: nextSiteSettings,
+          sampleOverrides: nextSampleOverrides,
         });
       } catch (err) {
         console.error('Public catalog load error:', err);
@@ -811,6 +905,20 @@ export default function App() {
       active = false;
     };
   }, [initialCache]);
+
+  // One-time silent migration: permanently replace legacy super admin email in Firestore /settings/site
+  useEffect(() => {
+    if (!isAdmin || !needsLegacyEmailHealRef.current || legacyEmailHealedRef.current) return;
+    legacyEmailHealedRef.current = true;
+    const healed = normalizeSiteSettings(siteSettings);
+    void setDoc(
+      doc(db, 'settings', 'site'),
+      { ...healed, supportEmail: ADMIN_EMAIL, updatedAt: serverTimestamp() },
+      { merge: true }
+    ).catch(() => {
+      // ignore if rules/network temporarily unavailable
+    });
+  }, [isAdmin, siteSettings]);
 
   // Fetch the next Firestore page of institutions for unlimited scrolling
   const fetchMoreRemoteInstitutions = useCallback(async () => {
@@ -929,10 +1037,18 @@ export default function App() {
     return () => unsubscribe();
   }, [authReady, user, isAdmin]);
 
-  // All institutions (including pending/rejected for Admin & owner)
+  // All institutions (including pending/rejected for Admin & owner; applies Super Admin sample overrides)
+  const visibleSampleInstitutions = useMemo(() => {
+    const hidden = new Set(sampleOverrides.hiddenIds.institutions);
+    return SAMPLE_INSTITUTIONS.filter((inst) => !hidden.has(inst.id)).map((inst) => {
+      const patch = sampleOverrides.edited.institutions[inst.id];
+      return patch ? { ...inst, ...patch, id: inst.id, isSample: true } : inst;
+    });
+  }, [sampleOverrides.hiddenIds.institutions, sampleOverrides.edited.institutions]);
+
   const allManagedInstitutions = useMemo(
-    () => [...localInstitutions, ...remoteInstitutions, ...SAMPLE_INSTITUTIONS],
-    [localInstitutions, remoteInstitutions]
+    () => [...localInstitutions, ...remoteInstitutions, ...visibleSampleInstitutions],
+    [localInstitutions, remoteInstitutions, visibleSampleInstitutions]
   );
 
   // Publicly visible institutions (ONLY approved + legacy records missing status)
@@ -968,18 +1084,30 @@ export default function App() {
     () => [...localReviews, ...remoteReviews, ...SAMPLE_REVIEWS],
     [localReviews, remoteReviews]
   );
-  const allNotes = useMemo(
-    () => [...localNotes, ...remoteNotes, ...SAMPLE_NOTES],
-    [localNotes, remoteNotes]
-  );
-  const allNews = useMemo(
-    () => [...localNews, ...remoteNews, ...SAMPLE_NEWS],
-    [localNews, remoteNews]
-  );
-  const allOffers = useMemo(
-    () => [...remoteOffers, ...SAMPLE_OFFERS],
-    [remoteOffers]
-  );
+  const allNotes = useMemo(() => {
+    const hidden = new Set(sampleOverrides.hiddenIds.notes);
+    const activeSamples = SAMPLE_NOTES.filter((n) => !hidden.has(n.id)).map((n) => {
+      const patch = sampleOverrides.edited.notes[n.id];
+      return patch ? { ...n, ...patch, id: n.id, isSample: true } : n;
+    });
+    return [...localNotes, ...remoteNotes, ...activeSamples];
+  }, [localNotes, remoteNotes, sampleOverrides.hiddenIds.notes, sampleOverrides.edited.notes]);
+  const allNews = useMemo(() => {
+    const hidden = new Set(sampleOverrides.hiddenIds.news);
+    const activeSamples = SAMPLE_NEWS.filter((a) => !hidden.has(a.id)).map((a) => {
+      const patch = sampleOverrides.edited.news[a.id];
+      return patch ? { ...a, ...patch, id: a.id, isSample: true } : a;
+    });
+    return [...localNews, ...remoteNews, ...activeSamples];
+  }, [localNews, remoteNews, sampleOverrides.hiddenIds.news, sampleOverrides.edited.news]);
+  const allOffers = useMemo(() => {
+    const hidden = new Set(sampleOverrides.hiddenIds.offers);
+    const activeSamples = SAMPLE_OFFERS.filter((o) => !hidden.has(o.id)).map((o) => {
+      const patch = sampleOverrides.edited.offers[o.id];
+      return patch ? { ...o, ...patch, id: o.id, isSample: true } : o;
+    });
+    return [...remoteOffers, ...activeSamples];
+  }, [remoteOffers, sampleOverrides.hiddenIds.offers, sampleOverrides.edited.offers]);
   const savedPapers = useMemo(
     () => [...localPapers, ...remotePapers],
     [localPapers, remotePapers]
@@ -1107,18 +1235,18 @@ export default function App() {
   ).replace(/\/+$/, '');
 
   // Auth helpers
-  async function performLogin(forcePopup = false) {
-    // Inside Android APK WebView, Google blocks embedded OAuth ("The requested action is invalid").
-    // Show our smart login helper modal unless the user explicitly taps retry.
-    if (isNativeCapacitor() && !forcePopup) {
+  async function performLogin(forcePopup = false): Promise<boolean> {
+    // Inside Android APK / embedded WebView, Google blocks embedded OAuth ("The requested action is invalid").
+    if ((isNativeCapacitor() || isEmbeddedWebView()) && !forcePopup) {
       setShowApkLoginNotice(true);
-      return;
+      return false;
     }
 
     try {
       await signInWithPopup(auth, googleProvider);
       setShowApkLoginNotice(false);
       showToast('সফলভাবে লগিন হয়েছে!');
+      return true;
     } catch (err: unknown) {
       console.error('Login error:', err);
       const code = (err as { code?: string })?.code || '';
@@ -1126,14 +1254,15 @@ export default function App() {
       // On mobile web browsers, seamlessly fallback to redirect sign-in when popups are blocked
       if (
         !isNativeCapacitor() &&
+        !isEmbeddedWebView() &&
         (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request')
       ) {
         try {
           await signInWithRedirect(auth, googleProvider);
-          return;
+          return false;
         } catch {
-          showToast('পপআপ লগিন বন্ধ আছে। Chrome ব্রাউজার দিয়ে খুলে লগিন করুন।');
-          return;
+          showToast('পপআপ লগইন বন্ধ আছে। ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।');
+          return false;
         }
       }
       if (
@@ -1146,14 +1275,74 @@ export default function App() {
         setShowApkLoginNotice(true);
       } else if (code === 'auth/network-request-failed') {
         showToast('ইন্টারনেট সংযোগ দুর্বল। নেটওয়ার্ক যাচাই করে আবার চেষ্টা করুন।');
+      } else if (code === 'auth/web-storage-unsupported') {
+        showToast('ব্রাউজারের কুকি/স্টোরেজ চালু করুন অথবা ইমেইল-পাসওয়ার্ড ব্যবহার করুন।');
+      } else if (code === 'auth/internal-error') {
+        showToast('লগইন সার্ভারে সাময়িক সমস্যা হয়েছে। ইমেইল ও পাসওয়ার্ড দিয়ে চেষ্টা করুন।');
+      } else if (code === 'auth/popup-closed-by-user') {
+        showToast('Google লগইন পপআপ বন্ধ হয়েছে। চাইলে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।');
       } else {
-        showToast('লগিন বাতিল হয়েছে।');
+        showToast('লগইন বাতিল হয়েছে।');
       }
+      return false;
     }
   }
 
   function handleLogin() {
-    void performLogin(false);
+    setShowAuthModal(true);
+  }
+
+  async function saveSampleOverrides(next: SampleOverrides) {
+    if (!isAdmin) return;
+    const clean = normalizeSampleOverrides(next);
+    setSampleOverrides(clean);
+    try {
+      localStorage.setItem(LOCAL_KEYS.sampleOverrides, JSON.stringify(clean));
+    } catch {
+      // ignore
+    }
+    try {
+      await setDoc(doc(db, 'settings', 'sampleOverrides'), {
+        hiddenIds: clean.hiddenIds,
+        edited: clean.edited,
+        updatedAt: serverTimestamp(),
+      });
+      showToast('নমুনা তথ্যের পরিবর্তন সবার অ্যাপে সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/sampleOverrides');
+    }
+  }
+
+  async function hideSampleItem(category: SampleCategoryKey, id: string) {
+    if (!isAdmin) return;
+    const cur = sampleOverrides.hiddenIds[category];
+    if (cur.includes(id)) return;
+    await saveSampleOverrides({
+      ...sampleOverrides,
+      hiddenIds: {
+        ...sampleOverrides.hiddenIds,
+        [category]: [...cur, id],
+      },
+    });
+  }
+
+  async function editSampleItem<K extends SampleCategoryKey>(
+    category: K,
+    id: string,
+    patch: SampleOverrides['edited'][K][string]
+  ) {
+    if (!isAdmin) return;
+    const nextEdited = {
+      ...sampleOverrides.edited,
+      [category]: {
+        ...sampleOverrides.edited[category],
+        [id]: { ...(sampleOverrides.edited[category][id] || {}), ...patch },
+      },
+    };
+    await saveSampleOverrides({
+      ...sampleOverrides,
+      edited: nextEdited,
+    });
   }
 
   async function handleLogout() {
@@ -1274,6 +1463,13 @@ export default function App() {
         return;
       }
       const target = instFormState.target;
+      if (target.isSample || target.id.startsWith('sample-')) {
+        await editSampleItem('institutions', target.id, clean);
+        if (selectedInstitution?.id === target.id) {
+          setSelectedInstitution({ ...target, ...clean, isSample: true });
+        }
+        return;
+      }
       const payload = {
         ...clean,
         ownerId: target.ownerId,
@@ -1449,6 +1645,13 @@ export default function App() {
       showToast('প্রতিষ্ঠানটি মুছে ফেলা হয়েছে।');
       return;
     }
+    if (id.startsWith('sample-')) {
+      if (!isAdmin) return;
+      await hideSampleItem('institutions', id);
+      setCompareIds((prev) => prev.filter((cid) => cid !== id));
+      setSelectedInstitution(null);
+      return;
+    }
     if (!isAdmin) {
       showToast('শুধুমাত্র সুপার এডমিন ডাটাবেস থেকে তথ্য মুছতে পারবেন।');
       return;
@@ -1605,7 +1808,7 @@ export default function App() {
 
   async function handleSaveSiteSettings(nextSettings: SiteSettings) {
     if (!isAdmin) return;
-    const cleanSettings: SiteSettings = {
+    const cleanSettings: SiteSettings = normalizeSiteSettings({
       tagline: nextSettings.tagline.trim().slice(0, 160),
       aboutText: nextSettings.aboutText.trim().slice(0, 600),
       supportPhone: nextSettings.supportPhone.trim().slice(0, 40),
@@ -1617,7 +1820,7 @@ export default function App() {
       youtubeUrl: normalizeHttpUrl(nextSettings.youtubeUrl).slice(0, 300),
       noticeText: nextSettings.noticeText.trim().slice(0, 300),
       copyrightText: nextSettings.copyrightText.trim().slice(0, 160),
-    };
+    });
     try {
       await setDoc(doc(db, 'settings', 'site'), {
         ...cleanSettings,
@@ -1766,6 +1969,11 @@ export default function App() {
       showToast('নোটটি মুছে ফেলা হয়েছে।');
       return;
     }
+    if (id.startsWith('sample-')) {
+      if (!isAdmin) return;
+      await hideSampleItem('notes', id);
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'notes', id));
       setRemoteNotes((prev) => prev.filter((n) => n.id !== id));
@@ -1831,6 +2039,11 @@ export default function App() {
         return next;
       });
       showToast('সংবাদটি মুছে ফেলা হয়েছে।');
+      return;
+    }
+    if (id.startsWith('sample-')) {
+      if (!isAdmin) return;
+      await hideSampleItem('news', id);
       return;
     }
     try {
@@ -1981,9 +2194,57 @@ export default function App() {
     }
   }
 
+  async function handleEditOffer(offer: OfferItem, data: NewOfferInput) {
+    if (!isAdmin) return;
+    const cleanPatch: Partial<OfferItem> = {
+      title: data.title.trim().slice(0, 180),
+      badge: data.badge,
+      institutionId: data.institutionId || '',
+      institutionName: data.institutionName.trim().slice(0, 160),
+      area: (data.area || '').trim().slice(0, 100),
+      summary: data.summary.trim().slice(0, 320),
+      details: data.details.trim().slice(0, 3000),
+      promoCode: (data.promoCode || '').trim().toUpperCase().slice(0, 40),
+      originalFee: data.originalFee ?? 0,
+      offerFee: data.offerFee ?? 0,
+      validUntil: (data.validUntil || '').trim().slice(0, 60),
+      phone: (data.phone || '').trim().slice(0, 40),
+      whatsapp: (data.whatsapp || data.phone || '').trim().slice(0, 40),
+      externalUrl: normalizeHttpUrl(data.externalUrl || '').slice(0, 500),
+      isPaid: Boolean(data.isPaid),
+      isPinnedTicker: Boolean(data.isPinnedTicker),
+    };
+    if (offer.isSample || offer.id.startsWith('sample-')) {
+      await editSampleItem('offers', offer.id, cleanPatch);
+      if (activeOffer?.id === offer.id) {
+        setActiveOffer({ ...offer, ...cleanPatch, isSample: true });
+      }
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'offers', offer.id), {
+        ...cleanPatch,
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteOffers((prev) =>
+        prev.map((o) => (o.id === offer.id ? { ...o, ...cleanPatch } : o))
+      );
+      if (activeOffer?.id === offer.id) {
+        setActiveOffer({ ...offer, ...cleanPatch });
+      }
+      showToast('অফারটি সফলভাবে আপডেট হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `offers/${offer.id}`);
+    }
+  }
+
   async function handleToggleOfferPin(offer: OfferItem) {
-    if (!isAdmin || offer.isSample) return;
+    if (!isAdmin) return;
     const nextPinned = !offer.isPinnedTicker;
+    if (offer.isSample || offer.id.startsWith('sample-')) {
+      await editSampleItem('offers', offer.id, { isPinnedTicker: nextPinned });
+      return;
+    }
     try {
       await updateDoc(doc(db, 'offers', offer.id), {
         isPinnedTicker: nextPinned,
@@ -1999,7 +2260,12 @@ export default function App() {
   }
 
   async function handleDeleteOffer(offerId: string) {
-    if (offerId.startsWith('sample-')) return;
+    if (offerId.startsWith('sample-')) {
+      if (!isAdmin) return;
+      await hideSampleItem('offers', offerId);
+      if (activeOffer?.id === offerId) setActiveOffer(null);
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'offers', offerId));
       setRemoteOffers((prev) => prev.filter((o) => o.id !== offerId));
@@ -2010,18 +2276,112 @@ export default function App() {
     }
   }
 
+  const NAV_THEME: Record<
+    AppTab,
+    {
+      desktopActive: string;
+      desktopIdle: string;
+      adminIdle: string;
+      mobileActive: string;
+      mobileDot: string;
+      drawerActive: string;
+      drawerIcon: string;
+      drawerHover: string;
+    }
+  > = {
+    directory: {
+      desktopActive: 'bg-gradient-to-r from-teal-700 to-emerald-600 text-white shadow-sm shadow-teal-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-teal-800 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-950/60',
+      adminIdle: 'text-teal-200/90 hover:bg-teal-500/20 hover:text-teal-100',
+      mobileActive: 'bg-teal-100/90 dark:bg-teal-950/70 text-teal-800 dark:text-teal-200 font-bold ring-1 ring-teal-500/30',
+      mobileDot: 'bg-teal-600',
+      drawerActive: 'bg-teal-50 dark:bg-teal-950/45 border-teal-500 ring-1 ring-teal-500/40',
+      drawerIcon: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200',
+      drawerHover: 'hover:border-teal-400',
+    },
+    offers: {
+      desktopActive: 'bg-gradient-to-r from-purple-700 to-fuchsia-600 text-white shadow-sm shadow-purple-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-purple-800 dark:text-purple-300 hover:bg-purple-100/80 dark:hover:bg-purple-950/60',
+      adminIdle: 'text-purple-200/90 hover:bg-purple-500/20 hover:text-purple-100',
+      mobileActive: 'bg-purple-100/90 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 font-bold ring-1 ring-purple-500/30',
+      mobileDot: 'bg-fuchsia-600',
+      drawerActive: 'bg-purple-50 dark:bg-purple-950/45 border-purple-500 ring-1 ring-purple-500/40',
+      drawerIcon: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200',
+      drawerHover: 'hover:border-purple-400',
+    },
+    mess: {
+      desktopActive: 'bg-gradient-to-r from-sky-700 to-cyan-600 text-white shadow-sm shadow-sky-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-sky-800 dark:text-sky-300 hover:bg-sky-100/80 dark:hover:bg-sky-950/60',
+      adminIdle: 'text-sky-200/90 hover:bg-sky-500/20 hover:text-sky-100',
+      mobileActive: 'bg-sky-100/90 dark:bg-sky-950/70 text-sky-800 dark:text-sky-200 font-bold ring-1 ring-sky-500/30',
+      mobileDot: 'bg-sky-500',
+      drawerActive: 'bg-sky-50 dark:bg-sky-950/45 border-sky-500 ring-1 ring-sky-500/40',
+      drawerIcon: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
+      drawerHover: 'hover:border-sky-400',
+    },
+    food: {
+      desktopActive: 'bg-gradient-to-r from-orange-600 to-amber-500 text-white shadow-sm shadow-orange-600/30 font-bold reh-nav-active',
+      desktopIdle: 'text-orange-800 dark:text-orange-300 hover:bg-orange-100/80 dark:hover:bg-orange-950/60',
+      adminIdle: 'text-orange-200/90 hover:bg-orange-500/20 hover:text-orange-100',
+      mobileActive: 'bg-orange-100/90 dark:bg-orange-950/70 text-orange-800 dark:text-orange-200 font-bold ring-1 ring-orange-500/30',
+      mobileDot: 'bg-orange-500',
+      drawerActive: 'bg-orange-50 dark:bg-orange-950/45 border-orange-500 ring-1 ring-orange-500/40',
+      drawerIcon: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200',
+      drawerHover: 'hover:border-orange-400',
+    },
+    compare: {
+      desktopActive: 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-600/30 font-bold reh-nav-active',
+      desktopIdle: 'text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60',
+      adminIdle: 'text-indigo-200/90 hover:bg-indigo-500/20 hover:text-indigo-100',
+      mobileActive: 'bg-indigo-100/90 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200 font-bold ring-1 ring-indigo-500/30',
+      mobileDot: 'bg-indigo-500',
+      drawerActive: 'bg-indigo-50 dark:bg-indigo-950/45 border-indigo-500 ring-1 ring-indigo-500/40',
+      drawerIcon: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
+      drawerHover: 'hover:border-indigo-400',
+    },
+    notes: {
+      desktopActive: 'bg-gradient-to-r from-emerald-700 to-green-600 text-white shadow-sm shadow-emerald-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60',
+      adminIdle: 'text-emerald-200/90 hover:bg-emerald-500/20 hover:text-emerald-100',
+      mobileActive: 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 font-bold ring-1 ring-emerald-500/30',
+      mobileDot: 'bg-emerald-600',
+      drawerActive: 'bg-emerald-50 dark:bg-emerald-950/45 border-emerald-500 ring-1 ring-emerald-500/40',
+      drawerIcon: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+      drawerHover: 'hover:border-emerald-400',
+    },
+    generator: {
+      desktopActive: 'bg-gradient-to-r from-blue-700 to-indigo-600 text-white shadow-sm shadow-blue-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-blue-800 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-950/60',
+      adminIdle: 'text-blue-200/90 hover:bg-blue-500/20 hover:text-blue-100',
+      mobileActive: 'bg-blue-100/90 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200 font-bold ring-1 ring-blue-500/30',
+      mobileDot: 'bg-blue-600',
+      drawerActive: 'bg-blue-50 dark:bg-blue-950/45 border-blue-500 ring-1 ring-blue-500/40',
+      drawerIcon: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200',
+      drawerHover: 'hover:border-blue-400',
+    },
+    news: {
+      desktopActive: 'bg-gradient-to-r from-rose-700 to-pink-600 text-white shadow-sm shadow-rose-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-rose-800 dark:text-rose-300 hover:bg-rose-100/80 dark:hover:bg-rose-950/60',
+      adminIdle: 'text-rose-200/90 hover:bg-rose-500/20 hover:text-rose-100',
+      mobileActive: 'bg-rose-100/90 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 font-bold ring-1 ring-rose-500/30',
+      mobileDot: 'bg-rose-600',
+      drawerActive: 'bg-rose-50 dark:bg-rose-950/45 border-rose-500 ring-1 ring-rose-500/40',
+      drawerIcon: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
+      drawerHover: 'hover:border-rose-400',
+    },
+  };
+
   const navItems: {
     id: AppTab;
     label: string;
     shortLabel: string;
     desc: string;
     icon: typeof Building2;
-    accent?: 'purple' | 'teal' | 'orange';
   }[] = [
     { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
-    { id: 'offers', label: 'অফার', shortLabel: 'অফার', desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame, accent: 'purple' },
-    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home, accent: 'teal' },
-    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed, accent: 'orange' },
+    { id: 'offers', label: 'অফার', shortLabel: 'অফার', desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
+    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
+    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     {
       id: 'compare',
       label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা',
@@ -2054,22 +2414,27 @@ export default function App() {
           : 'bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100'
       }`}
     >
-      {/* Distinct Super Admin Command Ribbon */}
+      {/* Distinct Super Admin Command Ribbon (no email address displayed) */}
       {isAdmin && (
-        <div className="no-print bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 text-slate-950 text-[11px] sm:text-xs font-bold">
+        <div className="no-print bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 border-b border-amber-600/35 shadow-sm">
           <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              সুপার এডমিন মোড সক্রিয় ({ADMIN_EMAIL}) — সকল তথ্য পরিবর্তন ও অনুমোদনের পূর্ণ এক্সেস চালু
+            <span className="inline-flex items-center gap-2 text-[11px] sm:text-xs font-extrabold tracking-wide">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-950 text-amber-300 shadow-xs shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
+              </span>
+              <span className="drop-shadow-[0_1px_0_rgba(255,255,255,0.45)]">
+                Super Admin Mode — Full Access Granted
+              </span>
+              <span className="hidden sm:inline-block w-2 h-2 rounded-full bg-emerald-700 ring-2 ring-white/70 animate-pulse" />
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-bold">
               <button
                 type="button"
                 onClick={() => {
                   setAdminInitialTab('pending');
                   setShowAdminPanel(true);
                 }}
-                className="px-2.5 py-0.5 rounded-lg bg-slate-950/90 hover:bg-slate-950 text-amber-300"
+                className="px-2.5 py-0.5 rounded-lg bg-slate-950/92 hover:bg-slate-950 text-amber-300 shadow-xs transition-colors"
               >
                 প্যানেল ({toBengaliDigits(adminPendingCount)})
               </button>
@@ -2079,7 +2444,7 @@ export default function App() {
                   setAdminInitialTab('site');
                   setShowAdminPanel(true);
                 }}
-                className="px-2.5 py-0.5 rounded-lg bg-white/85 hover:bg-white text-slate-950"
+                className="px-2.5 py-0.5 rounded-lg bg-white/90 hover:bg-white text-slate-950 shadow-xs transition-colors"
               >
                 ফুটার এডিট
               </button>
@@ -2144,17 +2509,12 @@ export default function App() {
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
+              const theme = NAV_THEME[item.id];
               const isOffers = item.id === 'offers';
               const activeCls = isAdmin
-                ? 'bg-amber-500 text-slate-950 shadow-sm font-bold reh-nav-active'
-                : isOffers
-                ? 'bg-gradient-to-r from-purple-700 to-violet-700 text-white shadow-sm shadow-purple-700/30 font-bold reh-nav-active'
-                : 'bg-teal-700 dark:bg-teal-600 text-white shadow-sm shadow-teal-700/25 font-bold reh-nav-active';
-              const idleCls = isAdmin
-                ? 'text-amber-100/80 hover:bg-white/10 hover:text-amber-200'
-                : isOffers
-                ? 'text-purple-800 dark:text-purple-300 hover:bg-purple-100/80 dark:hover:bg-purple-950/50'
-                : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1D302D] hover:text-teal-800 dark:hover:text-teal-200';
+                ? `${theme.desktopActive} ring-1 ring-amber-300/75`
+                : theme.desktopActive;
+              const idleCls = isAdmin ? theme.adminIdle : theme.desktopIdle;
               return (
                 <button
                   key={item.id}
@@ -2163,14 +2523,14 @@ export default function App() {
                     setActiveTab(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                     active ? activeCls : idleCls
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.id === 'food' ? 'খাবার' : item.id === 'mess' ? 'মেস' : item.id === 'news' ? 'নিউজ' : item.label}</span>
                   {isOffers && !active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-pulse" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 animate-pulse" />
                   )}
                 </button>
               );
@@ -2633,6 +2993,7 @@ export default function App() {
                 }
               }}
               onAddOffer={handleAddOffer}
+              onEditOffer={handleEditOffer}
               onApproveOffer={handleApproveOffer}
               onToggleTickerPin={handleToggleOfferPin}
               onDeleteOffer={handleDeleteOffer}
@@ -2641,9 +3002,27 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'mess' && <MessView onNotify={showToast} />}
+          {activeTab === 'mess' && (
+            <MessView
+              isAdmin={isAdmin}
+              hiddenSampleIds={sampleOverrides.hiddenIds.mess}
+              editedSamples={sampleOverrides.edited.mess}
+              onEditSample={(id, patch) => editSampleItem('mess', id, patch)}
+              onHideSample={(id) => hideSampleItem('mess', id)}
+              onNotify={showToast}
+            />
+          )}
 
-          {activeTab === 'food' && <FoodView onNotify={showToast} />}
+          {activeTab === 'food' && (
+            <FoodView
+              isAdmin={isAdmin}
+              hiddenSampleIds={sampleOverrides.hiddenIds.food}
+              editedSamples={sampleOverrides.edited.food}
+              onEditSample={(id, patch) => editSampleItem('food', id, patch)}
+              onHideSample={(id) => hideSampleItem('food', id)}
+              onNotify={showToast}
+            />
+          )}
 
           {activeTab === 'notes' && (
             <NotesView
@@ -2724,6 +3103,7 @@ export default function App() {
         {mobilePrimaryNav.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
+          const theme = NAV_THEME[item.id];
           const isOffers = item.id === 'offers';
           return (
             <button
@@ -2734,21 +3114,19 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
-                isAdmin
-                  ? active
-                    ? 'bg-amber-500/20 text-amber-300 font-bold'
-                    : 'text-amber-100/65'
-                  : active
-                  ? isOffers
-                    ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200 font-bold'
-                    : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold'
-                  : 'text-slate-500 dark:text-slate-400'
+                active
+                  ? isAdmin
+                    ? `${theme.desktopActive} ring-1 ring-amber-300/75`
+                    : theme.mobileActive
+                  : isAdmin
+                  ? theme.adminIdle
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
               <div className="relative">
                 <Icon className={`w-5 h-5 ${active ? 'scale-105' : ''} transition-transform`} />
                 {isOffers && !active && (
-                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-purple-600 animate-pulse" />
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-fuchsia-500 animate-pulse" />
                 )}
               </div>
               <span className="text-[11px] leading-tight whitespace-nowrap">{item.shortLabel}</span>
@@ -2762,11 +3140,11 @@ export default function App() {
           className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
             isSecondaryTabActive
               ? isAdmin
-                ? 'bg-amber-500/20 text-amber-300 font-bold'
-                : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold'
+                ? `${NAV_THEME[activeTab].desktopActive} ring-1 ring-amber-300/75`
+                : NAV_THEME[activeTab].mobileActive
               : isAdmin
-              ? 'text-amber-100/65'
-              : 'text-slate-500 dark:text-slate-400'
+              ? 'text-amber-100/75'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           <div className="relative">
@@ -2815,14 +3193,7 @@ export default function App() {
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
-                const iconWrapCls =
-                  item.id === 'offers'
-                    ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200'
-                    : item.id === 'food'
-                    ? 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
-                    : item.id === 'mess'
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                    : 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200';
+                const theme = NAV_THEME[item.id];
                 return (
                   <button
                     key={item.id}
@@ -2834,14 +3205,12 @@ export default function App() {
                     }}
                     className={`p-3 rounded-2xl border text-left flex flex-col gap-2 transition-all ${
                       active
-                        ? item.id === 'offers'
-                          ? 'bg-purple-50 dark:bg-purple-950/35 border-purple-400 ring-1 ring-purple-400/50'
-                          : 'bg-teal-50 dark:bg-teal-950/35 border-teal-500 ring-1 ring-teal-500/40'
-                        : 'bg-slate-50/70 dark:bg-[#0E1715] border-slate-200 dark:border-[#223330] hover:border-teal-400'
+                        ? theme.drawerActive
+                        : `bg-slate-50/70 dark:bg-[#0E1715] border-slate-200 dark:border-[#223330] ${theme.drawerHover}`
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${iconWrapCls}`}>
+                      <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${theme.drawerIcon}`}>
                         <Icon className="w-4 h-4" />
                       </span>
                       {item.id === 'compare' && compareIds.length > 0 && (
@@ -2874,8 +3243,7 @@ export default function App() {
             reviews={reviewsByInst[selectedInstitution.id] || []}
             isCompared={compareIds.includes(selectedInstitution.id)}
             canDeleteInstitution={Boolean(
-              selectedInstitution.id.startsWith('local-') ||
-                (!selectedInstitution.isSample && isAdmin)
+              selectedInstitution.id.startsWith('local-') || isAdmin
             )}
             user={user}
             isAdmin={isAdmin}
@@ -2925,6 +3293,8 @@ export default function App() {
             onRejectPayment={handleRejectPayment}
             onSavePaymentSettings={handleSavePaymentSettings}
             onSaveSiteSettings={handleSaveSiteSettings}
+            sampleOverrides={sampleOverrides}
+            onUpdateSampleOverrides={saveSampleOverrides}
             supportUnreadCount={unreadSupportCount}
             onOpenSupportChat={() => setShowSupportChat(true)}
           />
@@ -2957,6 +3327,10 @@ export default function App() {
             onOpenSupportChat={() => setShowSupportChat(true)}
             unreadSupportCount={unreadSupportCount}
             onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
+            onRefreshUser={() => {
+              setUser(auth.currentUser);
+              setAuthRevision((v) => v + 1);
+            }}
             onLogout={handleLogout}
           />
         )}
@@ -2971,6 +3345,20 @@ export default function App() {
             onClose={() => setShowSupportChat(false)}
             onRequireLogin={handleLogin}
             onNotify={showToast}
+          />
+        )}
+
+        {/* Direct In-App Auth Modal (Email/Password works inside Android APK WebView without Chrome!) */}
+        {showAuthModal && (
+          <AuthModal
+            hostedWebAppUrl={hostedWebAppUrl}
+            onClose={() => setShowAuthModal(false)}
+            onGoogleLogin={() => performLogin(false)}
+            onUserUpdated={() => {
+              setUser(auth.currentUser);
+              setAuthRevision((v) => v + 1);
+            }}
+            onSuccess={showToast}
           />
         )}
       </Suspense>

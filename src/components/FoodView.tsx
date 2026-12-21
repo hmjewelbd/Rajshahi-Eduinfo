@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Clock,
+  Edit3,
   MapPin,
   Phone,
   Plus,
@@ -37,16 +38,29 @@ function loadCustomFood(): FoodSpot[] {
 }
 
 interface Props {
+  isAdmin?: boolean;
+  hiddenSampleIds?: string[];
+  editedSamples?: Record<string, Partial<FoodSpot>>;
+  onEditSample?: (id: string, patch: Partial<FoodSpot>) => Promise<void>;
+  onHideSample?: (id: string) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-export function FoodView({ onNotify }: Props) {
+export function FoodView({
+  isAdmin = false,
+  hiddenSampleIds = [],
+  editedSamples = {},
+  onEditSample,
+  onHideSample,
+  onNotify,
+}: Props) {
   const [customSpots, setCustomSpots] = useState<FoodSpot[]>(() => loadCustomFood());
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | FoodCategory>('all');
   const [areaFilter, setAreaFilter] = useState('সকল এলাকা');
   const [selected, setSelected] = useState<FoodSpot | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [editingSpot, setEditingSpot] = useState<FoodSpot | null>(null);
 
   // Add spot form state
   const [name, setName] = useState('');
@@ -62,7 +76,13 @@ export function FoodView({ onNotify }: Props) {
     { name: '', price: '' },
   ]);
 
-  const allSpots = useMemo(() => [...customSpots, ...SAMPLE_FOOD_SPOTS], [customSpots]);
+  const allSpots = useMemo(() => {
+    const hiddenSet = new Set(hiddenSampleIds);
+    const activeSamples = SAMPLE_FOOD_SPOTS.filter((s) => !hiddenSet.has(s.id)).map((s) =>
+      editedSamples[s.id] ? { ...s, ...editedSamples[s.id] } : s
+    );
+    return [...customSpots, ...activeSamples];
+  }, [customSpots, hiddenSampleIds, editedSamples]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -85,7 +105,45 @@ export function FoodView({ onNotify }: Props) {
     });
   }, [allSpots, query, catFilter, areaFilter]);
 
-  function handleSaveSpot(e: React.FormEvent) {
+  function openEditSpot(spot: FoodSpot) {
+    setEditingSpot(spot);
+    setName(spot.name);
+    setCategory(spot.category);
+    setArea(spot.area);
+    setAddress(spot.address);
+    setOpenHours(spot.openHours || 'দুপুর ১২:০০ – রাত ১১:০০');
+    setAvgBudget(spot.avgBudget || '৳১৫০ – ৳৩০০');
+    setPhone(spot.phone || '');
+    setSpecialty(spot.specialty || '');
+    setDescription(spot.description || '');
+    setMenuDraft(
+      spot.menu.length > 0
+        ? spot.menu.map((m) => ({ name: m.name, price: String(m.price) }))
+        : [{ name: '', price: '' }]
+    );
+    setSelected(null);
+    setShowAdd(true);
+  }
+
+  async function handleDeleteSpot(spot: FoodSpot) {
+    if (spot.isCustom) {
+      const next = customSpots.filter((s) => s.id !== spot.id);
+      setCustomSpots(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      if (selected?.id === spot.id) setSelected(null);
+      onNotify('খাবার স্পটটি মুছে ফেলা হয়েছে।');
+      return;
+    }
+    if (!isAdmin || !onHideSample) return;
+    await onHideSample(spot.id);
+    if (selected?.id === spot.id) setSelected(null);
+  }
+
+  async function handleSaveSpot(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !address.trim()) {
       onNotify('দোকানের নাম ও ঠিকানা অবশ্যই দিন।');
@@ -98,28 +156,52 @@ export function FoodView({ onNotify }: Props) {
       onNotify('অন্তত একটি খাবারের নাম ও মূল্য যোগ করুন।');
       return;
     }
-    const spot: FoodSpot = {
-      id: `custom-food-${Date.now()}`,
+    const patch: Omit<FoodSpot, 'id'> = {
       name: name.trim(),
       category,
       area,
       address: address.trim(),
       openHours: openHours.trim() || 'দুপুর ১২:০০ – রাত ১১:০০',
       avgBudget: avgBudget.trim() || '৳১৫০ – ৳৩০০',
-      rating: 4.5,
+      rating: editingSpot?.rating || 4.5,
       phone: phone.trim() || undefined,
       specialty: specialty.trim() || menu[0].name,
       description: description.trim() || 'রাজশাহীর জনপ্রিয় খাবার ও ফাস্টফুড স্পট।',
       menu,
-      isCustom: true,
     };
-    const next = [spot, ...customSpots];
-    setCustomSpots(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage errors
+
+    if (editingSpot) {
+      if (editingSpot.isCustom) {
+        const next = customSpots.map((s) =>
+          s.id === editingSpot.id ? { ...s, ...patch, isCustom: true } : s
+        );
+        setCustomSpots(next);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        onNotify('খাবার স্পট আপডেট হয়েছে!');
+      } else if (isAdmin && onEditSample) {
+        await onEditSample(editingSpot.id, patch);
+      }
+      setEditingSpot(null);
+    } else {
+      const spot: FoodSpot = {
+        id: `custom-food-${Date.now()}`,
+        ...patch,
+        isCustom: true,
+      };
+      const next = [spot, ...customSpots];
+      setCustomSpots(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      onNotify('নতুন খাবার স্পট ও মেনু সফলভাবে যুক্ত হয়েছে!');
     }
+
     setShowAdd(false);
     setName('');
     setAddress('');
@@ -127,22 +209,21 @@ export function FoodView({ onNotify }: Props) {
     setDescription('');
     setPhone('');
     setMenuDraft([{ name: '', price: '' }]);
-    onNotify('নতুন খাবার স্পট ও মেনু সফলভাবে যুক্ত হয়েছে!');
   }
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#581C87] via-[#7E22CE] to-[#4C1D95] text-white p-6 md:p-8 shadow-lg">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#7C2D12] via-[#C2410C] to-[#D97706] text-white p-6 md:p-8 shadow-lg border border-amber-400/30">
         <div className="max-w-3xl space-y-2.5">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-purple-100">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-amber-100">
             <UtensilsCrossed className="w-3.5 h-3.5" />
             রাজশাহী ফুড ও ফাস্টফুড গাইড
           </span>
           <h1 className="font-display text-2xl md:text-3xl font-bold leading-snug">
             সেরা খাবার, ফাস্টফুড লোকেশন, মেনু ও মূল্য তালিকা
           </h1>
-          <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
+          <p className="text-xs sm:text-sm text-orange-100/90 leading-relaxed">
             সাহেব বাজার, কাদিরগঞ্জ, লক্ষ্মীপুর, আলুপট্টি, উপশহর ও তালাইমারীর জনপ্রিয় বার্গার, কাচ্চি, মোমো, কফি ও বাংলা খাবারের লোকেশন ও আনুমানিক মূল্য এক ক্লিকেই দেখুন। (নমুনা তালিকা — সহজেই আরও যোগ করতে পারবেন।)
           </p>
         </div>
@@ -150,28 +231,28 @@ export function FoodView({ onNotify }: Props) {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="btn-cta-hover min-h-[42px] px-4 rounded-xl bg-white text-purple-900 hover:bg-purple-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm"
+            className="btn-cta-hover min-h-[42px] px-4 rounded-xl bg-white text-orange-900 hover:bg-orange-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" />
             নতুন খাবার স্পট ও মেনু যোগ করুন
           </button>
-          <span className="text-xs text-purple-100/85 font-semibold tabular-nums">
+          <span className="text-xs text-amber-100/90 font-semibold tabular-nums">
             মোট স্পট: {toBengaliDigits(allSpots.length)}টি
           </span>
         </div>
       </section>
 
       {/* Search & Filters */}
-      <section className="rounded-2xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-4 space-y-3 shadow-xs">
+      <section className="rounded-2xl bg-white dark:bg-[#1E140E] border border-orange-100 dark:border-orange-900/45 p-4 space-y-3 shadow-xs">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-orange-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="খাবারের নাম (যেমন: বার্গার, কাচ্চি, মোমো, কফি), এলাকা বা দোকানের নাম..."
-              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/40"
+              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-orange-200 dark:border-orange-900/55 bg-orange-50/40 dark:bg-[#140D09] text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/45"
             />
           </div>
           <select
@@ -197,8 +278,8 @@ export function FoodView({ onNotify }: Props) {
                 onClick={() => setCatFilter(cat)}
                 className={`min-h-[34px] px-3.5 rounded-xl text-xs font-bold border transition-all ${
                   active
-                    ? 'bg-purple-700 border-purple-700 text-white shadow-xs'
-                    : 'bg-white dark:bg-[#0E1715] border-slate-200 dark:border-[#263936] text-slate-700 dark:text-slate-200 hover:border-purple-400'
+                    ? 'bg-gradient-to-r from-orange-600 to-amber-500 border-orange-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-[#140D09] border-orange-200/80 dark:border-orange-900/50 text-orange-900 dark:text-orange-200 hover:border-orange-500'
                 }`}
               >
                 {cat === 'all' ? 'সব খাবার' : FOOD_CATEGORY_LABELS[cat]}
@@ -223,11 +304,11 @@ export function FoodView({ onNotify }: Props) {
           {filtered.map((spot) => (
             <article
               key={spot.id}
-              className="group rounded-2xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] hover:border-purple-400/75 p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all"
+              className="group rounded-2xl bg-white dark:bg-[#1E140E] border border-orange-100 dark:border-orange-900/40 hover:border-orange-400 p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950/50 text-purple-800 dark:text-purple-200 text-[11px] font-bold">
+                  <span className="px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-200 text-[11px] font-bold">
                     {FOOD_CATEGORY_LABELS[spot.category]}
                   </span>
                   {spot.isFeatured && (
@@ -244,24 +325,24 @@ export function FoodView({ onNotify }: Props) {
               </div>
 
               <div>
-                <h3 className="font-bold text-base leading-snug group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors">
+                <h3 className="font-bold text-base leading-snug group-hover:text-orange-700 dark:group-hover:text-orange-300 transition-colors">
                   {spot.name}
                 </h3>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
                   <span className="truncate">{spot.area} · {spot.address}</span>
                 </p>
               </div>
 
               {/* Popular Menu Preview */}
-              <div className="rounded-xl bg-purple-50/70 dark:bg-purple-950/20 border border-purple-100 dark:border-purple-900/40 p-2.5 space-y-1.5">
-                <p className="text-[10px] font-bold text-purple-900 dark:text-purple-200">
+              <div className="rounded-xl bg-orange-50/80 dark:bg-orange-950/25 border border-orange-100 dark:border-orange-900/40 p-2.5 space-y-1.5">
+                <p className="text-[10px] font-bold text-orange-900 dark:text-orange-200">
                   জনপ্রিয় মেনু ও মূল্য:
                 </p>
                 {spot.menu.slice(0, 3).map((m, i) => (
                   <div key={i} className="flex items-center justify-between gap-2 text-xs">
                     <span className="truncate text-slate-700 dark:text-slate-200">{m.name}</span>
-                    <span className="font-bold text-purple-800 dark:text-purple-300 tabular-nums shrink-0">
+                    <span className="font-bold text-orange-700 dark:text-amber-300 tabular-nums shrink-0">
                       {formatTaka(m.price)}
                     </span>
                   </div>
@@ -270,17 +351,17 @@ export function FoodView({ onNotify }: Props) {
 
               <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-3.5 h-3.5 text-amber-600" />
                   {spot.openHours}
                 </span>
-                <span className="font-bold text-teal-800 dark:text-teal-300">{spot.avgBudget}</span>
+                <span className="font-bold text-orange-800 dark:text-amber-300">{spot.avgBudget}</span>
               </div>
 
-              <div className="mt-auto pt-2 flex items-center gap-2 border-t border-slate-100 dark:border-[#1E2E2B]">
+              <div className="mt-auto pt-2 flex items-center gap-2 border-t border-orange-100/80 dark:border-orange-900/35">
                 <button
                   type="button"
                   onClick={() => setSelected(spot)}
-                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold"
+                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white text-xs font-bold shadow-xs"
                 >
                   সম্পূর্ণ মেনু ও মূল্য
                 </button>
@@ -293,6 +374,26 @@ export function FoodView({ onNotify }: Props) {
                   <MapPin className="w-3.5 h-3.5 text-blue-600" />
                   লোকেশন
                 </a>
+                {(isAdmin || spot.isCustom) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEditSpot(spot)}
+                      title="এডিট করুন"
+                      className="min-h-[38px] px-2.5 rounded-xl border border-amber-300 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSpot(spot)}
+                      title="মুছুন"
+                      className="min-h-[38px] px-2.5 rounded-xl border border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
               </div>
             </article>
           ))}
@@ -313,7 +414,7 @@ export function FoodView({ onNotify }: Props) {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200 text-xs font-bold">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-200 text-xs font-bold">
                   {FOOD_CATEGORY_LABELS[selected.category]} · {selected.area}
                 </span>
                 <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
@@ -328,16 +429,16 @@ export function FoodView({ onNotify }: Props) {
               </button>
             </div>
 
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] p-3.5 space-y-1.5 text-xs">
+            <div className="rounded-2xl bg-orange-50/60 dark:bg-[#140D09] p-3.5 space-y-1.5 text-xs">
               <p className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                <MapPin className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
                 <span>{selected.address}</span>
               </p>
               <p className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-purple-600 shrink-0" />
+                <Clock className="w-4 h-4 text-orange-600 shrink-0" />
                 <span>খোলা থাকে: {selected.openHours}</span>
               </p>
-              <p className="text-purple-800 dark:text-purple-300 font-semibold">
+              <p className="text-orange-800 dark:text-amber-300 font-semibold">
                 বিশেষত্ব: {selected.specialty} · গড় খরচ: {selected.avgBudget}
               </p>
             </div>
@@ -348,14 +449,14 @@ export function FoodView({ onNotify }: Props) {
 
             {/* Full Menu Price Table */}
             <div className="space-y-2">
-              <h4 className="text-xs font-extrabold text-purple-900 dark:text-purple-200">
+              <h4 className="text-xs font-extrabold text-orange-900 dark:text-amber-200">
                 মেনু ও মূল্য তালিকা ({toBengaliDigits(selected.menu.length)}টি আইটেম)
               </h4>
-              <div className="rounded-2xl border border-slate-200 dark:border-[#263936] overflow-hidden divide-y divide-slate-100 dark:divide-[#1E2E2B]">
+              <div className="rounded-2xl border border-orange-200/80 dark:border-orange-900/50 overflow-hidden divide-y divide-orange-100 dark:divide-orange-900/30">
                 {selected.menu.map((m, idx) => (
                   <div
                     key={idx}
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm bg-white dark:bg-[#0E1715]"
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm bg-white dark:bg-[#140D09]"
                   >
                     <div className="min-w-0">
                       <span className="font-medium text-slate-800 dark:text-slate-100">
@@ -367,7 +468,7 @@ export function FoodView({ onNotify }: Props) {
                         </span>
                       )}
                     </div>
-                    <span className="font-extrabold text-purple-800 dark:text-purple-300 tabular-nums shrink-0">
+                    <span className="font-extrabold text-orange-700 dark:text-amber-300 tabular-nums shrink-0">
                       {formatTaka(m.price)}
                     </span>
                   </div>
@@ -379,7 +480,7 @@ export function FoodView({ onNotify }: Props) {
               {selected.phone ? (
                 <a
                   href={`tel:${selected.phone.replace(/\s+/g, '')}`}
-                  className="btn-cta-hover min-h-[42px] px-3 rounded-xl bg-purple-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  className="btn-cta-hover min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
                 >
                   <Phone className="w-4 h-4" />
                   কল করুন
@@ -421,10 +522,15 @@ export function FoodView({ onNotify }: Props) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">নতুন খাবার / ফাস্টফুড স্পট যোগ করুন</h3>
+              <h3 className="text-lg font-bold">
+                {editingSpot ? 'খাবার স্পট এডিট করুন' : 'নতুন খাবার / ফাস্টফুড স্পট যোগ করুন'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowAdd(false)}
+                onClick={() => {
+                  setShowAdd(false);
+                  setEditingSpot(null);
+                }}
                 className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
               >
                 <X className="w-5 h-5" />
@@ -504,15 +610,15 @@ export function FoodView({ onNotify }: Props) {
             </div>
 
             {/* Dynamic Menu Builder */}
-            <div className="space-y-2 rounded-2xl bg-purple-50/70 dark:bg-purple-950/25 border border-purple-200/70 dark:border-purple-900/50 p-3">
+            <div className="space-y-2 rounded-2xl bg-orange-50/75 dark:bg-orange-950/25 border border-orange-200/80 dark:border-orange-900/50 p-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-purple-900 dark:text-purple-200">
+                <span className="text-xs font-bold text-orange-900 dark:text-amber-200">
                   মেনু ও মূল্য যোগ করুন *
                 </span>
                 <button
                   type="button"
                   onClick={() => setMenuDraft((prev) => [...prev, { name: '', price: '' }])}
-                  className="text-xs font-bold text-purple-700 dark:text-purple-300 inline-flex items-center gap-0.5"
+                  className="text-xs font-bold text-orange-700 dark:text-amber-300 inline-flex items-center gap-0.5"
                 >
                   <Plus className="w-3.5 h-3.5" /> আইটেম যোগ
                 </button>
@@ -563,7 +669,7 @@ export function FoodView({ onNotify }: Props) {
             />
             <button
               type="submit"
-              className="btn-cta-hover w-full min-h-[44px] rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-sm font-bold"
+              className="btn-cta-hover w-full min-h-[44px] rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white text-sm font-bold"
             >
               খাবার স্পট সংরক্ষণ করুন
             </button>

@@ -1,4 +1,6 @@
-import { Building2, CheckCircle2, Crown, Edit3, ExternalLink, Lock, LogOut, MessageSquareText, ShieldCheck, X } from 'lucide-react';
+import { useState } from 'react';
+import { sendEmailVerification } from 'firebase/auth';
+import { Building2, CheckCircle2, Crown, Edit3, ExternalLink, Lock, LogOut, MailWarning, MessageSquareText, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { APP_SECURITY_LAYERS } from '../utils/security';
 import { TwoFactorPanel } from './TwoFactorPanel';
@@ -28,6 +30,7 @@ interface Props {
   onOpenSupportChat?: () => void;
   unreadSupportCount?: number;
   onRequestEdit: (inst: Institution) => void;
+  onRefreshUser?: () => void;
   onLogout: () => void;
 }
 
@@ -50,11 +53,45 @@ export function UserProfileModal({
   onOpenSupportChat,
   unreadSupportCount = 0,
   onRequestEdit,
+  onRefreshUser,
   onLogout,
 }: Props) {
+  const [verifMsg, setVerifMsg] = useState('');
+  const [verifBusy, setVerifBusy] = useState(false);
   const isProActive =
     subscription?.status === 'active' &&
     new Date(subscription.expiresAt).getTime() > Date.now();
+
+  async function handleResendVerification() {
+    setVerifBusy(true);
+    setVerifMsg('');
+    try {
+      await sendEmailVerification(user);
+      setVerifMsg('ভেরিফিকেশন ইমেইল পাঠানো হয়েছে! ইনবক্স বা স্প্যাম ফোল্ডার চেক করে লিংকে ক্লিক করুন।');
+    } catch {
+      setVerifMsg('ইমেইল পাঠাতে কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।');
+    } finally {
+      setVerifBusy(false);
+    }
+  }
+
+  async function handleReloadVerification() {
+    setVerifBusy(true);
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      if (user.emailVerified) {
+        onRefreshUser?.();
+        setVerifMsg('ইমেইল ভেরিফাইড হয়েছে! আপনার অ্যাকাউন্ট সক্রিয় হয়েছে।');
+      } else {
+        setVerifMsg('এখনো ভেরিফাই হয়নি। ইমেইলের লিংকে ক্লিক করে আবার চেষ্টা করুন।');
+      }
+    } catch {
+      setVerifMsg('স্ট্যাটাস রিফ্রেশ করা যায়নি।');
+    } finally {
+      setVerifBusy(false);
+    }
+  }
 
   return (
     <div
@@ -97,6 +134,42 @@ export function UserProfileModal({
         </div>
 
         <div className="p-5 space-y-6">
+          {!user.emailVerified && (
+            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/70 p-4 space-y-2.5">
+              <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+                <MailWarning className="w-5 h-5 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs leading-relaxed">
+                  <p className="font-bold">আপনার ইমেইল এখনো ভেরিফাই হয়নি</p>
+                  <p>
+                    তথ্য যোগ, রিভিউ ও সুপার এডমিন/সাপোর্ট সুবিধা পেতে ইমেইলের ভেরিফিকেশন লিংকে ক্লিক করুন।
+                  </p>
+                </div>
+              </div>
+              {verifMsg && (
+                <p className="text-[11px] font-medium text-teal-800 dark:text-teal-300">{verifMsg}</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={verifBusy}
+                  onClick={() => void handleResendVerification()}
+                  className="min-h-[36px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold"
+                >
+                  ভেরিফিকেশন লিংক পাঠান
+                </button>
+                <button
+                  type="button"
+                  disabled={verifBusy}
+                  onClick={() => void handleReloadVerification()}
+                  className="min-h-[36px] px-3 rounded-lg border border-amber-400 text-amber-900 dark:text-amber-200 text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  যাচাই রিফ্রেশ
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Quick Actions */}
           <div className="flex flex-wrap gap-2.5">
             {isAdmin && (

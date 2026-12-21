@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Edit3,
   Home,
   MapPin,
   MessageCircle,
@@ -8,6 +9,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Trash2,
   Users,
   Utensils,
   X,
@@ -38,10 +40,22 @@ function loadCustomMess(): MessListing[] {
 }
 
 interface Props {
+  isAdmin?: boolean;
+  hiddenSampleIds?: string[];
+  editedSamples?: Record<string, Partial<MessListing>>;
+  onEditSample?: (id: string, patch: Partial<MessListing>) => Promise<void>;
+  onHideSample?: (id: string) => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-export function MessView({ onNotify }: Props) {
+export function MessView({
+  isAdmin = false,
+  hiddenSampleIds = [],
+  editedSamples = {},
+  onEditSample,
+  onHideSample,
+  onNotify,
+}: Props) {
   const [customList, setCustomList] = useState<MessListing[]>(() => loadCustomMess());
   const [query, setQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState<'all' | MessGender>('all');
@@ -49,6 +63,7 @@ export function MessView({ onNotify }: Props) {
   const [maxRent, setMaxRent] = useState<number>(0);
   const [selected, setSelected] = useState<MessListing | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [editingTarget, setEditingTarget] = useState<MessListing | null>(null);
 
   // Add form state
   const [name, setName] = useState('');
@@ -65,7 +80,13 @@ export function MessView({ onNotify }: Props) {
   const [phone, setPhone] = useState('');
   const [description, setDescription] = useState('');
 
-  const allMess = useMemo(() => [...customList, ...SAMPLE_MESS_LISTINGS], [customList]);
+  const allMess = useMemo(() => {
+    const hiddenSet = new Set(hiddenSampleIds);
+    const activeSamples = SAMPLE_MESS_LISTINGS.filter((item) => !hiddenSet.has(item.id)).map(
+      (item) => (editedSamples[item.id] ? { ...item, ...editedSamples[item.id] } : item)
+    );
+    return [...customList, ...activeSamples];
+  }, [customList, hiddenSampleIds, editedSamples]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -90,7 +111,44 @@ export function MessView({ onNotify }: Props) {
     });
   }, [allMess, query, genderFilter, areaFilter, maxRent]);
 
-  function handleSaveNewMess(e: React.FormEvent) {
+  function openEditMess(item: MessListing) {
+    setEditingTarget(item);
+    setName(item.name);
+    setGender(item.gender);
+    setArea(item.area);
+    setAddress(item.address);
+    setLandmark(item.nearbyLandmark || '');
+    setRentMin(String(item.seatRentMin || 1500));
+    setRentMax(String(item.seatRentMax || item.seatRentMin || 2000));
+    setMealSystem(item.mealSystem || 'মিল সিস্টেম');
+    setMealRate(item.avgMealRate ? String(item.avgMealRate) : '');
+    setSeatsAvailable(item.seatsAvailable || '');
+    setFacilitiesText((item.facilities || []).join(', '));
+    setPhone(item.phone || '');
+    setDescription(item.description || '');
+    setSelected(null);
+    setShowAdd(true);
+  }
+
+  async function handleDeleteMess(item: MessListing) {
+    if (item.isCustom) {
+      const next = customList.filter((m) => m.id !== item.id);
+      setCustomList(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      if (selected?.id === item.id) setSelected(null);
+      onNotify('মেস তথ্য মুছে ফেলা হয়েছে।');
+      return;
+    }
+    if (!isAdmin || !onHideSample) return;
+    await onHideSample(item.id);
+    if (selected?.id === item.id) setSelected(null);
+  }
+
+  async function handleSaveNewMess(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !address.trim() || !phone.trim()) {
       onNotify('নাম, ঠিকানা ও মোবাইল নম্বর অবশ্যই দিন।');
@@ -98,8 +156,7 @@ export function MessView({ onNotify }: Props) {
     }
     const minVal = Math.max(500, Number(rentMin) || 1500);
     const maxVal = Math.max(minVal, Number(rentMax) || minVal);
-    const item: MessListing = {
-      id: `custom-mess-${Date.now()}`,
+    const patch: Omit<MessListing, 'id'> = {
       name: name.trim(),
       gender,
       area,
@@ -117,15 +174,40 @@ export function MessView({ onNotify }: Props) {
       phone: phone.trim(),
       whatsapp: phone.trim(),
       description: description.trim() || 'রাজশাহীর শিক্ষার্থী ও কোচিং প্রার্থীদের জন্য আবাসিক মেস।',
-      isCustom: true,
     };
-    const next = [item, ...customList];
-    setCustomList(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
+
+    if (editingTarget) {
+      if (editingTarget.isCustom) {
+        const next = customList.map((m) =>
+          m.id === editingTarget.id ? { ...m, ...patch, isCustom: true } : m
+        );
+        setCustomList(next);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        onNotify('মেস তথ্য আপডেট হয়েছে!');
+      } else if (isAdmin && onEditSample) {
+        await onEditSample(editingTarget.id, patch);
+      }
+      setEditingTarget(null);
+    } else {
+      const item: MessListing = {
+        id: `custom-mess-${Date.now()}`,
+        ...patch,
+        isCustom: true,
+      };
+      const next = [item, ...customList];
+      setCustomList(next);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      onNotify('নতুন মেস তথ্য সফলভাবে আপনার তালিকায় যুক্ত হয়েছে!');
     }
+
     setShowAdd(false);
     setName('');
     setAddress('');
@@ -133,22 +215,21 @@ export function MessView({ onNotify }: Props) {
     setPhone('');
     setDescription('');
     setSeatsAvailable('');
-    onNotify('নতুন মেস তথ্য সফলভাবে আপনার তালিকায় যুক্ত হয়েছে!');
   }
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3B3A] via-[#0F5257] to-[#134E4A] text-white p-6 md:p-8 shadow-lg">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0C4A6E] via-[#0369A1] to-[#0E7490] text-white p-6 md:p-8 shadow-lg border border-sky-400/25">
         <div className="max-w-3xl space-y-2.5">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-bold text-teal-100">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-sky-100">
             <Home className="w-3.5 h-3.5" />
             রাজশাহী স্টুডেন্ট মেস ও হোস্টেল
           </span>
           <h1 className="font-display text-2xl md:text-3xl font-bold leading-snug">
             শিক্ষাপ্রতিষ্ঠানের পাশে নিরাপদ ছাত্র-ছাত্রী মেস ও ভাড়ার তথ্য
           </h1>
-          <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed">
+          <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed">
             মহিলা কলেজ, রাজশাহী কলেজ, রুয়েট, রাবি ও কোচিং এলাকার মেসের সিট ভাড়া, মিল রেট ও সুবিধাসমূহ এক জায়গায় দেখুন। (নমুনা তালিকা — আপনি সরাসরি নতুন মেস যোগ করতে পারবেন।)
           </p>
         </div>
@@ -156,28 +237,28 @@ export function MessView({ onNotify }: Props) {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="btn-cta-hover min-h-[42px] px-4 rounded-xl bg-white text-teal-900 hover:bg-teal-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm"
+            className="btn-cta-hover min-h-[42px] px-4 rounded-xl bg-white text-sky-900 hover:bg-sky-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-4 h-4" />
             নতুন মেস যুক্ত করুন
           </button>
-          <span className="text-xs text-teal-100/85 font-semibold tabular-nums">
+          <span className="text-xs text-sky-100/90 font-semibold tabular-nums">
             মোট তালিকা: {toBengaliDigits(allMess.length)}টি
           </span>
         </div>
       </section>
 
       {/* Search & Filters */}
-      <section className="rounded-2xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-4 space-y-3 shadow-xs">
+      <section className="rounded-2xl bg-white dark:bg-[#0D1A24] border border-sky-100 dark:border-sky-900/50 p-4 space-y-3 shadow-xs">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-sky-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="মেসের নাম, এলাকা, কলেজ/রুয়েট/রাবি বা সুবিধা লিখুন..."
-              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+              className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/40 dark:bg-[#09131B] text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/45"
             />
           </div>
           <select
@@ -214,8 +295,8 @@ export function MessView({ onNotify }: Props) {
                 onClick={() => setGenderFilter(g)}
                 className={`min-h-[34px] px-3.5 rounded-xl text-xs font-bold border transition-all ${
                   active
-                    ? 'bg-teal-700 border-teal-700 text-white shadow-xs'
-                    : 'bg-white dark:bg-[#0E1715] border-slate-200 dark:border-[#263936] text-slate-700 dark:text-slate-200 hover:border-teal-400'
+                    ? 'bg-gradient-to-r from-sky-700 to-cyan-600 border-sky-700 text-white shadow-xs'
+                    : 'bg-white dark:bg-[#09131B] border-sky-200/80 dark:border-sky-900/50 text-sky-900 dark:text-sky-200 hover:border-sky-500'
                 }`}
               >
                 {g === 'all' ? 'সব ধরন' : MESS_GENDER_LABELS[g]}
@@ -247,7 +328,7 @@ export function MessView({ onNotify }: Props) {
             return (
               <article
                 key={item.id}
-                className="group rounded-2xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] hover:border-teal-400/70 p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all"
+                className="group rounded-2xl bg-white dark:bg-[#0D1A24] border border-sky-100 dark:border-sky-900/45 hover:border-sky-400 p-4 flex flex-col gap-3 shadow-xs hover:shadow-md transition-all"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -261,30 +342,30 @@ export function MessView({ onNotify }: Props) {
                       </span>
                     )}
                     {item.isCustom && (
-                      <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-lg bg-cyan-100 text-cyan-800 text-[10px] font-bold">
                         আপনার যুক্ত করা
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
+                  <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
                     {item.area}
                   </span>
                 </div>
 
                 <div>
-                  <h3 className="font-bold text-base leading-snug text-slate-900 dark:text-white group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors">
+                  <h3 className="font-bold text-base leading-snug text-slate-900 dark:text-white group-hover:text-sky-700 dark:group-hover:text-sky-300 transition-colors">
                     {item.name}
                   </h3>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 flex items-start gap-1">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-teal-600" />
+                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-sky-600" />
                     <span>{item.nearbyLandmark}</span>
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 dark:bg-[#0E1715] p-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-100 dark:border-sky-900/40 p-2.5 text-xs">
                   <div>
-                    <p className="text-[10px] text-slate-500">মাসিক সিট ভাড়া</p>
-                    <p className="font-bold text-teal-800 dark:text-teal-300 tabular-nums">
+                    <p className="text-[10px] text-sky-700 dark:text-sky-300 font-medium">মাসিক সিট ভাড়া</p>
+                    <p className="font-extrabold text-sky-900 dark:text-sky-200 tabular-nums">
                       {formatTaka(item.seatRentMin)}–{formatTaka(item.seatRentMax)}
                     </p>
                   </div>
@@ -301,7 +382,7 @@ export function MessView({ onNotify }: Props) {
                   {item.facilities.slice(0, 4).map((f) => (
                     <span
                       key={f}
-                      className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-[10px] font-medium"
+                      className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 text-[10px] font-medium"
                     >
                       {f}
                     </span>
@@ -313,11 +394,11 @@ export function MessView({ onNotify }: Props) {
                   )}
                 </div>
 
-                <div className="mt-auto pt-2 flex items-center gap-2 border-t border-slate-100 dark:border-[#1E2E2B]">
+                <div className="mt-auto pt-2 flex items-center gap-2 border-t border-sky-100/80 dark:border-sky-900/35">
                   <button
                     type="button"
                     onClick={() => setSelected(item)}
-                    className="flex-1 min-h-[38px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold"
+                    className="flex-1 min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-sky-700 to-cyan-600 hover:from-sky-800 hover:to-cyan-700 text-white text-xs font-bold shadow-xs"
                   >
                     বিস্তারিত দেখুন
                   </button>
@@ -330,6 +411,26 @@ export function MessView({ onNotify }: Props) {
                     <MapPin className="w-3.5 h-3.5 text-blue-600" />
                     ম্যাপ
                   </a>
+                  {(isAdmin || item.isCustom) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditMess(item)}
+                        title="এডিট করুন"
+                        className="min-h-[38px] px-2.5 rounded-xl border border-amber-300 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMess(item)}
+                        title="মুছুন"
+                        className="min-h-[38px] px-2.5 rounded-xl border border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </article>
             );
@@ -351,7 +452,7 @@ export function MessView({ onNotify }: Props) {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex px-2.5 py-0.5 rounded-lg bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-200 text-xs font-bold">
+                <span className="inline-flex px-2.5 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 text-xs font-bold">
                   {MESS_GENDER_LABELS[selected.gender]} · {selected.area}
                 </span>
                 <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
@@ -366,15 +467,15 @@ export function MessView({ onNotify }: Props) {
               </button>
             </div>
 
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] p-3.5 space-y-2 text-xs">
+            <div className="rounded-2xl bg-slate-50 dark:bg-[#09131B] p-3.5 space-y-2 text-xs">
               <p className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                <MapPin className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
                 <span>
                   <strong>ঠিকানা:</strong> {selected.address} ({selected.nearbyLandmark})
                 </span>
               </p>
               <p className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-teal-600 shrink-0" />
+                <Users className="w-4 h-4 text-sky-600 shrink-0" />
                 <span>
                   <strong>সিট অবস্থা:</strong> {selected.seatsAvailable || 'যোগাযোগ করে জানুন'}
                 </span>
@@ -388,11 +489,11 @@ export function MessView({ onNotify }: Props) {
               </p>
             </div>
 
-            <div className="rounded-xl bg-teal-50 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800/60 px-4 py-3 flex items-center justify-between">
-              <span className="text-xs font-semibold text-teal-900 dark:text-teal-200">
+            <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 px-4 py-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-sky-900 dark:text-sky-200">
                 মাসিক সিট ভাড়া
               </span>
-              <span className="text-base font-extrabold text-teal-800 dark:text-teal-300 tabular-nums">
+              <span className="text-base font-extrabold text-sky-800 dark:text-sky-300 tabular-nums">
                 {formatTaka(selected.seatRentMin)} – {formatTaka(selected.seatRentMax)}
               </span>
             </div>
@@ -407,9 +508,9 @@ export function MessView({ onNotify }: Props) {
                 {selected.facilities.map((f) => (
                   <span
                     key={f}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-[#1C2B28] text-xs font-medium"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/45 text-xs font-medium"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-cyan-600" />
                     {f}
                   </span>
                 ))}
@@ -419,7 +520,7 @@ export function MessView({ onNotify }: Props) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
               <a
                 href={`tel:${selected.phone.replace(/\s+/g, '')}`}
-                className="btn-cta-hover min-h-[42px] px-3 rounded-xl bg-teal-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                className="btn-cta-hover min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-sky-700 to-cyan-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
                 <Phone className="w-4 h-4" />
                 কল করুন
@@ -464,10 +565,15 @@ export function MessView({ onNotify }: Props) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">নতুন স্টুডেন্ট মেস যুক্ত করুন</h3>
+              <h3 className="text-lg font-bold">
+                {editingTarget ? 'মেস তথ্য এডিট করুন' : 'নতুন স্টুডেন্ট মেস যুক্ত করুন'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowAdd(false)}
+                onClick={() => {
+                  setShowAdd(false);
+                  setEditingTarget(null);
+                }}
                 className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
               >
                 <X className="w-5 h-5" />
@@ -581,7 +687,7 @@ export function MessView({ onNotify }: Props) {
             />
             <button
               type="submit"
-              className="btn-cta-hover w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold"
+              className="btn-cta-hover w-full min-h-[44px] rounded-xl bg-gradient-to-r from-sky-700 to-cyan-600 hover:from-sky-800 hover:to-cyan-700 text-white text-sm font-bold"
             >
               তালিকায় সংরক্ষণ করুন
             </button>

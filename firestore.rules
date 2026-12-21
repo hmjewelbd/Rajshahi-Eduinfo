@@ -179,6 +179,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: SampleOverrides (Super Admin hides/edits sample catalog data globally)
+    function isValidSampleOverrides(data) {
+      return data.keys().hasAll(['hiddenIds', 'edited', 'updatedAt'])
+        && data.keys().hasOnly(['hiddenIds', 'edited', 'updatedAt'])
+        && data.hiddenIds is map && data.hiddenIds.size() <= 8
+        && data.edited is map && data.edited.size() <= 8
+        && data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint: Review
     function isValidReview(data) {
       return data.keys().hasAll(['institutionId', 'rating', 'comment', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
@@ -441,7 +450,8 @@ service cloud.firestore {
         && isValidId(settingId)
         && (
           (settingId == 'payment' && isValidPaymentSettings(incoming())) ||
-          (settingId == 'site' && isValidSiteSettings(incoming()))
+          (settingId == 'site' && isValidSiteSettings(incoming())) ||
+          (settingId == 'sampleOverrides' && isValidSampleOverrides(incoming()))
         )
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);

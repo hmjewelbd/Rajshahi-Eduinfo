@@ -1151,10 +1151,10 @@ export function QuestionGeneratorView({
   } as React.CSSProperties;
 
   const inputCls =
-    'w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[40px] rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600';
 
   const miniNumCls =
-    'w-full min-h-[36px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-2 text-sm font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[36px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-2 text-sm font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-blue-600';
 
   function renderBoardQuestion(
     q: GeneratedQuestion,
@@ -1287,7 +1287,7 @@ export function QuestionGeneratorView({
                   ))}
                   {q.diagramDataUrl && <option value="custom">আপলোডকৃত কাস্টম ছবি</option>}
                 </select>
-                <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-teal-600 text-teal-800 bg-teal-50 font-semibold cursor-pointer hover:bg-teal-100">
+                <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-600 text-blue-800 bg-blue-50 font-semibold cursor-pointer hover:bg-blue-100">
                   <ImagePlus className="w-3 h-3" />
                   ছবি আপলোড
                   <input
@@ -1367,7 +1367,7 @@ export function QuestionGeneratorView({
                       checked={isCorrect}
                       title="সঠিক উত্তর হিসেবে চিহ্নিত করুন"
                       onChange={() => updateQuestionByGlobalNum(q.number, { answer: opt })}
-                      className="mt-1 accent-teal-700 shrink-0"
+                      className="mt-1 accent-blue-700 shrink-0"
                     />
                   ) : null}
                   <span className="font-semibold shrink-0">({BANG_OPT[idx] || idx + 1})</span>
@@ -1440,7 +1440,7 @@ export function QuestionGeneratorView({
                     subQuestions: [...(q.subQuestions || []), 'নতুন উপ-প্রশ্ন লিখুন। [২]'],
                   })
                 }
-                className="no-print text-[10px] font-bold text-teal-800 hover:underline inline-flex items-center gap-0.5 pt-0.5"
+                className="no-print text-[10px] font-bold text-blue-800 hover:underline inline-flex items-center gap-0.5 pt-0.5"
               >
                 <Plus className="w-3 h-3" /> উপ-প্রশ্ন যোগ
               </button>
@@ -1470,12 +1470,16 @@ export function QuestionGeneratorView({
 
   return (
     <section className="space-y-5">
-      <div className="no-print flex flex-wrap items-end justify-between gap-2">
-        <div className="space-y-1">
+      <div className="no-print rounded-3xl bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#4338CA] text-white p-5 sm:p-6 shadow-lg border border-blue-400/25 flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1.5 max-w-3xl">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-blue-100">
+            <FileText className="w-3 h-3" />
+            সকল বোর্ড মান · A4 ২ পৃষ্ঠা স্টুডিও
+          </span>
           <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-            প্রশ্নপত্র স্টুডিও (সকল বোর্ড মান · A4 ২ পৃষ্ঠা)
+            প্রশ্নপত্র স্টুডিও
           </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
             সৃজনশীল, সংক্ষিপ্ত, চিত্রভিত্তিক ও MCQ প্রতিটি বিভাগের আলাদা হেডিং ও স্বতন্ত্র ক্রমিক (১, ২, ৩...), পূর্ণ এডিট স্বাধীনতা এবং ৫০ মার্কের প্রশ্নপত্র A4 পেপারের ২ পৃষ্ঠায় নিখুঁত PDF/DOCX ডাউনলোড।
           </p>
         </div>
@@ -1642,7 +1646,7 @@ export function QuestionGeneratorView({
                   className={`text-[11px] font-bold tabular-nums ${
                     totalMarksPlanned === 50
                       ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-teal-700 dark:text-teal-300'
+                      : 'text-blue-700 dark:text-blue-300'
                   }`}
                 >
                   {toBengaliDigits(totalQuestionsPlanned)} প্রশ্ন · {toBengaliDigits(totalMarksPlanned)} নম্বর
@@ -1667,8 +1671,8 @@ export function QuestionGeneratorView({
                     onClick={() => applyPreset(p.id)}
                     className={`px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
                       p.id === 'model_50_full'
-                        ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200'
-                        : 'border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] hover:border-teal-600'
+                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
+                        : 'border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] hover:border-blue-600'
                     }`}
                   >
                     {p.label}
@@ -1805,7 +1809,7 @@ export function QuestionGeneratorView({
                     type="checkbox"
                     checked={includeAnswerKey}
                     onChange={(e) => setIncludeAnswerKey(e.target.checked)}
-                    className="rounded accent-teal-700"
+                    className="rounded accent-blue-700"
                   />
                   উত্তরমালা সংযুক্ত
                 </label>
@@ -1814,7 +1818,7 @@ export function QuestionGeneratorView({
                     type="checkbox"
                     checked={answerKeyNewPage}
                     onChange={(e) => setAnswerKeyNewPage(e.target.checked)}
-                    className="rounded accent-teal-700"
+                    className="rounded accent-blue-700"
                   />
                   উত্তর আলাদা পৃষ্ঠায়
                 </label>
@@ -1828,7 +1832,7 @@ export function QuestionGeneratorView({
                   <button
                     type="button"
                     onClick={handleGenerateOffline}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
                   >
                     অফলাইন নমুনা প্রশ্নপত্র তৈরি করুন
                   </button>
@@ -1839,7 +1843,7 @@ export function QuestionGeneratorView({
             <button
               type="submit"
               disabled={generating}
-              className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
             >
               {generating ? (
                 <>
@@ -1906,14 +1910,14 @@ export function QuestionGeneratorView({
         {/* Right Main Column: Ornate A4 Board Exam Preview, Smart PDF/DOCX & Full Interactive Controls */}
         <div className="print-col-full lg:col-span-8 space-y-3">
           {statusMsg && (
-            <div className="no-print rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-300/70 dark:border-teal-800 px-3.5 py-2 text-xs font-semibold text-teal-800 dark:text-teal-200">
+            <div className="no-print rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-300/70 dark:border-blue-800 px-3.5 py-2 text-xs font-semibold text-blue-800 dark:text-blue-200">
               {statusMsg}
             </div>
           )}
 
           {!paper ? (
-            <div className="no-print rounded-2xl border border-dashed border-slate-300 dark:border-[#2B403C] bg-white/80 dark:bg-[#131E1C]/70 p-8 md:p-12 text-center space-y-4">
-              <FileText className="w-11 h-11 mx-auto text-teal-700/70 dark:text-teal-400/70" />
+            <div className="no-print rounded-2xl border border-dashed border-blue-300 dark:border-blue-900/60 bg-blue-50/40 dark:bg-[#0D1626]/70 p-8 md:p-12 text-center space-y-4">
+              <FileText className="w-11 h-11 mx-auto text-blue-700/75 dark:text-blue-400/75" />
               <div className="space-y-1.5">
                 <h3 className="text-xl font-bold">বোর্ড মানের স্মার্ট A4 প্রশ্নপত্র প্রিভিউ</h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
@@ -1949,7 +1953,7 @@ export function QuestionGeneratorView({
                     applySmartLayoutDefaults(sample);
                     setStatusMsg('৫০ মার্কের নমুনা বোর্ড প্রশ্নপত্র প্রস্তুত!');
                   }}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Sparkles className="w-4 h-4" />
                   ৫০ মার্কের ডেমো প্রশ্নপত্র দেখুন
@@ -2007,7 +2011,7 @@ export function QuestionGeneratorView({
                     type="button"
                     onClick={() => handleDownloadDocx(includeAnswerKey)}
                     disabled={exportingDocx}
-                    className="min-h-[42px] pl-3.5 pr-3 py-2 rounded-l-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    className="min-h-[42px] pl-3.5 pr-3 py-2 rounded-l-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <FileDown className="w-4 h-4" />
                     {exportingDocx ? 'তৈরি হচ্ছে...' : 'Word (.docx)'}
@@ -2017,7 +2021,7 @@ export function QuestionGeneratorView({
                     aria-label="DOCX অপশন"
                     onClick={() => setOpenMenu((m) => (m === 'docx' ? null : 'docx'))}
                     disabled={exportingDocx}
-                    className="min-h-[42px] px-2 rounded-r-xl border-l border-teal-600 bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-60"
+                    className="min-h-[42px] px-2 rounded-r-xl border-l border-blue-600 bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-60"
                   >
                     <ChevronDown className="w-3.5 h-3.5" />
                   </button>
@@ -2086,7 +2090,7 @@ export function QuestionGeneratorView({
                   disabled={saving}
                   className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
                 >
-                  <BookmarkCheck className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                  <BookmarkCheck className="w-4 h-4 text-blue-700 dark:text-blue-300" />
                   {savedNotice ? 'সেভ হয়েছে!' : saving ? 'সেভ হচ্ছে...' : 'ফোল্ডারে সেভ'}
                 </button>
 
@@ -2201,7 +2205,7 @@ export function QuestionGeneratorView({
                       onClick={() => setShowStudentLine((v) => !v)}
                       className={`min-h-[34px] px-2.5 rounded-lg border font-semibold ${
                         showStudentLine
-                          ? 'border-teal-700 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200'
+                          ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
                           : 'border-slate-300 dark:border-[#2B403C] text-slate-600 dark:text-slate-300'
                       }`}
                     >
@@ -2252,10 +2256,10 @@ export function QuestionGeneratorView({
                   </div>
 
                   {quizSubmitted && (
-                    <div className="rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 p-4 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <CheckCircle2 className="w-7 h-7 text-teal-700 dark:text-teal-300 shrink-0" />
-                        <p className="font-bold text-base text-teal-900 dark:text-teal-100 tabular-nums">
+                        <CheckCircle2 className="w-7 h-7 text-blue-700 dark:text-blue-300 shrink-0" />
+                        <p className="font-bold text-base text-blue-900 dark:text-blue-100 tabular-nums">
                           আপনার স্কোর: {toBengaliDigits(quizScore)} / {toBengaliDigits(mcqQuestions.length)}
                         </p>
                       </div>
@@ -2265,7 +2269,7 @@ export function QuestionGeneratorView({
                           setSelectedAnswers({});
                           setQuizSubmitted(false);
                         }}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        className="min-h-[38px] px-3.5 rounded-xl bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         আবার দিন
@@ -2302,7 +2306,7 @@ export function QuestionGeneratorView({
                                 }
                               } else if (picked) {
                                 style =
-                                  'border-teal-700 bg-teal-50 dark:bg-teal-950/60 text-teal-900 dark:text-teal-100 font-semibold';
+                                  'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100 font-semibold';
                               }
                               return (
                                 <button
@@ -2333,7 +2337,7 @@ export function QuestionGeneratorView({
                       <button
                         type="button"
                         onClick={() => setQuizSubmitted(true)}
-                        className="min-h-[46px] px-6 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold"
+                        className="min-h-[46px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 text-white text-sm font-bold"
                       >
                         পরীক্ষা জমা দিন
                       </button>
@@ -2495,7 +2499,7 @@ export function QuestionGeneratorView({
                         {/* Visual A4 Page Split Indicator (hidden in print) */}
                         {hasPageBreak && (
                           <div className="board-sheet-divider no-print">
-                            <span className="bg-teal-700 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full -top-2.5 relative">
+                            <span className="bg-blue-700 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full -top-2.5 relative">
                               A4 পৃষ্ঠা ২ শুরু (পেছনের পাতা)
                             </span>
                           </div>
@@ -2560,7 +2564,7 @@ export function QuestionGeneratorView({
                                         title="এই বিভাগ নতুন পৃষ্ঠা থেকে শুরু করুন"
                                         className={`px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-0.5 ${
                                           hasPageBreak
-                                            ? 'bg-teal-700 text-white border-teal-700'
+                                            ? 'bg-blue-700 text-white border-blue-700'
                                             : 'bg-white border-slate-300 text-slate-700'
                                         }`}
                                       >
@@ -2571,7 +2575,7 @@ export function QuestionGeneratorView({
                                     <button
                                       type="button"
                                       onClick={() => addQuestionToSection(sec.type)}
-                                      className="px-1.5 py-0.5 rounded bg-teal-700 text-white font-semibold inline-flex items-center gap-0.5"
+                                      className="px-1.5 py-0.5 rounded bg-blue-700 text-white font-semibold inline-flex items-center gap-0.5"
                                     >
                                       <Plus className="w-3 h-3" />
                                       প্রশ্ন
@@ -2632,7 +2636,7 @@ export function QuestionGeneratorView({
                           key={b.id}
                           type="button"
                           onClick={() => addQuestionToSection(b.id)}
-                          className="px-2 py-1 rounded-md bg-teal-50 border border-teal-600 text-teal-900 font-semibold hover:bg-teal-100"
+                          className="px-2 py-1 rounded-md bg-blue-50 border border-blue-600 text-blue-900 font-semibold hover:bg-blue-100"
                         >
                           {b.label}
                         </button>

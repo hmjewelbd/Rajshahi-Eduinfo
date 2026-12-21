@@ -2,11 +2,13 @@ import { useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
+  Database,
   Edit3,
   ExternalLink,
   Globe,
   MessageCircle,
   MessageSquareText,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Star,
@@ -20,16 +22,26 @@ import {
   CATEGORY_LABELS,
   PAYMENT_METHOD_LABELS,
   PLAN_LABELS,
+  SAMPLE_CATEGORY_LABELS,
   STATUS_LABELS,
   toBengaliDigits,
   type EditRequest,
   type Institution,
   type PaymentRequest,
   type PaymentSettings,
+  type SampleCategoryKey,
+  type SampleOverrides,
   type SiteSettings,
 } from '../types';
+import {
+  SAMPLE_INSTITUTIONS,
+  SAMPLE_NEWS,
+  SAMPLE_NOTES,
+  SAMPLE_OFFERS,
+} from '../data/seedData';
+import { SAMPLE_FOOD_SPOTS, SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
 
-export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'settings' | 'site';
+export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'samples' | 'settings' | 'site';
 
 interface Props {
   initialTab?: AdminTab;
@@ -50,6 +62,8 @@ interface Props {
   onRejectPayment: (pay: PaymentRequest) => Promise<void>;
   onSavePaymentSettings: (settings: PaymentSettings) => Promise<void>;
   onSaveSiteSettings: (settings: SiteSettings) => Promise<void>;
+  sampleOverrides?: SampleOverrides;
+  onUpdateSampleOverrides?: (next: SampleOverrides) => Promise<void>;
   supportUnreadCount?: number;
   onOpenSupportChat?: () => void;
 }
@@ -73,15 +87,26 @@ export function AdminPanelModal({
   onRejectPayment,
   onSavePaymentSettings,
   onSaveSiteSettings,
+  sampleOverrides,
+  onUpdateSampleOverrides,
   supportUnreadCount = 0,
   onOpenSupportChat,
 }: Props) {
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draftSettings, setDraftSettings] = useState<PaymentSettings>(paymentSettings);
-  const [draftSite, setDraftSite] = useState<SiteSettings>(siteSettings);
+  const [draftSite, setDraftSite] = useState<SiteSettings>(() => ({
+    ...siteSettings,
+    supportEmail:
+      siteSettings.supportEmail &&
+      siteSettings.supportEmail.trim().toLowerCase() !== 'hmjewelbd@gmail.com'
+        ? siteSettings.supportEmail
+        : 'rajeduhub3821@gmail.com',
+  }));
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
+  const [expandedSampleCat, setExpandedSampleCat] = useState<SampleCategoryKey | null>(null);
+  const [confirmHideAllCat, setConfirmHideAllCat] = useState<SampleCategoryKey | 'ALL' | null>(null);
 
   const pendingInstitutions = allInstitutions.filter((i) => !i.isSample && i.status === 'pending');
   const pendingEdits = editRequests.filter((r) => r.status === 'pending');
@@ -122,6 +147,7 @@ export function AdminPanelModal({
     { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
     { id: 'payments', label: 'পেমেন্ট যাচাই', count: pendingPayments.length },
     { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
+    { id: 'samples', label: 'নমুনা তথ্য' },
     { id: 'settings', label: 'পেমেন্ট সেটিংস' },
     { id: 'site', label: 'সাইট ও ফুটার' },
   ];
@@ -173,6 +199,7 @@ export function AdminPanelModal({
                   : 'border border-slate-200 dark:border-[#243734] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
               }`}
             >
+              {t.id === 'samples' && <Database className="w-3.5 h-3.5" />}
               {t.id === 'settings' && <Settings className="w-3.5 h-3.5" />}
               {t.id === 'site' && <Globe className="w-3.5 h-3.5" />}
               {t.id === 'payments' && <CreditCard className="w-3.5 h-3.5" />}
@@ -686,6 +713,252 @@ export function AdminPanelModal({
                 {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'ফুটার ও সাইট তথ্য সেভ করুন'}
               </button>
             </form>
+          )}
+
+          {/* SAMPLE DATA MANAGER TAB */}
+          {tab === 'samples' && sampleOverrides && onUpdateSampleOverrides && (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    সকল নমুনা তথ্য আংশিক বা সম্পূর্ণ নিয়ন্ত্রণ
+                  </h3>
+                  <p className="text-xs text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                    এখানে থেকে যেকোনো একটি নমুনা আইটেম বা পুরো ক্যাটাগরি এক ক্লিকেই সবার অ্যাপ থেকে রিমুভ/লুকাতে বা আবার ফিরিয়ে আনতে পারবেন। (সর্বোচ্চ নিরাপদ — Firestore-এ গ্লোবালি সংরক্ষিত হয়।)
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  {confirmHideAllCat === 'ALL' ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyId === 'all-hide'}
+                        onClick={() =>
+                          void runAction('all-hide', async () => {
+                            await onUpdateSampleOverrides({
+                              hiddenIds: {
+                                institutions: SAMPLE_INSTITUTIONS.map((x) => x.id),
+                                offers: SAMPLE_OFFERS.map((x) => x.id),
+                                mess: SAMPLE_MESS_LISTINGS.map((x) => x.id),
+                                food: SAMPLE_FOOD_SPOTS.map((x) => x.id),
+                                notes: SAMPLE_NOTES.map((x) => x.id),
+                                news: SAMPLE_NEWS.map((x) => x.id),
+                              },
+                              edited: sampleOverrides.edited,
+                            });
+                            setConfirmHideAllCat(null);
+                          })
+                        }
+                        className="min-h-[38px] px-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                      >
+                        নিশ্চিত সব রিমুভ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmHideAllCat(null)}
+                        className="min-h-[38px] px-3 rounded-xl border border-slate-300 text-xs font-semibold"
+                      >
+                        বাতিল
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmHideAllCat('ALL')}
+                      className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      সব নমুনা রিমুভ
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyId === 'all-restore'}
+                    onClick={() =>
+                      void runAction('all-restore', async () => {
+                        await onUpdateSampleOverrides({
+                          hiddenIds: {
+                            institutions: [],
+                            offers: [],
+                            mess: [],
+                            food: [],
+                            notes: [],
+                            news: [],
+                          },
+                          edited: {
+                            institutions: {},
+                            offers: {},
+                            mess: {},
+                            food: {},
+                            notes: {},
+                            news: {},
+                          },
+                        });
+                      })
+                    }
+                    className="min-h-[38px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    সব ফিরিয়ে আনুন
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {(
+                  [
+                    {
+                      key: 'institutions' as SampleCategoryKey,
+                      items: SAMPLE_INSTITUTIONS.map((x) => ({ id: x.id, label: x.name, sub: x.area })),
+                    },
+                    {
+                      key: 'offers' as SampleCategoryKey,
+                      items: SAMPLE_OFFERS.map((x) => ({ id: x.id, label: x.title, sub: x.institutionName })),
+                    },
+                    {
+                      key: 'mess' as SampleCategoryKey,
+                      items: SAMPLE_MESS_LISTINGS.map((x) => ({ id: x.id, label: x.name, sub: x.area })),
+                    },
+                    {
+                      key: 'food' as SampleCategoryKey,
+                      items: SAMPLE_FOOD_SPOTS.map((x) => ({ id: x.id, label: x.name, sub: x.area })),
+                    },
+                    {
+                      key: 'notes' as SampleCategoryKey,
+                      items: SAMPLE_NOTES.map((x) => ({ id: x.id, label: x.title, sub: x.subject })),
+                    },
+                    {
+                      key: 'news' as SampleCategoryKey,
+                      items: SAMPLE_NEWS.map((x) => ({ id: x.id, label: x.title, sub: x.source })),
+                    },
+                  ]
+                ).map(({ key, items }) => {
+                  const hiddenList = sampleOverrides.hiddenIds[key] || [];
+                  const hiddenSet = new Set(hiddenList);
+                  const editedCount = Object.keys(sampleOverrides.edited[key] || {}).length;
+                  const activeCount = items.filter((i) => !hiddenSet.has(i.id)).length;
+                  const isOpen = expandedSampleCat === key;
+                  return (
+                    <div
+                      key={key}
+                      className="rounded-2xl border border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0F1817] overflow-hidden"
+                    >
+                      <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <h4 className="text-sm font-bold">{SAMPLE_CATEGORY_LABELS[key]}</h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            চালু: {toBengaliDigits(activeCount)}টি · রিমুভড: {toBengaliDigits(hiddenList.length)}টি
+                            {editedCount > 0 ? ` · এডিট: ${toBengaliDigits(editedCount)}টি` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSampleCat(isOpen ? null : key)}
+                            className="min-h-[34px] px-3 rounded-lg border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
+                          >
+                            {isOpen ? 'তালিকা লুকান' : 'আংশিক নির্বাচন'}
+                          </button>
+                          {confirmHideAllCat === key ? (
+                            <button
+                              type="button"
+                              disabled={busyId === `hide-${key}`}
+                              onClick={() =>
+                                void runAction(`hide-${key}`, async () => {
+                                  await onUpdateSampleOverrides({
+                                    ...sampleOverrides,
+                                    hiddenIds: {
+                                      ...sampleOverrides.hiddenIds,
+                                      [key]: items.map((x) => x.id),
+                                    },
+                                  });
+                                  setConfirmHideAllCat(null);
+                                })
+                              }
+                              className="min-h-[34px] px-3 rounded-lg bg-rose-600 text-white text-xs font-bold"
+                            >
+                              নিশ্চিত রিমুভ
+                            </button>
+                          ) : (
+                            activeCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmHideAllCat(key)}
+                                className="min-h-[34px] px-3 rounded-lg border border-rose-300 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-semibold"
+                              >
+                                সব রিমুভ
+                              </button>
+                            )
+                          )}
+                          {(hiddenList.length > 0 || editedCount > 0) && (
+                            <button
+                              type="button"
+                              disabled={busyId === `restore-${key}`}
+                              onClick={() =>
+                                void runAction(`restore-${key}`, async () => {
+                                  await onUpdateSampleOverrides({
+                                    hiddenIds: { ...sampleOverrides.hiddenIds, [key]: [] },
+                                    edited: { ...sampleOverrides.edited, [key]: {} },
+                                  });
+                                })
+                              }
+                              className="min-h-[34px] px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              রিস্টোর
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="border-t border-slate-200 dark:border-[#243734] max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1D2D2A]">
+                          {items.map((item) => {
+                            const isHidden = hiddenSet.has(item.id);
+                            return (
+                              <div
+                                key={item.id}
+                                className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className={`min-w-0 ${isHidden ? 'opacity-50 line-through' : ''}`}>
+                                  <p className="font-semibold truncate">{item.label}</p>
+                                  <p className="text-[11px] text-slate-500 truncate">{item.sub}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busyId === item.id}
+                                  onClick={() =>
+                                    void runAction(item.id, async () => {
+                                      const nextList = isHidden
+                                        ? hiddenList.filter((id) => id !== item.id)
+                                        : [...hiddenList, item.id];
+                                      await onUpdateSampleOverrides({
+                                        ...sampleOverrides,
+                                        hiddenIds: {
+                                          ...sampleOverrides.hiddenIds,
+                                          [key]: nextList,
+                                        },
+                                      });
+                                    })
+                                  }
+                                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold shrink-0 ${
+                                    isHidden
+                                      ? 'bg-teal-700 text-white'
+                                      : 'border border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                  }`}
+                                >
+                                  {isHidden ? 'ফিরিয়ে আনুন' : 'রিমুভ'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </div>

@@ -22,12 +22,27 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// Skip SW registration in dev/preview iframes and localhost so stale caches never cause white screens
+const host = typeof window !== 'undefined' ? window.location.hostname : '';
+const isPreviewOrLocal =
+  host === 'localhost' ||
+  host === '127.0.0.1' ||
+  host.startsWith('ais-dev-');
+
 if (!isNativeCapacitor() && 'serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
+  if (import.meta.env.PROD && !isPreviewOrLocal) {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
-        void updateSW(true);
+        const swFlag = 'reh_sw_refresh_once';
+        try {
+          if (!sessionStorage.getItem(swFlag)) {
+            sessionStorage.setItem(swFlag, '1');
+            void updateSW(true);
+          }
+        } catch {
+          void updateSW(false);
+        }
       },
       onRegisteredSW(_swUrl, registration) {
         if (!registration) return;
@@ -62,10 +77,42 @@ if (!isNativeCapacitor() && 'serviceWorker' in navigator) {
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  try {
+    createRoot(rootEl).render(
+      <StrictMode>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </StrictMode>
+    );
+  } catch (err) {
+    console.error('Fatal mount error:', err);
+    rootEl.textContent = '';
+    const box = document.createElement('div');
+    box.className = 'min-h-screen flex items-center justify-center p-6 bg-[#F6F9F8] text-slate-900';
+    const card = document.createElement('div');
+    card.className = 'max-w-sm w-full rounded-2xl bg-white border border-slate-200 p-6 text-center space-y-3';
+    const title = document.createElement('h2');
+    title.className = 'text-lg font-bold';
+    title.textContent = 'পেজ লোড করতে সমস্যা হয়েছে';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'px-5 py-2.5 rounded-xl bg-teal-700 text-white text-sm font-semibold';
+    btn.textContent = 'ক্যাশ পরিষ্কার করে আবার লোড করুন';
+    btn.onclick = () => {
+      try {
+        localStorage.removeItem('rajshahi_catalog_cache_v1');
+        sessionStorage.clear();
+      } catch {
+        // ignore
+      }
+      window.location.reload();
+    };
+    card.appendChild(title);
+    card.appendChild(btn);
+    box.appendChild(card);
+    rootEl.appendChild(box);
+  }
+}

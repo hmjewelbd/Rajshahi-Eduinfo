@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Check,
   Copy,
+  Edit3,
   ExternalLink,
   Flame,
   Megaphone,
@@ -60,6 +61,7 @@ interface Props {
   onSelectOffer: (offer: OfferItem | null) => void;
   onOpenInstitution: (institutionId: string) => void;
   onAddOffer: (data: NewOfferInput) => Promise<void>;
+  onEditOffer?: (offer: OfferItem, data: NewOfferInput) => Promise<void>;
   onApproveOffer: (offer: OfferItem) => Promise<void>;
   onToggleTickerPin: (offer: OfferItem) => Promise<void>;
   onDeleteOffer: (offerId: string) => Promise<void>;
@@ -85,7 +87,7 @@ const BADGE_STYLE: Record<OfferBadge, { bg: string; icon: typeof Flame }> = {
     icon: Sparkles,
   },
   notice: {
-    bg: 'bg-teal-700 text-white',
+    bg: 'bg-purple-700 text-white',
     icon: Megaphone,
   },
 };
@@ -106,6 +108,7 @@ export function OffersView({
   onSelectOffer,
   onOpenInstitution,
   onAddOffer,
+  onEditOffer,
   onApproveOffer,
   onToggleTickerPin,
   onDeleteOffer,
@@ -116,6 +119,7 @@ export function OffersView({
   const [queryText, setQueryText] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingOffer, setEditingOffer] = useState<OfferItem | null>(null);
 
   // Add offer form state
   const [title, setTitle] = useState('');
@@ -175,6 +179,27 @@ export function OffersView({
     }
   }
 
+  function openEditOffer(offer: OfferItem) {
+    setEditingOffer(offer);
+    setTitle(offer.title);
+    setBadge(offer.badge);
+    setInstitutionId(offer.institutionId || '');
+    setInstitutionName(offer.institutionName);
+    setArea(offer.area || 'কাদিরগঞ্জ');
+    setSummary(offer.summary);
+    setDetails(offer.details);
+    setPromoCode(offer.promoCode || '');
+    setOriginalFee(offer.originalFee ? String(offer.originalFee) : '');
+    setOfferFee(offer.offerFee !== undefined ? String(offer.offerFee) : '');
+    setValidUntil(offer.validUntil || '');
+    setPhone(offer.phone || offer.whatsapp || '');
+    setExternalUrl(offer.externalUrl || '');
+    setIsPaid(Boolean(offer.isPaid));
+    setIsPinnedTicker(Boolean(offer.isPinnedTicker));
+    setFormError('');
+    setShowAddForm(true);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!user) {
@@ -197,7 +222,7 @@ export function OffersView({
     setFormError('');
     setSaving(true);
     try {
-      await onAddOffer({
+      const payload: NewOfferInput = {
         title: title.trim().slice(0, 180),
         badge,
         institutionId: institutionId || undefined,
@@ -214,7 +239,13 @@ export function OffersView({
         externalUrl: externalUrl.trim().slice(0, 500) || undefined,
         isPaid: isAdmin ? isPaid : false,
         isPinnedTicker: isAdmin ? isPinnedTicker : false,
-      });
+      };
+      if (editingOffer && onEditOffer) {
+        await onEditOffer(editingOffer, payload);
+      } else {
+        await onAddOffer(payload);
+      }
+      setEditingOffer(null);
       setTitle('');
       setInstitutionId('');
       setInstitutionName('');
@@ -237,22 +268,22 @@ export function OffersView({
   }
 
   const inputCls =
-    'w-full min-h-[42px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[42px] rounded-xl border border-purple-200 dark:border-purple-900/60 bg-white dark:bg-[#161022] px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-600';
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#073E38] via-[#0B5D54] to-[#114B5F] text-white p-5 sm:p-7 shadow-lg border border-teal-500/30">
+      <section className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#3B0764] via-[#6B21A8] to-[#86198F] text-white p-5 sm:p-7 shadow-lg border border-fuchsia-400/30">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-extrabold">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-extrabold shadow-xs">
               <Flame className="w-3.5 h-3.5" />
               হট অফার, প্যাকেজ ও জরুরি নোটিশ
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold leading-snug">
               রাজশাহীর সেরা ভর্তি ছাড় ও স্পেশাল প্যাকেজ
             </h1>
-            <p className="text-xs sm:text-sm text-teal-50/90 leading-relaxed">
+            <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
               বিভিন্ন স্কুল, কলেজ, মাদ্রাসা ও কোচিং সেন্টারের পেইড অফার, প্রোমো কোড, ফ্রি ডেমো ক্লাস ও গুরুত্বপূর্ণ বিজ্ঞপ্তি এক সাথে দেখুন।
             </p>
           </div>
@@ -279,8 +310,8 @@ export function OffersView({
                 onClick={() => setSelectedBadge(key)}
                 className={`shrink-0 min-h-[38px] px-3.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-white dark:bg-[#131E1C] border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-200 hover:border-teal-500'
+                    ? 'bg-gradient-to-r from-purple-700 to-fuchsia-600 text-white border-purple-700 shadow-xs'
+                    : 'bg-white dark:bg-[#191326] border-purple-200/80 dark:border-purple-900/50 text-purple-900 dark:text-purple-200 hover:border-purple-500'
                 }`}
               >
                 {key === 'all' ? `সকল (${toBengaliDigits(offers.length)})` : OFFER_BADGE_LABELS[key]}
@@ -290,13 +321,13 @@ export function OffersView({
         </div>
 
         <div className="relative md:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-purple-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
             placeholder="অফার, প্রতিষ্ঠান বা প্রোমো খুঁজুন..."
-            className="w-full min-h-[42px] pl-10 pr-3 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+            className="w-full min-h-[42px] pl-10 pr-3 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-white dark:bg-[#191326] text-sm focus:outline-none focus:ring-2 focus:ring-purple-600"
           />
         </div>
       </div>
@@ -315,10 +346,10 @@ export function OffersView({
             return (
               <article
                 key={offer.id}
-                className={`group rounded-2xl border p-4 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:shadow-lg ${
+                className={`group rounded-2xl border p-4 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:shadow-lg hover:border-purple-400 ${
                   offer.isPaid || offer.isPinnedTicker
-                    ? 'bg-gradient-to-b from-amber-50/70 via-white to-white dark:from-amber-950/20 dark:via-[#131E1C] dark:to-[#131E1C] border-amber-300/80 dark:border-amber-700/60'
-                    : 'bg-white dark:bg-[#131E1C] border-slate-200 dark:border-[#223330]'
+                    ? 'bg-gradient-to-b from-purple-50/90 via-white to-white dark:from-purple-950/30 dark:via-[#191326] dark:to-[#191326] border-amber-400/80 dark:border-amber-600/60'
+                    : 'bg-white dark:bg-[#191326] border-purple-100 dark:border-purple-900/40'
                 }`}
               >
                 <div className="space-y-2.5">
@@ -331,7 +362,7 @@ export function OffersView({
                     </span>
                     <div className="flex items-center gap-1.5">
                       {offer.isPaid && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-100 text-teal-900 dark:bg-teal-950/60 dark:text-teal-300 text-[10px] font-bold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 dark:bg-purple-950/70 dark:text-purple-200 text-[10px] font-bold">
                           <BadgeCheck className="w-3 h-3" />
                           স্পন্সরড
                         </span>
@@ -342,7 +373,7 @@ export function OffersView({
                         </span>
                       )}
                       {pct > 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-[10px] font-extrabold tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950/60 dark:text-fuchsia-300 text-[10px] font-extrabold tabular-nums">
                           {toBengaliDigits(pct)}% ছাড়
                         </span>
                       )}
@@ -351,13 +382,13 @@ export function OffersView({
 
                   <h3
                     onClick={() => onSelectOffer(offer)}
-                    className="font-display text-base font-bold leading-snug cursor-pointer group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors"
+                    className="font-display text-base font-bold leading-snug cursor-pointer group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors"
                   >
                     {offer.title}
                   </h3>
 
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium inline-flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                    <Building2 className="w-3.5 h-3.5 text-purple-700 dark:text-purple-300 shrink-0" />
                     <span className="truncate">
                       {offer.institutionName}
                       {offer.area ? ` · ${offer.area}` : ''}
@@ -371,7 +402,7 @@ export function OffersView({
                   {(offer.offerFee !== undefined || offer.originalFee) && (
                     <div className="flex items-baseline gap-2 tabular-nums">
                       {offer.offerFee !== undefined && (
-                        <span className="text-base font-extrabold text-teal-800 dark:text-teal-300">
+                        <span className="text-base font-extrabold text-purple-800 dark:text-purple-300">
                           {offer.offerFee === 0 ? 'সম্পূর্ণ ফ্রি!' : formatTaka(offer.offerFee)}
                         </span>
                       )}
@@ -384,11 +415,11 @@ export function OffersView({
                   )}
                 </div>
 
-                <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-[#1F2F2C] space-y-2">
+                <div className="pt-3.5 mt-3.5 border-t border-purple-100 dark:border-purple-900/40 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                     {offer.validUntil ? (
                       <span className="inline-flex items-center gap-1">
-                        <CalendarClock className="w-3.5 h-3.5" />
+                        <CalendarClock className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                         মেয়াদ: {offer.validUntil}
                       </span>
                     ) : (
@@ -398,7 +429,7 @@ export function OffersView({
                       <button
                         type="button"
                         onClick={() => void handleCopyPromo(offer.promoCode!)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-teal-600/70 text-teal-800 dark:text-teal-300 font-bold"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-fuchsia-500/80 bg-fuchsia-50/70 dark:bg-fuchsia-950/30 text-purple-800 dark:text-fuchsia-200 font-bold"
                       >
                         {copiedCode === offer.promoCode ? (
                           <Check className="w-3 h-3" />
@@ -414,13 +445,13 @@ export function OffersView({
                     <button
                       type="button"
                       onClick={() => onSelectOffer(offer)}
-                      className="btn-cta-hover flex-1 min-h-[38px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold"
+                      className="btn-cta-hover flex-1 min-h-[38px] px-3 rounded-xl bg-gradient-to-r from-purple-700 to-fuchsia-600 hover:from-purple-800 hover:to-fuchsia-700 text-white text-xs font-bold shadow-xs"
                     >
                       বিস্তারিত দেখুন
                     </button>
-                    {isAdmin && !offer.isSample && (
+                    {isAdmin && (
                       <>
-                        {offer.status === 'pending' && (
+                        {!offer.isSample && offer.status === 'pending' && (
                           <button
                             type="button"
                             onClick={() => void onApproveOffer(offer)}
@@ -430,6 +461,14 @@ export function OffersView({
                             <Check className="w-4 h-4" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openEditOffer(offer)}
+                          className="min-h-[38px] px-2.5 rounded-xl border border-amber-300 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                          title="এডিট করুন"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => void onToggleTickerPin(offer)}
@@ -445,7 +484,7 @@ export function OffersView({
                         <button
                           type="button"
                           onClick={() => void onDeleteOffer(offer.id)}
-                          className="min-h-[38px] px-2.5 rounded-xl border border-rose-300 text-rose-600 hover:bg-rose-50"
+                          className="min-h-[38px] px-2.5 rounded-xl border border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                           title="মুছুন"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -483,7 +522,7 @@ export function OffersView({
                     {OFFER_BADGE_LABELS[activeOffer.badge]}
                   </span>
                   {activeOffer.isPaid && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-300">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 dark:text-purple-300">
                       <BadgeCheck className="w-3.5 h-3.5" />
                       পেইড / ভেরিফাইড অফার
                     </span>
@@ -507,11 +546,11 @@ export function OffersView({
 
             <div className="p-5 space-y-4">
               {(activeOffer.offerFee !== undefined || activeOffer.originalFee || activeOffer.promoCode) && (
-                <div className="rounded-2xl bg-teal-50 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">অফার মূল্য</p>
+                    <p className="text-[11px] text-purple-700 dark:text-purple-300 font-semibold">অফার মূল্য</p>
                     <div className="flex items-baseline gap-2 tabular-nums">
-                      <span className="text-xl font-extrabold text-teal-800 dark:text-teal-300">
+                      <span className="text-xl font-extrabold text-purple-900 dark:text-purple-200">
                         {activeOffer.offerFee === 0
                           ? 'সম্পূর্ণ ফ্রি!'
                           : formatTaka(activeOffer.offerFee ?? activeOffer.originalFee)}
@@ -529,7 +568,7 @@ export function OffersView({
                     <button
                       type="button"
                       onClick={() => void handleCopyPromo(activeOffer.promoCode!)}
-                      className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#0F1817] border border-dashed border-teal-600 text-teal-800 dark:text-teal-300 text-xs font-extrabold inline-flex items-center gap-1.5"
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#191326] border border-dashed border-fuchsia-600 text-purple-800 dark:text-fuchsia-200 text-xs font-extrabold inline-flex items-center gap-1.5"
                     >
                       {copiedCode === activeOffer.promoCode ? (
                         <Check className="w-4 h-4" />
@@ -557,7 +596,7 @@ export function OffersView({
                 {activeOffer.phone && (
                   <a
                     href={`tel:${activeOffer.phone.replace(/\s+/g, '')}`}
-                    className="btn-cta-hover flex-1 min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                    className="btn-cta-hover flex-1 min-h-[44px] px-4 rounded-xl bg-gradient-to-r from-purple-700 to-fuchsia-600 hover:from-purple-800 hover:to-fuchsia-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <Phone className="w-4 h-4" />
                     কল করুন
@@ -585,7 +624,7 @@ export function OffersView({
                       onSelectOffer(null);
                       onOpenInstitution(id);
                     }}
-                    className="w-full min-h-[42px] px-4 rounded-xl border border-teal-600 text-teal-800 dark:text-teal-300 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-teal-50 dark:hover:bg-teal-950/35"
+                    className="w-full min-h-[42px] px-4 rounded-xl border border-purple-500 text-purple-800 dark:text-purple-200 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-purple-50 dark:hover:bg-purple-950/35"
                   >
                     <Building2 className="w-4 h-4" />
                     প্রতিষ্ঠানের সম্পূর্ণ তথ্য ও ব্যাচ দেখুন
@@ -622,11 +661,18 @@ export function OffersView({
           >
             <div className="sticky top-0 z-10 px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330] flex items-center justify-between">
               <h3 className="text-base font-bold">
-                {isAdmin ? 'নতুন অফার / নোটিশ প্রকাশ করুন' : 'অফার পোস্ট করার আবেদন'}
+                {editingOffer
+                  ? 'অফার / নোটিশ এডিট করুন'
+                  : isAdmin
+                  ? 'নতুন অফার / নোটিশ প্রকাশ করুন'
+                  : 'অফার পোস্ট করার আবেদন'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddForm(false)}
+                onClick={() => {
+                  setShowAddForm(false);
+                  setEditingOffer(null);
+                }}
                 className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
               >
                 <X className="w-5 h-5" />
@@ -724,7 +770,7 @@ export function OffersView({
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
                   placeholder="শর্তাবলী, ব্যাচের সুবিধা, ক্লাস সংখ্যা..."
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full rounded-xl border border-purple-200 dark:border-purple-900/60 bg-white dark:bg-[#161022] px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-600"
                 />
               </div>
 
@@ -807,7 +853,7 @@ export function OffersView({
                       type="checkbox"
                       checked={isPaid}
                       onChange={(e) => setIsPaid(e.target.checked)}
-                      className="w-4 h-4 accent-teal-700"
+                      className="w-4 h-4 accent-purple-700"
                     />
                     পেইড / স্পন্সরড ব্যাজ দেখান
                   </label>
@@ -840,7 +886,7 @@ export function OffersView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] px-5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-bold"
+                  className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-purple-700 to-fuchsia-600 hover:from-purple-800 hover:to-fuchsia-700 disabled:opacity-60 text-white text-sm font-bold shadow-xs"
                 >
                   {saving ? 'সংরক্ষণ হচ্ছে...' : isAdmin ? 'প্রকাশ করুন' : 'আবেদন জমা দিন'}
                 </button>

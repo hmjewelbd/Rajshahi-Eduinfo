@@ -108,10 +108,10 @@ export function PaperFoldersPanel({
   }
 
   return (
-    <div className="no-print rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4 space-y-3.5">
+    <div className="no-print rounded-2xl border border-blue-100 dark:border-blue-900/50 bg-white dark:bg-[#0D1626] p-4 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <FolderOpen className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
+          <FolderOpen className="w-4 h-4 text-blue-700 dark:text-blue-300 shrink-0" />
           <h3 className="text-sm font-bold">
             প্রতিষ্ঠান ফোল্ডার ও ব্যাকআপ ({toBengaliDigits(folders.length)})
           </h3>
@@ -120,7 +120,7 @@ export function PaperFoldersPanel({
           <button
             type="button"
             onClick={() => setShowNewFolder((v) => !v)}
-            className="min-h-[34px] px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+            className="min-h-[34px] px-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center gap-1"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             নতুন ফোল্ডার
@@ -170,7 +170,7 @@ export function PaperFoldersPanel({
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder="প্রতিষ্ঠানের নাম (যেমন: পদ্মা কোচিং সেন্টার)"
-            className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600"
+            className="w-full min-h-[40px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
           <input
             type="text"
@@ -178,7 +178,7 @@ export function PaperFoldersPanel({
             value={newFolderNote}
             onChange={(e) => setNewFolderNote(e.target.value)}
             placeholder="ঠিকানা বা নোট (ঐচ্ছিক)"
-            className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600"
+            className="w-full min-h-[38px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-3 text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
           <div className="flex justify-end gap-2">
             <button
@@ -190,7 +190,7 @@ export function PaperFoldersPanel({
             </button>
             <button
               type="submit"
-              className="min-h-[34px] px-3.5 rounded-lg bg-teal-700 text-white text-xs font-semibold"
+              className="min-h-[34px] px-3.5 rounded-lg bg-blue-700 text-white text-xs font-semibold"
             >
               তৈরি করুন
             </button>
@@ -205,8 +205,8 @@ export function PaperFoldersPanel({
           onClick={() => onSelectFolder('')}
           className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
             activeFolderId === ''
-              ? 'bg-teal-700 text-white'
-              : 'bg-slate-100 dark:bg-[#0F1817] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1C2B28]'
+              ? 'bg-blue-700 text-white'
+              : 'bg-blue-50/70 dark:bg-blue-950/35 text-blue-900 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/50'
           }`}
         >
           সকল ({toBengaliDigits(savedPapers.length)})
@@ -225,8 +225,8 @@ export function PaperFoldersPanel({
               onClick={() => onSelectFolder(folder.id)}
               className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 max-w-full transition-colors ${
                 active
-                  ? 'bg-teal-700 text-white'
-                  : 'bg-slate-100 dark:bg-[#0F1817] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1C2B28]'
+                  ? 'bg-blue-700 text-white'
+                  : 'bg-blue-50/70 dark:bg-blue-950/35 text-blue-900 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/50'
               }`}
             >
               <Folder className="w-3.5 h-3.5 shrink-0" />
@@ -253,7 +253,7 @@ export function PaperFoldersPanel({
               <button
                 type="button"
                 onClick={() => setShowAddLink((v) => !v)}
-                className="min-h-[30px] px-2 rounded-lg border border-teal-600/50 text-teal-700 dark:text-teal-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                className="min-h-[30px] px-2 rounded-lg border border-blue-600/50 text-blue-700 dark:text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1"
               >
                 <Plus className="w-3 h-3" />
                 ড্রাইভ লিংক
@@ -301,7 +301,7 @@ export function PaperFoldersPanel({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[30px] px-3 rounded-lg bg-teal-700 text-white text-[11px] font-semibold"
+                  className="min-h-[30px] px-3 rounded-lg bg-blue-700 text-white text-[11px] font-semibold"
                 >
                   লিংক যুক্ত করুন
                 </button>
@@ -320,7 +320,7 @@ export function PaperFoldersPanel({
                     href={lnk.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-300 font-semibold hover:underline truncate"
+                    className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-300 font-semibold hover:underline truncate"
                   >
                     <Link2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{lnk.label}</span>
@@ -331,7 +331,7 @@ export function PaperFoldersPanel({
                       type="button"
                       onClick={() => handleCopyLink(lnk)}
                       aria-label="লিংক কপি করুন"
-                      className="p-1 text-slate-500 hover:text-teal-700"
+                      className="p-1 text-slate-500 hover:text-blue-700"
                     >
                       {copiedId === lnk.id ? (
                         <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -372,7 +372,7 @@ export function PaperFoldersPanel({
               <button
                 type="button"
                 onClick={() => onLoadPaper(sp)}
-                className="text-left min-w-0 flex-1 hover:text-teal-700 dark:hover:text-teal-300"
+                className="text-left min-w-0 flex-1 hover:text-blue-700 dark:hover:text-blue-300"
               >
                 <p className="text-xs font-semibold truncate">{sp.title}</p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">

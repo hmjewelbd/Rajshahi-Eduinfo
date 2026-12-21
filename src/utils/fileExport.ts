@@ -10,6 +10,16 @@ export function isNativeCapacitor(): boolean {
   return proto === 'capacitor:' || proto === 'ionic:' || proto === 'file:';
 }
 
+export function isEmbeddedWebView(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /; wv\)/i.test(ua) ||
+    /\b(FBAN|FBAV|Instagram|Line|MicroMessenger|wv)\b/i.test(ua) ||
+    (isNativeCapacitor() && /Android/i.test(ua))
+  );
+}
+
 export async function saveBlobFile(
   blob: Blob,
   filename: string,

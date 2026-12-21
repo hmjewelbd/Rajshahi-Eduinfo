@@ -888,6 +888,10 @@ async function startServer() {
         },
       })
     );
+    // Never return index.html for missing hashed JS/CSS chunks (prevents white-screen MIME errors)
+    app.use(['/assets', '/src'], (_req, res) => {
+      res.status(404).end();
+    });
     app.get('*', (_req, res) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
@@ -895,6 +899,14 @@ async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const enableHmr = process.env.ENABLE_HMR === 'true';
+
+    // Always bypass browser HTTP cache for HTML entry points in dev/preview
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && (req.path === '/' || req.path.endsWith('.html'))) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      next();
+    });
 
     // Heal browsers that previously registered sw.js or dev-sw.js during dev/preview
     app.get(['/sw.js', '/dev-sw.js'], (_req, res) => {
@@ -910,9 +922,7 @@ async function startServer() {
           '      const keys = await caches.keys();',
           '      await Promise.all(keys.map((k) => caches.delete(k)));',
           '    } catch {}',
-          '    await self.registration.unregister();',
-          '    const clients = await self.clients.matchAll({ type: "window" });',
-          '    for (const c of clients) { try { c.navigate(c.url); } catch {} }',
+          '    try { await self.registration.unregister(); } catch {}',
           '  })());',
           '});',
         ].join('\n')

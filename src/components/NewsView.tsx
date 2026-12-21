@@ -244,7 +244,7 @@ export function NewsView({
   }
 
   const inputCls =
-    'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[44px] rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-[#1E1015] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-600';
 
   const readerTextClass =
     readerScale === 0
@@ -256,28 +256,30 @@ export function NewsView({
   return (
     <section className="space-y-6">
       {/* Editorial Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-slate-900 text-white min-h-[190px] flex items-end">
+      <div className="relative overflow-hidden rounded-3xl bg-rose-950 text-white min-h-[190px] flex items-end border border-rose-500/30 shadow-lg">
         <img
           src={IMAGE_ASSETS.news}
           alt="রাজশাহী শিক্ষা সংবাদ পোর্টাল"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-cover opacity-55"
+          className="absolute inset-0 h-full w-full object-cover opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-[#4C0519]/92 via-[#881337]/72 to-[#BE123C]/40" />
         <div className="relative z-10 p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-4 w-full">
           <div className="space-y-1.5 max-w-2xl">
-            <p className="text-xs font-semibold text-amber-300">শিক্ষা সংবাদ পোর্টাল</p>
+            <p className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-300/20 border border-amber-300/40 text-xs font-bold text-amber-200">
+              শিক্ষা সংবাদ পোর্টাল
+            </p>
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-balance">
               ভর্তি, রুটিন, ফলাফল, বৃত্তি ও ক্যাম্পাসের সর্বশেষ খবর
             </h2>
-            <p className="text-sm text-white/85">
+            <p className="text-sm text-rose-50/90">
               রাজশাহী অঞ্চল ও সারাদেশের শিক্ষাসংক্রান্ত গুরুত্বপূর্ণ আপডেট — প্রতিটি সংবাদে চিত্র ও সহজ অনুসন্ধান সুবিধা।
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-rose-900 hover:bg-rose-50 text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 shadow"
           >
             <Plus className="w-4 h-4" />
             নিউজ প্রকাশ করুন
@@ -286,24 +288,24 @@ export function NewsView({
       </div>
 
       {/* Modern Smart Search + Quick Terms + Sort Bar */}
-      <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4 space-y-3">
+      <div className="rounded-2xl border border-rose-100 dark:border-rose-900/45 bg-white dark:bg-[#1E1015] p-4 space-y-3 shadow-xs">
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-rose-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="শিরোনাম, বিষয়, ভর্তি, রুটিন, রুয়েট, বৃত্তি বা যেকোনো শব্দ লিখুন..."
               aria-label="শিক্ষা সংবাদ খুঁজুন"
-              className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:bg-white dark:focus:bg-[#131E1C]"
+              className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-[#140B0E] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-600 focus:bg-white dark:focus:bg-[#1E1015]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="সার্চ মুছুন"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-200 dark:hover:bg-[#1E2E2B]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:bg-rose-100 dark:hover:bg-rose-950/60"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -313,7 +315,7 @@ export function NewsView({
             aria-label="সংবাদ সাজানোর ক্রম"
             value={sortMode}
             onChange={(e) => setSortMode(e.target.value as SortMode)}
-            className="min-h-[46px] sm:w-44 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            className="min-h-[46px] sm:w-44 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-[#140B0E] px-3 text-sm font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-rose-600"
           >
             <option value="newest">সর্বশেষ প্রথমে</option>
             <option value="oldest">পুরাতন প্রথমে</option>
@@ -331,10 +333,10 @@ export function NewsView({
                 key={term}
                 type="button"
                 onClick={() => setSearchQuery(active ? '' : term)}
-                className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
                   active
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-slate-100 dark:bg-[#0F1817] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1D2D2A]'
+                    ? 'bg-gradient-to-r from-rose-700 to-pink-600 text-white'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50'
                 }`}
               >
                 {term}
@@ -363,10 +365,10 @@ export function NewsView({
               key={tab.id}
               type="button"
               onClick={() => setSelectedCategory(tab.id)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 tabular-nums transition-colors ${
                 isActive
-                  ? 'bg-teal-700 text-white'
-                  : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A2825]'
+                  ? 'bg-gradient-to-r from-rose-700 to-pink-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-[#1E1015] border border-rose-200/80 dark:border-rose-900/50 text-rose-900 dark:text-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/40'
               }`}
             >
               {tab.label} ({toBengaliDigits(categoryCounts[tab.id] || 0)})
@@ -389,7 +391,7 @@ export function NewsView({
               setSelectedCategory('all');
               setSearchQuery('');
             }}
-            className="font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap"
+            className="font-semibold text-rose-700 dark:text-rose-300 hover:underline whitespace-nowrap"
           >
             ফিল্টার মুছে ফেলুন
           </button>
@@ -398,8 +400,8 @@ export function NewsView({
 
       {/* Empty State */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-10 text-center space-y-3">
-          <Newspaper className="w-9 h-9 mx-auto text-slate-400" />
+        <div className="rounded-2xl border border-rose-100 dark:border-rose-900/45 bg-white dark:bg-[#1E1015] p-10 text-center space-y-3">
+          <Newspaper className="w-9 h-9 mx-auto text-rose-400" />
           <p className="font-semibold text-slate-800 dark:text-slate-100">
             কোনো সংবাদ খুঁজে পাওয়া যায়নি
           </p>
@@ -412,7 +414,7 @@ export function NewsView({
               setSelectedCategory('all');
               setSearchQuery('');
             }}
-            className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+            className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-xs font-bold"
           >
             সব সংবাদ দেখুন
           </button>
@@ -426,9 +428,9 @@ export function NewsView({
                 setConfirmDeleteId(null);
                 setActiveArticle(leadArticle);
               }}
-              className="group cursor-pointer overflow-hidden rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] grid grid-cols-1 lg:grid-cols-12 items-stretch hover:border-teal-500/60 transition-colors"
+              className="group cursor-pointer overflow-hidden rounded-2xl border border-rose-100 dark:border-rose-900/45 bg-white dark:bg-[#1E1015] grid grid-cols-1 lg:grid-cols-12 items-stretch hover:border-rose-400/80 shadow-xs hover:shadow-md transition-all"
             >
-              <div className="lg:col-span-6 overflow-hidden bg-slate-100 dark:bg-[#0F1817] aspect-[4/3] lg:aspect-auto">
+              <div className="lg:col-span-6 overflow-hidden bg-rose-50 dark:bg-[#140B0E] aspect-[4/3] lg:aspect-auto">
                 <NewsThumb
                   article={leadArticle}
                   broken={!!brokenImages[leadArticle.id]}
@@ -438,7 +440,7 @@ export function NewsView({
               </div>
               <div className="lg:col-span-6 p-6 md:p-8 flex flex-col justify-center space-y-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                  <span className="font-bold text-rose-700 dark:text-rose-300">
                     প্রধান সংবাদ
                   </span>
                   <span aria-hidden="true">·</span>
@@ -452,17 +454,17 @@ export function NewsView({
                     </>
                   )}
                 </div>
-                <h3 className="text-2xl md:text-[26px] font-bold leading-snug text-slate-900 dark:text-slate-100 text-balance">
+                <h3 className="text-2xl md:text-[26px] font-bold leading-snug text-slate-900 dark:text-slate-100 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors text-balance">
                   {leadArticle.title}
                 </h3>
                 <p className="text-sm md:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
                   {leadArticle.excerpt}
                 </p>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-[#1E2E2B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-500 dark:text-slate-400 border-t border-rose-100 dark:border-rose-900/35">
                   <span>
                     {leadArticle.source} · {toBengaliDigits(estimateReadMinutes(leadArticle.body))} মিনিট পড়া
                   </span>
-                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                  <span className="font-bold text-rose-700 dark:text-rose-300">
                     বিস্তারিত পড়ুন →
                   </span>
                 </div>
@@ -479,9 +481,9 @@ export function NewsView({
                   setConfirmDeleteId(null);
                   setActiveArticle(art);
                 }}
-                className="group cursor-pointer overflow-hidden rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex flex-col hover:border-teal-500/60 transition-colors"
+                className="group cursor-pointer overflow-hidden rounded-2xl border border-rose-100 dark:border-rose-900/45 bg-white dark:bg-[#1E1015] flex flex-col hover:border-rose-400/80 shadow-xs hover:shadow-md transition-all"
               >
-                <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-[#0F1817]">
+                <div className="aspect-[4/3] w-full overflow-hidden bg-rose-50 dark:bg-[#140B0E]">
                   <NewsThumb
                     article={art}
                     broken={!!brokenImages[art.id]}
@@ -491,7 +493,7 @@ export function NewsView({
                 </div>
                 <div className="p-4 flex flex-col flex-1 gap-2">
                   <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="font-semibold text-teal-700 dark:text-teal-300">
+                    <span className="font-bold text-rose-700 dark:text-rose-300">
                       {NEWS_LABELS[art.category]}
                     </span>
                     {art.publishedLabel && (
@@ -501,15 +503,15 @@ export function NewsView({
                       </>
                     )}
                   </div>
-                  <h3 className="text-[16px] font-bold leading-snug text-slate-900 dark:text-slate-100 line-clamp-2">
+                  <h3 className="text-[16px] font-bold leading-snug text-slate-900 dark:text-slate-100 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors line-clamp-2">
                     {art.title}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 flex-1">
                     {art.excerpt}
                   </p>
-                  <div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-slate-100 dark:border-[#1E2E2B] text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-rose-100/80 dark:border-rose-900/35 text-xs text-slate-500 dark:text-slate-400">
                     <span className="truncate">{art.source}</span>
-                    <span className="font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap shrink-0">
+                    <span className="font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0">
                       পড়ুন →
                     </span>
                   </div>
@@ -621,7 +623,7 @@ export function NewsView({
                       href={activeArticle.externalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[40px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       মূল সূত্র দেখুন
@@ -630,6 +632,7 @@ export function NewsView({
                 </div>
 
                 {(activeArticle.id.startsWith('local-') ||
+                  (isAdmin && activeArticle.isSample) ||
                   (!activeArticle.isSample &&
                     user &&
                     (activeArticle.authorId === user.uid || isAdmin))) && (
@@ -684,7 +687,7 @@ export function NewsView({
                           setConfirmDeleteId(null);
                           setActiveArticle(rel);
                         }}
-                        className="group text-left rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden hover:border-teal-500/60 transition-colors bg-slate-50 dark:bg-[#0F1817]"
+                        className="group text-left rounded-xl border border-rose-100 dark:border-rose-900/45 overflow-hidden hover:border-rose-400 transition-colors bg-rose-50/40 dark:bg-[#140B0E]"
                       >
                         <div className="aspect-[16/10] w-full overflow-hidden">
                           <NewsThumb
@@ -695,7 +698,7 @@ export function NewsView({
                           />
                         </div>
                         <div className="p-2.5 space-y-1">
-                          <p className="text-[11px] text-teal-700 dark:text-teal-300 font-semibold">
+                          <p className="text-[11px] text-rose-700 dark:text-rose-300 font-bold">
                             {NEWS_LABELS[rel.category]}
                           </p>
                           <p className="text-xs font-bold leading-snug line-clamp-2 text-slate-900 dark:text-slate-100">
@@ -806,7 +809,7 @@ export function NewsView({
                   maxLength={8000}
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full rounded-xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-[#1E1015] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-rose-600"
                 />
               </div>
               <div>
@@ -836,7 +839,7 @@ export function NewsView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] px-6 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold"
+                  className="min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-sm font-bold"
                 >
                   {saving ? 'প্রকাশ হচ্ছে...' : 'প্রকাশ করুন'}
                 </button>

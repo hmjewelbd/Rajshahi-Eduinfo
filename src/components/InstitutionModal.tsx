@@ -330,7 +330,7 @@ export function InstitutionModal({
               <span className="font-semibold tabular-nums">{institution.whatsapp || institution.phone}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {!institution.isSample && isAdmin && (
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => {

@@ -271,34 +271,36 @@ export function NotesView({
   }
 
   const inputCls =
-    'w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600';
+    'w-full min-h-[44px] rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#0D1A13] px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600';
 
   return (
     <>
       <section className="no-print space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-slate-900 text-white min-h-[180px] flex items-end">
+      <div className="relative overflow-hidden rounded-3xl bg-emerald-950 text-white min-h-[180px] flex items-end border border-emerald-500/30 shadow-lg">
         <img
           src={IMAGE_ASSETS.notes}
           alt="লেকচার শীট ও নোটস লাইব্রেরি"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full object-cover opacity-55"
+          className="absolute inset-0 h-full w-full object-cover opacity-50"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/20" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-[#052E16]/92 via-[#065F46]/70 to-[#15803D]/35" />
         <div className="relative z-10 p-6 md:p-8 flex flex-col md:flex-row md:items-end justify-between gap-4 w-full">
           <div className="space-y-1.5 max-w-xl">
-            <p className="text-xs font-semibold text-teal-300">শ্রেণিভিত্তিক শিক্ষা ভান্ডার</p>
+            <p className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-xs font-bold text-emerald-200">
+              শ্রেণিভিত্তিক শিক্ষা ভান্ডার
+            </p>
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
               লেকচার শীট, বই ও হ্যান্ডনোট লাইব্রেরি
             </h2>
-            <p className="text-sm text-white/85">
+            <p className="text-sm text-emerald-50/90">
               ৬ষ্ঠ থেকে বিশ্ববিদ্যালয় ভর্তি পর্যন্ত প্রয়োজনীয় নোটস, সাজেশন ও লেকচার শীট পড়ুন, ডাউনলোড করুন বা নিজস্ব নোট যুক্ত করুন।
             </p>
           </div>
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-400 hover:to-green-400 text-slate-950 text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow"
           >
             <Plus className="w-4 h-4" />
             নোট / শীট আপলোড করুন
@@ -310,20 +312,20 @@ export function NotesView({
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="বিষয়, অধ্যায় বা নোটের নাম খুঁজুন..."
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-emerald-200 dark:border-emerald-900/55 bg-white dark:bg-[#0D1A13] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <select
             value={selectedClass}
             onChange={(e) => setSelectedClass(e.target.value)}
             aria-label="শ্রেণি নির্বাচন করুন"
-            className="min-h-[44px] sm:w-56 rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+            className="min-h-[44px] sm:w-56 rounded-xl border border-emerald-200 dark:border-emerald-900/55 bg-white dark:bg-[#0D1A13] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             {CLASS_LEVELS.map((cl) => (
               <option key={cl} value={cl}>
@@ -348,10 +350,10 @@ export function NotesView({
               key={tab.id}
               type="button"
               onClick={() => setSelectedType(tab.id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                 selectedType === tab.id
-                  ? 'bg-teal-700 text-white'
-                  : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1A2825]'
+                  ? 'bg-gradient-to-r from-emerald-700 to-green-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-[#0D1A13] border border-emerald-200/80 dark:border-emerald-900/50 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
               }`}
             >
               {tab.label}
@@ -379,11 +381,11 @@ export function NotesView({
           {filteredNotes.map((note) => (
             <article
               key={note.id}
-              className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-5 flex flex-col justify-between gap-4 hover:border-teal-500/60 dark:hover:border-teal-500/50 transition-colors"
+              className="rounded-2xl border border-emerald-100 dark:border-emerald-900/45 bg-white dark:bg-[#0D1A13] p-5 flex flex-col justify-between gap-4 hover:border-emerald-500/70 dark:hover:border-emerald-500/60 shadow-xs hover:shadow-md transition-all"
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
                     {MATERIAL_LABELS[note.materialType]}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -401,7 +403,7 @@ export function NotesView({
                 )}
               </div>
 
-              <div className="pt-3 border-t border-slate-100 dark:border-[#1F2F2C] space-y-2.5">
+              <div className="pt-3 border-t border-emerald-100/80 dark:border-emerald-900/35 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="truncate">{note.authorName || 'শিক্ষক'}</span>
                   {note.resourceUrl && (
@@ -409,7 +411,7 @@ export function NotesView({
                       href={note.resourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-teal-700 dark:text-teal-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
+                      className="text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
                     >
                       <ExternalLink className="w-3 h-3" />
                       ড্রাইভ লিংক
@@ -420,7 +422,7 @@ export function NotesView({
                   <button
                     type="button"
                     onClick={() => setActiveNote(note)}
-                    className="btn-cta-hover min-h-[36px] px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors"
+                    className="btn-cta-hover min-h-[36px] px-2.5 rounded-lg bg-gradient-to-r from-emerald-700 to-green-600 hover:from-emerald-800 hover:to-green-700 text-white text-[11px] font-bold transition-colors"
                   >
                     পড়ুন
                   </button>
@@ -561,6 +563,7 @@ export function NotesView({
               </div>
 
               {(activeNote.id.startsWith('local-') ||
+                (isAdmin && activeNote.isSample) ||
                 (!activeNote.isSample && user && (activeNote.uploaderId === user.uid || isAdmin))) && (
                 <button
                   type="button"
@@ -702,7 +705,7 @@ export function NotesView({
                     <label className="text-xs font-semibold">
                       ফাইল নির্বাচন করুন অথবা নোটের লেখা লিখুন
                     </label>
-                    <label className="cursor-pointer min-h-[44px] px-4 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors">
+                    <label className="cursor-pointer min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors">
                       <Upload className="w-4 h-4 shrink-0" />
                       ফাইল বাছুন (.txt, .md, .csv, PDF, ছবি)
                       <input
@@ -714,7 +717,7 @@ export function NotesView({
                     </label>
                   </div>
                   {pickedFileInfo && (
-                    <p className="text-xs text-teal-800 dark:text-teal-200 bg-teal-50/80 dark:bg-teal-950/40 rounded-xl px-3 py-2">
+                    <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-50/80 dark:bg-emerald-950/40 rounded-xl px-3 py-2">
                       {pickedFileInfo}
                     </p>
                   )}
@@ -724,7 +727,7 @@ export function NotesView({
                     value={contentText}
                     onChange={(e) => setContentText(e.target.value)}
                     placeholder="এখানে আপনার লেকচার নোট, সূত্রাবলি বা সাজেশন পেস্ট করুন..."
-                    className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#0D1A13] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
               </div>
@@ -746,7 +749,7 @@ export function NotesView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] px-6 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold"
+                  className="min-h-[44px] px-6 py-2 rounded-xl bg-gradient-to-r from-emerald-700 to-green-600 hover:from-emerald-800 hover:to-green-700 disabled:opacity-60 text-white text-sm font-bold"
                 >
                   {saving ? 'আপলোড হচ্ছে...' : 'প্রকাশ করুন'}
                 </button>

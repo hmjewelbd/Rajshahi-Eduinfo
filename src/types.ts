@@ -611,7 +611,20 @@ export const SUPPORT_STATUS_LABELS: Record<SupportChatStatus, string> = {
 };
 
 export const ADMIN_EMAIL = 'rajeduhub3821@gmail.com';
+export const LEGACY_ADMIN_EMAILS: readonly string[] = ['hmjewelbd@gmail.com'];
 export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
+
+export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteSettings {
+  const merged: SiteSettings = {
+    ...DEFAULT_SITE_SETTINGS,
+    ...(raw || {}),
+  };
+  const email = (merged.supportEmail || '').trim().toLowerCase();
+  if (!email || LEGACY_ADMIN_EMAILS.includes(email)) {
+    merged.supportEmail = ADMIN_EMAIL;
+  }
+  return merged;
+}
 
 export function toBengaliDigits(value: number | string): string {
   const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -643,3 +656,51 @@ export function buildWhatsAppUrl(rawPhone?: string, text?: string): string {
   const query = text ? `?text=${encodeURIComponent(text)}` : '';
   return `https://wa.me/${normalized}${query}`;
 }
+
+export type SampleCategoryKey =
+  | 'institutions'
+  | 'offers'
+  | 'mess'
+  | 'food'
+  | 'notes'
+  | 'news';
+
+export interface SampleOverrides {
+  hiddenIds: Record<SampleCategoryKey, string[]>;
+  edited: {
+    institutions: Record<string, Partial<Institution>>;
+    offers: Record<string, Partial<OfferItem>>;
+    mess: Record<string, Partial<MessListing>>;
+    food: Record<string, Partial<FoodSpot>>;
+    notes: Record<string, Partial<StudyNote>>;
+    news: Record<string, Partial<NewsArticle>>;
+  };
+}
+
+export const EMPTY_SAMPLE_OVERRIDES: SampleOverrides = {
+  hiddenIds: {
+    institutions: [],
+    offers: [],
+    mess: [],
+    food: [],
+    notes: [],
+    news: [],
+  },
+  edited: {
+    institutions: {},
+    offers: {},
+    mess: {},
+    food: {},
+    notes: {},
+    news: {},
+  },
+};
+
+export const SAMPLE_CATEGORY_LABELS: Record<SampleCategoryKey, string> = {
+  institutions: 'নমুনা প্রতিষ্ঠান ও শিক্ষক',
+  offers: 'নমুনা অফার ও নোটিশ',
+  mess: 'নমুনা স্টুডেন্ট মেস',
+  food: 'নমুনা খাবার ও ফাস্টফুড',
+  notes: 'নমুনা নোটস ও শীট',
+  news: 'নমুনা শিক্ষা নিউজ',
+};
