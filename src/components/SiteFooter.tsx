@@ -143,6 +143,33 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
+                  onClick={() => onNavigateTab('offers')}
+                  className="hover:text-purple-300 transition-colors"
+                >
+                  • অফার, হট প্যাকেজ ও নোটিশ
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('mess')}
+                  className="hover:text-amber-300 transition-colors"
+                >
+                  • স্টুডেন্ট মেস ও হোস্টেল তথ্য
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('food')}
+                  className="hover:text-amber-300 transition-colors"
+                >
+                  • খাবার, ফাস্টফুড লোকেশন ও মেনু
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onNavigateTab('compare')}
                   className="hover:text-amber-300 transition-colors"
                 >

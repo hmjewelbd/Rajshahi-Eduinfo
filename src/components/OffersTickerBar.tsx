@@ -17,11 +17,11 @@ const BADGE_ICON: Record<OfferBadge, typeof Flame> = {
 };
 
 const BADGE_CHIP: Record<OfferBadge, string> = {
-  hot: 'bg-rose-500 text-white',
-  discount: 'bg-amber-400 text-slate-950',
-  package: 'bg-emerald-400 text-slate-950',
-  admission: 'bg-sky-400 text-slate-950',
-  notice: 'bg-white text-teal-950',
+  hot: 'bg-white text-purple-900',
+  discount: 'bg-fuchsia-200 text-purple-950',
+  package: 'bg-white/95 text-violet-900',
+  admission: 'bg-purple-200 text-purple-950',
+  notice: 'bg-amber-200 text-purple-950',
 };
 
 export function OffersTickerBar({ offers, isAdmin, onSelectOffer, onOpenOffersTab }: Props) {
@@ -32,40 +32,43 @@ export function OffersTickerBar({ offers, isAdmin, onSelectOffer, onOpenOffersTa
       (o.isPinnedTicker || o.isPaid)
   );
 
-  const list = tickerItems.length > 0 ? tickerItems : offers.slice(0, 4);
+  const list = tickerItems.length > 0 ? tickerItems : offers.slice(0, 5);
   if (list.length === 0) return null;
 
-  // Repeat list twice so CSS translate3d(-50%) creates a seamless infinite loop
+  // Repeat list twice so CSS translate3d(0) -> translate3d(-50%) scrolls seamlessly right-to-left
   const looped = [...list, ...list];
 
   return (
     <div
-      className={`no-print relative overflow-hidden border-b text-white ${
+      className={`no-print relative overflow-hidden border-b text-white shadow-sm ${
         isAdmin
-          ? 'bg-gradient-to-r from-[#2D1F0D] via-[#3B2609] to-[#1D1710] border-amber-500/40'
-          : 'bg-gradient-to-r from-[#073E38] via-[#0A5A51] to-[#0B3B46] border-teal-500/30'
+          ? 'bg-gradient-to-r from-[#3B0764] via-[#5B21B6] to-[#4C1D95] border-amber-400/55'
+          : 'bg-gradient-to-r from-[#4C1D95] via-[#6D28D9] to-[#5B21B6] border-purple-300/35'
       }`}
     >
-      <div className="max-w-7xl mx-auto flex items-center h-9 sm:h-10">
-        {/* Left live label */}
+      <div className="max-w-7xl mx-auto flex items-center h-10 sm:h-11">
+        {/* Left distinct white/purple live label */}
         <button
           type="button"
           onClick={onOpenOffersTab}
-          className="relative z-10 shrink-0 h-full px-3 sm:px-4 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-md"
+          className="relative z-20 shrink-0 h-full px-3 sm:px-4 bg-white hover:bg-purple-50 text-purple-900 text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-[4px_0_14px_rgba(46,16,101,0.35)]"
         >
           <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-600 opacity-85" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-700" />
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-fuchsia-500 opacity-80" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-purple-700" />
           </span>
           <span className="whitespace-nowrap">অফার ও নোটিশ</span>
         </button>
 
-        {/* Scrolling viewport */}
-        <div className="reh-ticker-viewport relative flex-1 overflow-hidden h-full flex items-center">
-          <div className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-[#073E38] to-transparent z-10" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#0B3B46] to-transparent z-10" />
+        {/* Slow right-to-left scrolling viewport */}
+        <div
+          className="reh-ticker-viewport relative flex-1 overflow-hidden h-full flex items-center"
+          aria-label="চলমান অফার ও নোটিশ"
+        >
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-[#4C1D95] to-transparent z-10" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#5B21B6] to-transparent z-10" />
 
-          <div className="reh-ticker-track items-center gap-5 sm:gap-7 pl-4">
+          <div className="reh-ticker-track items-center gap-4 sm:gap-6 pl-5">
             {looped.map((offer, idx) => {
               const Icon = BADGE_ICON[offer.badge] || Flame;
               const chipCls = BADGE_CHIP[offer.badge] || BADGE_CHIP.hot;
@@ -74,18 +77,20 @@ export function OffersTickerBar({ offers, isAdmin, onSelectOffer, onOpenOffersTa
                   key={`${offer.id}-${idx}`}
                   type="button"
                   onClick={() => onSelectOffer(offer)}
-                  className="group shrink-0 inline-flex items-center gap-2 py-1 px-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] sm:text-xs font-medium text-white whitespace-nowrap transition-colors"
+                  className="group shrink-0 inline-flex items-center gap-2 py-1 px-3 rounded-full bg-white/14 hover:bg-white/25 border border-white/25 text-[11px] sm:text-xs font-medium text-white whitespace-nowrap transition-all"
                 >
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${chipCls}`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold leading-none shadow-xs ${chipCls}`}
                   >
                     <Icon className="w-2.5 h-2.5" />
                     {OFFER_BADGE_LABELS[offer.badge]}
                   </span>
-                  <span className="font-semibold group-hover:text-amber-200 transition-colors">
+                  <span className="font-semibold text-white group-hover:text-purple-100 transition-colors">
                     {offer.title}
                   </span>
-                  <span className="text-white/65 hidden md:inline">· {offer.institutionName}</span>
+                  <span className="text-purple-100/80 hidden md:inline">
+                    · {offer.institutionName}
+                  </span>
                 </button>
               );
             })}
@@ -96,7 +101,7 @@ export function OffersTickerBar({ offers, isAdmin, onSelectOffer, onOpenOffersTa
         <button
           type="button"
           onClick={onOpenOffersTab}
-          className="relative z-10 hidden sm:inline-flex shrink-0 h-full px-3 items-center gap-1 text-[11px] font-bold text-amber-200 hover:text-white border-l border-white/15 whitespace-nowrap"
+          className="relative z-20 hidden sm:inline-flex shrink-0 h-full px-3.5 items-center gap-1 text-[11px] font-bold bg-white/12 hover:bg-white hover:text-purple-900 text-white border-l border-white/20 whitespace-nowrap transition-colors"
         >
           সব দেখুন
           <ChevronRight className="w-3.5 h-3.5" />

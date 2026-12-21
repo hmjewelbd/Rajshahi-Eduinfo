@@ -375,7 +375,78 @@ export const OFFER_BADGE_LABELS: Record<OfferBadge, string> = {
   notice: 'জরুরি নোটিশ',
 };
 
-export type AppTab = 'directory' | 'offers' | 'compare' | 'notes' | 'generator' | 'news';
+export type MessGender = 'male' | 'female' | 'coed';
+
+export interface MessListing {
+  id: string;
+  name: string;
+  gender: MessGender;
+  area: string;
+  address: string;
+  nearbyLandmark: string;
+  seatRentMin: number;
+  seatRentMax: number;
+  mealSystem: string;
+  avgMealRate?: number;
+  seatsAvailable?: string;
+  facilities: string[];
+  phone: string;
+  whatsapp?: string;
+  mapUrl?: string;
+  description: string;
+  isFeatured?: boolean;
+  isCustom?: boolean;
+}
+
+export const MESS_GENDER_LABELS: Record<MessGender, string> = {
+  male: 'ছাত্র মেস',
+  female: 'ছাত্রী মেস',
+  coed: 'হোস্টেল / আবাসিক',
+};
+
+export type FoodCategory = 'fastfood' | 'biriyani' | 'cafe' | 'street' | 'bengali';
+
+export interface FoodMenuItem {
+  name: string;
+  price: number;
+  note?: string;
+}
+
+export interface FoodSpot {
+  id: string;
+  name: string;
+  category: FoodCategory;
+  area: string;
+  address: string;
+  openHours: string;
+  avgBudget: string;
+  rating: number;
+  phone?: string;
+  mapUrl?: string;
+  specialty: string;
+  description: string;
+  menu: FoodMenuItem[];
+  isFeatured?: boolean;
+  isCustom?: boolean;
+}
+
+export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
+  fastfood: 'ফাস্টফুড',
+  biriyani: 'কাচ্চি ও বিরিয়ানি',
+  cafe: 'ক্যাফে ও কফি',
+  street: 'স্ট্রিট ফুড',
+  bengali: 'বাংলা খাবার',
+};
+
+export type AppTab =
+  | 'directory'
+  | 'offers'
+  | 'mess'
+  | 'food'
+  | 'compare'
+  | 'notes'
+  | 'generator'
+  | 'news';
 
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
   coaching: 'কোচিং সেন্টার',

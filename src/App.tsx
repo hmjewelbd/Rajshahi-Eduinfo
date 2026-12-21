@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -7,6 +7,8 @@ import {
   FileText,
   Flame,
   GitCompareArrows,
+  Home,
+  LayoutGrid,
   LogIn,
   MapPin,
   MessageCircle,
@@ -20,6 +22,7 @@ import {
   Star,
   Sun,
   UserCheck,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import {
@@ -94,24 +97,64 @@ import {
 import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
 import { checkActionCooldown } from './utils/security';
 import { isNativeCapacitor } from './utils/fileExport';
-import { InstitutionModal } from './components/InstitutionModal';
-import {
-  AddInstitutionModal,
-  type InstitutionFormMode,
-  type NewInstitutionInput,
-} from './components/AddInstitutionModal';
-import { CompareView } from './components/CompareView';
-import { NotesView, type NewNoteInput } from './components/NotesView';
+import type { InstitutionFormMode, NewInstitutionInput } from './components/AddInstitutionModal';
+import type { NewNoteInput } from './components/NotesView';
+import type { NewNewsInput } from './components/NewsView';
+import type { AdminTab } from './components/AdminPanelModal';
+import type { NewOfferInput } from './components/OffersView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { QuestionGeneratorView } from './components/QuestionGeneratorView';
-import { NewsView, type NewNewsInput } from './components/NewsView';
-import { AdminPanelModal, type AdminTab } from './components/AdminPanelModal';
-import { PaymentModal } from './components/PaymentModal';
-import { SupportChatModal } from './components/SupportChatModal';
-import { UserProfileModal } from './components/UserProfileModal';
 import { SiteFooter } from './components/SiteFooter';
 import { OffersTickerBar } from './components/OffersTickerBar';
-import { OffersView, type NewOfferInput } from './components/OffersView';
+
+// Code-split heavy views & modals for ultra-fast initial page load
+const InstitutionModal = lazy(() =>
+  import('./components/InstitutionModal').then((m) => ({ default: m.InstitutionModal }))
+);
+const AddInstitutionModal = lazy(() =>
+  import('./components/AddInstitutionModal').then((m) => ({ default: m.AddInstitutionModal }))
+);
+const CompareView = lazy(() =>
+  import('./components/CompareView').then((m) => ({ default: m.CompareView }))
+);
+const NotesView = lazy(() =>
+  import('./components/NotesView').then((m) => ({ default: m.NotesView }))
+);
+const QuestionGeneratorView = lazy(() =>
+  import('./components/QuestionGeneratorView').then((m) => ({ default: m.QuestionGeneratorView }))
+);
+const NewsView = lazy(() =>
+  import('./components/NewsView').then((m) => ({ default: m.NewsView }))
+);
+const AdminPanelModal = lazy(() =>
+  import('./components/AdminPanelModal').then((m) => ({ default: m.AdminPanelModal }))
+);
+const PaymentModal = lazy(() =>
+  import('./components/PaymentModal').then((m) => ({ default: m.PaymentModal }))
+);
+const SupportChatModal = lazy(() =>
+  import('./components/SupportChatModal').then((m) => ({ default: m.SupportChatModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const OffersView = lazy(() =>
+  import('./components/OffersView').then((m) => ({ default: m.OffersView }))
+);
+const MessView = lazy(() =>
+  import('./components/MessView').then((m) => ({ default: m.MessView }))
+);
+const FoodView = lazy(() =>
+  import('./components/FoodView').then((m) => ({ default: m.FoodView }))
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div className="rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-10 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
+      <div className="w-7 h-7 rounded-full border-3 border-teal-200 dark:border-teal-900 border-t-teal-700 dark:border-t-teal-400 animate-spin" />
+      <span className="text-xs font-semibold">দ্রুত লোড হচ্ছে...</span>
+    </div>
+  );
+}
 
 const LOCAL_KEYS = {
   institutions: 'rajshahi_local_institutions',
@@ -493,6 +536,7 @@ export default function App() {
   const [showSupportChat, setShowSupportChat] = useState(false);
   const [supportChats, setSupportChats] = useState<SupportChat[]>([]);
   const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -546,6 +590,10 @@ export default function App() {
         setShowExitConfirm(false);
         return;
       }
+      if (showMoreMenu) {
+        setShowMoreMenu(false);
+        return;
+      }
       if (showApkLoginNotice) {
         setShowApkLoginNotice(false);
         return;
@@ -581,6 +629,7 @@ export default function App() {
     };
     const hasModal = Boolean(
       showExitConfirm ||
+        showMoreMenu ||
         showApkLoginNotice ||
         activeOffer ||
         showSupportChat ||
@@ -600,6 +649,7 @@ export default function App() {
     showPaymentModal,
     showProfileModal,
     showSupportChat,
+    showMoreMenu,
     showApkLoginNotice,
     showExitConfirm,
   ]);
@@ -1955,14 +2005,32 @@ export default function App() {
     }
   }
 
-  const navItems: { id: AppTab; label: string; shortLabel: string; icon: typeof Building2 }[] = [
-    { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', icon: Building2 },
-    { id: 'offers', label: 'অফার', shortLabel: 'অফার', icon: Flame },
-    { id: 'compare', label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা', shortLabel: 'তুলনা', icon: GitCompareArrows },
-    { id: 'notes', label: 'নোটস', shortLabel: 'নোটস', icon: BookOpen },
-    { id: 'generator', label: 'প্রশ্নপত্র', shortLabel: 'প্রশ্ন', icon: FileText },
-    { id: 'news', label: 'শিক্ষা নিউজ', shortLabel: 'নিউজ', icon: Newspaper },
+  const navItems: {
+    id: AppTab;
+    label: string;
+    shortLabel: string;
+    desc: string;
+    icon: typeof Building2;
+    accent?: 'purple' | 'teal' | 'orange';
+  }[] = [
+    { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
+    { id: 'offers', label: 'অফার', shortLabel: 'অফার', desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame, accent: 'purple' },
+    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home, accent: 'teal' },
+    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed, accent: 'orange' },
+    {
+      id: 'compare',
+      label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা',
+      shortLabel: 'তুলনা',
+      desc: 'ফি ও সুবিধা পাশাপাশি তুলনা',
+      icon: GitCompareArrows,
+    },
+    { id: 'notes', label: 'নোটস', shortLabel: 'নোটস', desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
+    { id: 'generator', label: 'প্রশ্নপত্র', shortLabel: 'প্রশ্ন', desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
+    { id: 'news', label: 'শিক্ষা নিউজ', shortLabel: 'নিউজ', desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
   ];
+
+  const mobilePrimaryNav = navItems.slice(0, 4);
+  const isSecondaryTabActive = !mobilePrimaryNav.some((item) => item.id === activeTab);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -2059,26 +2127,46 @@ export default function App() {
             )}
           </button>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
+          {/* Desktop Smart Interactive Pill Navigation */}
+          <nav
+            aria-label="প্রধান নেভিগেশন"
+            className={`hidden lg:flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar max-w-full ${
+              isAdmin
+                ? 'bg-black/30 border-amber-500/30'
+                : 'bg-slate-100/90 dark:bg-[#142220] border-slate-200/80 dark:border-[#223532]'
+            }`}
+          >
             {navItems.map((item) => {
+              const Icon = item.icon;
               const active = activeTab === item.id;
+              const isOffers = item.id === 'offers';
+              const activeCls = isAdmin
+                ? 'bg-amber-500 text-slate-950 shadow-sm font-bold reh-nav-active'
+                : isOffers
+                ? 'bg-gradient-to-r from-purple-700 to-violet-700 text-white shadow-sm shadow-purple-700/30 font-bold reh-nav-active'
+                : 'bg-teal-700 dark:bg-teal-600 text-white shadow-sm shadow-teal-700/25 font-bold reh-nav-active';
+              const idleCls = isAdmin
+                ? 'text-amber-100/80 hover:bg-white/10 hover:text-amber-200'
+                : isOffers
+                ? 'text-purple-800 dark:text-purple-300 hover:bg-purple-100/80 dark:hover:bg-purple-950/50'
+                : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#1D302D] hover:text-teal-800 dark:hover:text-teal-200';
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                    isAdmin
-                      ? active
-                        ? 'border-amber-400 text-amber-300 font-semibold'
-                        : 'border-transparent text-amber-100/75 hover:text-amber-200'
-                      : active
-                      ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300 font-semibold'
-                      : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                    active ? activeCls : idleCls
                   }`}
                 >
-                  {item.label}
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.id === 'food' ? 'খাবার' : item.id === 'mess' ? 'মেস' : item.id === 'news' ? 'নিউজ' : item.label}</span>
+                  {isOffers && !active && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600 animate-pulse" />
+                  )}
                 </button>
               );
             })}
@@ -2510,81 +2598,87 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'compare' && (
-          <CompareView
-            institutions={comparedInstitutions}
-            reviewsByInst={reviewsByInst}
-            onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
-            onClearAll={() => setCompareIds([])}
-            onSelectInstitution={(inst) => setSelectedInstitution(inst)}
-            onGoToDirectory={() => setActiveTab('directory')}
-          />
-        )}
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {activeTab === 'compare' && (
+            <CompareView
+              institutions={comparedInstitutions}
+              reviewsByInst={reviewsByInst}
+              onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+              onClearAll={() => setCompareIds([])}
+              onSelectInstitution={(inst) => setSelectedInstitution(inst)}
+              onGoToDirectory={() => setActiveTab('directory')}
+            />
+          )}
 
-        {activeTab === 'offers' && (
-          <OffersView
-            offers={allOffers}
-            institutions={institutions}
-            activeOffer={activeOffer}
-            user={user}
-            isAdmin={isAdmin}
-            onSelectOffer={setActiveOffer}
-            onOpenInstitution={(id) => {
-              const found = institutions.find((i) => i.id === id);
-              if (found) {
-                setActiveTab('directory');
-                setSelectedInstitution(found);
-              } else {
-                showToast('প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি।');
-              }
-            }}
-            onAddOffer={handleAddOffer}
-            onApproveOffer={handleApproveOffer}
-            onToggleTickerPin={handleToggleOfferPin}
-            onDeleteOffer={handleDeleteOffer}
-            onRequireLogin={handleLogin}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'offers' && (
+            <OffersView
+              offers={allOffers}
+              institutions={institutions}
+              activeOffer={activeOffer}
+              user={user}
+              isAdmin={isAdmin}
+              onSelectOffer={setActiveOffer}
+              onOpenInstitution={(id) => {
+                const found = institutions.find((i) => i.id === id);
+                if (found) {
+                  setActiveTab('directory');
+                  setSelectedInstitution(found);
+                } else {
+                  showToast('প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি।');
+                }
+              }}
+              onAddOffer={handleAddOffer}
+              onApproveOffer={handleApproveOffer}
+              onToggleTickerPin={handleToggleOfferPin}
+              onDeleteOffer={handleDeleteOffer}
+              onRequireLogin={handleLogin}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeTab === 'notes' && (
-          <NotesView
-            notes={allNotes}
-            user={user}
-            isAdmin={isAdmin}
-            hasProAccess={Boolean(
-              isAdmin ||
-                (subscription?.status === 'active' &&
-                  new Date(subscription.expiresAt).getTime() > Date.now())
-            )}
-            onAddNote={handleAddNote}
-            onDeleteNote={handleDeleteNote}
-            onRequireLogin={handleLogin}
-            onOpenPayment={() => setShowPaymentModal(true)}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'mess' && <MessView onNotify={showToast} />}
 
-        {activeTab === 'generator' && (
-          <QuestionGeneratorView
-            user={user}
-            savedPapers={savedPapers}
-            onSavePaper={handleSavePaper}
-            onDeletePaper={handleDeletePaper}
-            onRequireLogin={handleLogin}
-          />
-        )}
+          {activeTab === 'food' && <FoodView onNotify={showToast} />}
 
-        {activeTab === 'news' && (
-          <NewsView
-            articles={allNews}
-            user={user}
-            isAdmin={isAdmin}
-            onAddNews={handleAddNews}
-            onDeleteNews={handleDeleteNews}
-            onRequireLogin={handleLogin}
-          />
-        )}
+          {activeTab === 'notes' && (
+            <NotesView
+              notes={allNotes}
+              user={user}
+              isAdmin={isAdmin}
+              hasProAccess={Boolean(
+                isAdmin ||
+                  (subscription?.status === 'active' &&
+                    new Date(subscription.expiresAt).getTime() > Date.now())
+              )}
+              onAddNote={handleAddNote}
+              onDeleteNote={handleDeleteNote}
+              onRequireLogin={handleLogin}
+              onOpenPayment={() => setShowPaymentModal(true)}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeTab === 'generator' && (
+            <QuestionGeneratorView
+              user={user}
+              savedPapers={savedPapers}
+              onSavePaper={handleSavePaper}
+              onDeletePaper={handleDeletePaper}
+              onRequireLogin={handleLogin}
+            />
+          )}
+
+          {activeTab === 'news' && (
+            <NewsView
+              articles={allNews}
+              user={user}
+              isAdmin={isAdmin}
+              onAddNews={handleAddNews}
+              onDeleteNews={handleDeleteNews}
+              onRequireLogin={handleLogin}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Attractive Comprehensive Editable Footer */}
@@ -2613,153 +2707,268 @@ export default function App() {
         onOpenSupportChat={() => setShowSupportChat(true)}
       />
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Smart Bottom Navigation Bar (5 clean slots + "আরও মেনু" sheet) */}
       <nav
         aria-label="প্রধান নেভিগেশন"
-        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-md border-t grid grid-cols-6 items-center transition-colors ${
+        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-lg border-t grid grid-cols-5 items-center px-1 transition-colors shadow-[0_-6px_24px_rgba(0,0,0,0.06)] ${
           isAdmin
             ? 'bg-[#1D1710]/95 border-amber-500/50'
             : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
         }`}
       >
-        {navItems.map((item) => {
+        {mobilePrimaryNav.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
+          const isOffers = item.id === 'offers';
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              onClick={() => {
+                setActiveTab(item.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
                 isAdmin
                   ? active
-                    ? 'text-amber-300 font-semibold'
-                    : 'text-amber-100/60'
+                    ? 'bg-amber-500/20 text-amber-300 font-bold'
+                    : 'text-amber-100/65'
                   : active
-                  ? 'text-teal-700 dark:text-teal-300 font-semibold'
+                  ? isOffers
+                    ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-200 font-bold'
+                    : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold'
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               <div className="relative">
-                <Icon className="w-5 h-5" />
-                {item.id === 'compare' && compareIds.length > 0 && (
-                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                    {toBengaliDigits(compareIds.length)}
-                  </span>
+                <Icon className={`w-5 h-5 ${active ? 'scale-105' : ''} transition-transform`} />
+                {isOffers && !active && (
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-purple-600 animate-pulse" />
                 )}
               </div>
               <span className="text-[11px] leading-tight whitespace-nowrap">{item.shortLabel}</span>
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setShowMoreMenu(true)}
+          className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+            isSecondaryTabActive
+              ? isAdmin
+                ? 'bg-amber-500/20 text-amber-300 font-bold'
+                : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-bold'
+              : isAdmin
+              ? 'text-amber-100/65'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <div className="relative">
+            <LayoutGrid className="w-5 h-5" />
+            {compareIds.length > 0 && (
+              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {toBengaliDigits(compareIds.length)}
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] leading-tight whitespace-nowrap">আরও মেনু</span>
+        </button>
       </nav>
 
-      {/* Institution Detail Modal */}
-      {selectedInstitution && (
-        <InstitutionModal
-          institution={selectedInstitution}
-          reviews={reviewsByInst[selectedInstitution.id] || []}
-          isCompared={compareIds.includes(selectedInstitution.id)}
-          canDeleteInstitution={Boolean(
-            selectedInstitution.id.startsWith('local-') ||
-              (!selectedInstitution.isSample && isAdmin)
-          )}
-          user={user}
-          isAdmin={isAdmin}
-          onClose={() => setSelectedInstitution(null)}
-          onToggleCompare={handleToggleCompare}
-          onAddReview={handleAddReview}
-          onDeleteReview={handleDeleteReview}
-          onDeleteInstitution={handleDeleteInstitution}
-          onAdminEdit={(inst) => setInstFormState({ open: true, mode: 'admin_edit', target: inst })}
-          onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
-          onRequireLogin={handleLogin}
-        />
+      {/* Mobile "আরও মেনু" Super-App Drawer Sheet (easy to expand with future menus) */}
+      {showMoreMenu && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/55 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowMoreMenu(false)}
+        >
+          <div
+            className="animate-sheet-up w-full max-h-[82vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#131E1C] border-t border-slate-200 dark:border-[#223330] p-5 pb-safe space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  সকল মেনু ও সেবা
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  শিক্ষা, মেস, খাবার ও অন্যান্য সেবায় দ্রুত যান
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu(false)}
+                aria-label="বন্ধ করুন"
+                className="p-2 rounded-xl bg-slate-100 dark:bg-[#1C2B28]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                const iconWrapCls =
+                  item.id === 'offers'
+                    ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-200'
+                    : item.id === 'food'
+                    ? 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200'
+                    : item.id === 'mess'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                    : 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setShowMoreMenu(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`p-3 rounded-2xl border text-left flex flex-col gap-2 transition-all ${
+                      active
+                        ? item.id === 'offers'
+                          ? 'bg-purple-50 dark:bg-purple-950/35 border-purple-400 ring-1 ring-purple-400/50'
+                          : 'bg-teal-50 dark:bg-teal-950/35 border-teal-500 ring-1 ring-teal-500/40'
+                        : 'bg-slate-50/70 dark:bg-[#0E1715] border-slate-200 dark:border-[#223330] hover:border-teal-400'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${iconWrapCls}`}>
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      {item.id === 'compare' && compareIds.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold tabular-nums">
+                          {toBengaliDigits(compareIds.length)}
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                        {item.label}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Create / Admin Edit / User Edit Request Modal */}
-      {instFormState.open && (
-        <AddInstitutionModal
-          mode={instFormState.mode}
-          initial={instFormState.target}
-          isAdmin={isAdmin}
-          onClose={() => setInstFormState({ open: false, mode: 'create', target: null })}
-          onSubmit={handleInstitutionFormSubmit}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* Institution Detail Modal */}
+        {selectedInstitution && (
+          <InstitutionModal
+            institution={selectedInstitution}
+            reviews={reviewsByInst[selectedInstitution.id] || []}
+            isCompared={compareIds.includes(selectedInstitution.id)}
+            canDeleteInstitution={Boolean(
+              selectedInstitution.id.startsWith('local-') ||
+                (!selectedInstitution.isSample && isAdmin)
+            )}
+            user={user}
+            isAdmin={isAdmin}
+            onClose={() => setSelectedInstitution(null)}
+            onToggleCompare={handleToggleCompare}
+            onAddReview={handleAddReview}
+            onDeleteReview={handleDeleteReview}
+            onDeleteInstitution={handleDeleteInstitution}
+            onAdminEdit={(inst) => setInstFormState({ open: true, mode: 'admin_edit', target: inst })}
+            onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
+            onRequireLogin={handleLogin}
+          />
+        )}
 
-      {/* Super Admin Control Panel */}
-      {showAdminPanel && isAdmin && (
-        <AdminPanelModal
-          initialTab={adminInitialTab}
-          allInstitutions={allManagedInstitutions}
-          editRequests={editRequests}
-          payments={payments}
-          paymentSettings={paymentSettings}
-          siteSettings={siteSettings}
-          onClose={() => setShowAdminPanel(false)}
-          onApproveInstitution={handleApproveInstitution}
-          onRejectInstitution={handleRejectInstitution}
-          onToggleFeatured={handleToggleFeatured}
-          onEditInstitution={(inst) => {
-            setShowAdminPanel(false);
-            setInstFormState({ open: true, mode: 'admin_edit', target: inst });
-          }}
-          onDeleteInstitution={handleDeleteInstitution}
-          onApproveEditRequest={handleApproveEditRequest}
-          onRejectEditRequest={handleRejectEditRequest}
-          onApprovePayment={handleApprovePayment}
-          onRejectPayment={handleRejectPayment}
-          onSavePaymentSettings={handleSavePaymentSettings}
-          onSaveSiteSettings={handleSaveSiteSettings}
-          supportUnreadCount={unreadSupportCount}
-          onOpenSupportChat={() => setShowSupportChat(true)}
-        />
-      )}
+        {/* Create / Admin Edit / User Edit Request Modal */}
+        {instFormState.open && (
+          <AddInstitutionModal
+            mode={instFormState.mode}
+            initial={instFormState.target}
+            isAdmin={isAdmin}
+            onClose={() => setInstFormState({ open: false, mode: 'create', target: null })}
+            onSubmit={handleInstitutionFormSubmit}
+          />
+        )}
 
-      {/* bKash / Nagad / Rocket Payment Modal */}
-      {showPaymentModal && (
-        <PaymentModal
-          user={user}
-          subscription={subscription}
-          settings={paymentSettings}
-          onClose={() => setShowPaymentModal(false)}
-          onRequireLogin={handleLogin}
-          onSubmitPayment={handleSubmitPayment}
-        />
-      )}
+        {/* Super Admin Control Panel */}
+        {showAdminPanel && isAdmin && (
+          <AdminPanelModal
+            initialTab={adminInitialTab}
+            allInstitutions={allManagedInstitutions}
+            editRequests={editRequests}
+            payments={payments}
+            paymentSettings={paymentSettings}
+            siteSettings={siteSettings}
+            onClose={() => setShowAdminPanel(false)}
+            onApproveInstitution={handleApproveInstitution}
+            onRejectInstitution={handleRejectInstitution}
+            onToggleFeatured={handleToggleFeatured}
+            onEditInstitution={(inst) => {
+              setShowAdminPanel(false);
+              setInstFormState({ open: true, mode: 'admin_edit', target: inst });
+            }}
+            onDeleteInstitution={handleDeleteInstitution}
+            onApproveEditRequest={handleApproveEditRequest}
+            onRejectEditRequest={handleRejectEditRequest}
+            onApprovePayment={handleApprovePayment}
+            onRejectPayment={handleRejectPayment}
+            onSavePaymentSettings={handleSavePaymentSettings}
+            onSaveSiteSettings={handleSaveSiteSettings}
+            supportUnreadCount={unreadSupportCount}
+            onOpenSupportChat={() => setShowSupportChat(true)}
+          />
+        )}
 
-      {/* User Profile Modal */}
-      {showProfileModal && user && (
-        <UserProfileModal
-          user={user}
-          isAdmin={isAdmin}
-          myInstitutions={myInstitutions}
-          myEditRequests={editRequests.filter((r) => r.requesterId === user.uid)}
-          myPayments={payments.filter((p) => p.userId === user.uid)}
-          subscription={subscription}
-          onClose={() => setShowProfileModal(false)}
-          onOpenAdmin={() => setShowAdminPanel(true)}
-          onOpenPayment={() => setShowPaymentModal(true)}
-          onOpenSupportChat={() => setShowSupportChat(true)}
-          unreadSupportCount={unreadSupportCount}
-          onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
-          onLogout={handleLogout}
-        />
-      )}
+        {/* bKash / Nagad / Rocket Payment Modal */}
+        {showPaymentModal && (
+          <PaymentModal
+            user={user}
+            subscription={subscription}
+            settings={paymentSettings}
+            onClose={() => setShowPaymentModal(false)}
+            onRequireLogin={handleLogin}
+            onSubmitPayment={handleSubmitPayment}
+          />
+        )}
 
-      {/* Real-Time Help & Support Chat Modal */}
-      {showSupportChat && (
-        <SupportChatModal
-          user={user}
-          isAdmin={isAdmin}
-          chats={supportChats}
-          myInstitutions={myInstitutions}
-          onClose={() => setShowSupportChat(false)}
-          onRequireLogin={handleLogin}
-          onNotify={showToast}
-        />
-      )}
+        {/* User Profile Modal */}
+        {showProfileModal && user && (
+          <UserProfileModal
+            user={user}
+            isAdmin={isAdmin}
+            myInstitutions={myInstitutions}
+            myEditRequests={editRequests.filter((r) => r.requesterId === user.uid)}
+            myPayments={payments.filter((p) => p.userId === user.uid)}
+            subscription={subscription}
+            onClose={() => setShowProfileModal(false)}
+            onOpenAdmin={() => setShowAdminPanel(true)}
+            onOpenPayment={() => setShowPaymentModal(true)}
+            onOpenSupportChat={() => setShowSupportChat(true)}
+            unreadSupportCount={unreadSupportCount}
+            onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
+            onLogout={handleLogout}
+          />
+        )}
+
+        {/* Real-Time Help & Support Chat Modal */}
+        {showSupportChat && (
+          <SupportChatModal
+            user={user}
+            isAdmin={isAdmin}
+            chats={supportChats}
+            myInstitutions={myInstitutions}
+            onClose={() => setShowSupportChat(false)}
+            onRequireLogin={handleLogin}
+            onNotify={showToast}
+          />
+        )}
+      </Suspense>
 
       {/* APK / Restricted WebView Google Login Helper Modal */}
       {showApkLoginNotice && (

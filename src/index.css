@@ -106,13 +106,29 @@
 .reh-ticker-track {
   display: flex;
   width: max-content;
-  animation: rehTickerScroll 38s linear infinite;
+  animation: rehTickerScroll 68s linear infinite;
   will-change: transform;
 }
 
 .reh-ticker-viewport:hover .reh-ticker-track,
-.reh-ticker-viewport:focus-within .reh-ticker-track {
+.reh-ticker-viewport:focus-within .reh-ticker-track,
+.reh-ticker-viewport:active .reh-ticker-track {
   animation-play-state: paused;
+}
+
+@keyframes rehNavPop {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.reh-nav-active {
+  animation: rehNavPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-sheet-up {
