@@ -61,22 +61,27 @@ app.use((req, res, next) => {
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()'
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
   );
-  res.setHeader(
-    'Content-Security-Policy',
-    [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "object-src 'none'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https:",
-      "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com",
-      "connect-src 'self' https: wss:",
-    ].join('; ')
-  );
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://challenges.cloudflare.com https://apis.google.com https://*.google.com https://*.gstatic.com https://*.googleapis.com https://*.googleusercontent.com",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' data: blob: https:",
+        "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com https://*.google.com",
+        "connect-src 'self' https: wss:",
+      ].join('; ')
+    );
+  }
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -874,22 +879,50 @@ async function startServer() {
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('manifest.webmanifest') || filePath.endsWith('manifest.json')) {
             res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-          } else if (filePath.endsWith('sw.js')) {
-            res.setHeader('Cache-Control', 'no-cache');
-            res.setHeader('Service-Worker-Allowed', '/');
+          } else if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            if (filePath.endsWith('sw.js')) {
+              res.setHeader('Service-Worker-Allowed', '/');
+            }
           }
         },
       })
     );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
     const { createServer: createViteServer } = await import('vite');
     const enableHmr = process.env.ENABLE_HMR === 'true';
+
+    // Heal browsers that previously registered sw.js or dev-sw.js during dev/preview
+    app.get(['/sw.js', '/dev-sw.js'], (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Service-Worker-Allowed', '/');
+      return res.send(
+        [
+          "self.addEventListener('install', () => self.skipWaiting());",
+          "self.addEventListener('activate', (event) => {",
+          '  event.waitUntil((async () => {',
+          '    try {',
+          '      const keys = await caches.keys();',
+          '      await Promise.all(keys.map((k) => caches.delete(k)));',
+          '    } catch {}',
+          '    await self.registration.unregister();',
+          '    const clients = await self.clients.matchAll({ type: "window" });',
+          '    for (const c of clients) { try { c.navigate(c.url); } catch {} }',
+          '  })());',
+          '});',
+        ].join('\n')
+      );
+    });
+
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: enableHmr,
         ws: enableHmr ? undefined : false,
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
