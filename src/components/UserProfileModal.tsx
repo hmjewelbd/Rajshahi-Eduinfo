@@ -1,5 +1,6 @@
-import { Building2, Crown, Edit3, LogOut, MessageSquareText, ShieldCheck, X } from 'lucide-react';
+import { Building2, CheckCircle2, Crown, Edit3, ExternalLink, Lock, LogOut, MessageSquareText, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { APP_SECURITY_LAYERS } from '../utils/security';
 import {
   CATEGORY_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -247,6 +248,58 @@ export function UserProfileModal({
               </div>
             </section>
           )}
+          {/* Account Security & Free 2FA Guide */}
+          <section className="space-y-3 rounded-2xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/50 dark:bg-teal-950/20 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-1.5 text-teal-900 dark:text-teal-200">
+                  <Lock className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                  অ্যাকাউন্ট নিরাপত্তা ও ২-স্তরের লগইন (2FA)
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  আপনার Google অ্যাকাউন্টে <strong>Google Authenticator / 2-Step Verification</strong> চালু করলেই সম্পূর্ণ ফ্রিতে এই অ্যাপের লগইন ২-স্তরে সুরক্ষিত থাকবে।
+                </p>
+              </div>
+              <a
+                href="https://myaccount.google.com/security"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                ২FA চালু করুন
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              {APP_SECURITY_LAYERS.map((layer) => (
+                <div
+                  key={layer.title}
+                  className="rounded-xl bg-white dark:bg-[#131E1C] border border-slate-200/80 dark:border-[#223330] p-2.5 text-[11px]"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 leading-snug">
+                      {layer.status === 'active' && (
+                        <CheckCircle2 className="w-3 h-3 inline mr-1 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      {layer.title}
+                    </span>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        layer.cost === 'ফ্রি'
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                      }`}
+                    >
+                      {layer.cost}
+                    </span>
+                  </div>
+                  <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    {layer.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       </div>
     </div>

@@ -42,6 +42,7 @@ import {
   type SupportChatTopic,
   type SupportMessage,
 } from '../types';
+import { checkActionCooldown, stripControlChars } from '../utils/security';
 
 interface Props {
   user: User | null;
@@ -298,8 +299,15 @@ export function SupportChatModal({
       onRequireLogin();
       return;
     }
-    const cleanText = rawText.trim().slice(0, 1500);
+    const cleanText = stripControlChars(rawText, 1500);
     if (!cleanText || sending) return;
+    if (!isAdmin) {
+      const gate = checkActionCooldown('support_chat_send', 2_500);
+      if (!gate.allowed) {
+        onNotify(`অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করে বার্তা পাঠান।`);
+        return;
+      }
+    }
 
     const targetChatId = isAdmin ? selectedChatId : user.uid;
     if (!targetChatId) return;

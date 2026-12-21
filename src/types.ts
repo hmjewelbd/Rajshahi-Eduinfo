@@ -344,7 +344,7 @@ export const CATEGORY_LIST: { id: 'all' | InstitutionCategory; label: string }[]
   { id: 'all', label: 'সকল' },
   { id: 'coaching', label: 'কোচিং সেন্টার' },
   { id: 'tutor', label: 'শিক্ষক / স্যার' },
-  { id: 'school', label: 'প্রাইভেট স্কুল' },
+  { id: 'school', label: 'স্কুল / প্রাইমারি' },
   { id: 'college', label: 'কলেজ' },
   { id: 'madrasa', label: 'মাদ্রাসা' },
   { id: 'university', label: 'বিশ্ববিদ্যালয়' },
@@ -353,20 +353,26 @@ export const CATEGORY_LIST: { id: 'all' | InstitutionCategory; label: string }[]
 
 export const RAJSHAHI_AREAS = [
   'সকল এলাকা',
+  'কাদিরগঞ্জ',
+  'বোয়ালিয়া',
   'সাহেব বাজার',
-  'তালাইমারী',
   'লক্ষ্মীপুর',
   'উপশহর',
+  'তালাইমারী',
   'বিনোদপুর',
   'কাজলা',
   'মতিহার',
-  'বোয়ালিয়া',
   'বর্ণালী মোড়',
   'সোনাদীঘি',
   'আলুপট্টি',
   'নিউ মার্কেট',
   'শালবাগান',
   'ভদ্রা',
+  'রাজপাড়া',
+  'সপুরা',
+  'নওদাপাড়া',
+  'শিরোইল',
+  'ক্যান্টনমেন্ট',
 ];
 
 export const SUBJECT_FILTERS = [

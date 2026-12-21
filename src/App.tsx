@@ -87,6 +87,7 @@ import {
   SAMPLE_REVIEWS,
 } from './data/seedData';
 import { runSmartSearch, SMART_QUERY_PRESETS } from './utils/smartSearch';
+import { checkActionCooldown } from './utils/security';
 import { isNativeCapacitor } from './utils/fileExport';
 import { InstitutionModal } from './components/InstitutionModal';
 import {
@@ -1048,6 +1049,13 @@ export default function App() {
         return;
       }
       const target = instFormState.target;
+      if (!isAdmin) {
+        const gate = checkActionCooldown('edit_req', 10_000);
+        if (!gate.allowed) {
+          showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+          return;
+        }
+      }
       const reqPayload = {
         institutionId: target.id,
         institutionName: target.name.slice(0, 160),
@@ -1091,6 +1099,13 @@ export default function App() {
     }
 
     const initialStatus = isAdmin ? 'approved' : 'pending';
+    if (!isAdmin) {
+      const gate = checkActionCooldown('create_inst', 10_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+        return;
+      }
+    }
     const payload = {
       ...clean,
       status: initialStatus,
@@ -1244,6 +1259,11 @@ export default function App() {
     trxId: string;
   }) {
     if (!user) return;
+    const gate = checkActionCooldown('payment_req', 20_000);
+    if (!gate.allowed) {
+      showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড পর আবার পেমেন্ট জমা দিন।`);
+      return;
+    }
     const payload = {
       userId: user.uid,
       userName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
@@ -1379,6 +1399,13 @@ export default function App() {
       return;
     }
 
+    if (!isAdmin) {
+      const gate = checkActionCooldown(`review_${institutionId}`, 8_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড পর আবার রিভিউ দিন।`);
+        return;
+      }
+    }
     const authorName = (user.displayName || 'অভিভাবক / শিক্ষার্থী').slice(0, 100);
     const payload = {
       institutionId,
@@ -1444,6 +1471,13 @@ export default function App() {
       return;
     }
 
+    if (!isAdmin) {
+      const gate = checkActionCooldown('create_note', 10_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+        return;
+      }
+    }
     const cleanResourceUrl = normalizeHttpUrl(data.resourceUrl);
     const payload = {
       title: data.title.trim().slice(0, 180),
@@ -1505,6 +1539,13 @@ export default function App() {
       return;
     }
 
+    if (!isAdmin) {
+      const gate = checkActionCooldown('create_news', 10_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+        return;
+      }
+    }
     const cleanExternalUrl = normalizeHttpUrl(data.externalUrl);
     const payload = {
       title: data.title.trim().slice(0, 200),

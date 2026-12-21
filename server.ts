@@ -12,9 +12,28 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '1mb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
-// Allow cross-origin API requests from Capacitor Android APK and GitHub Pages
+// Safe HTTP security headers (iframe-compatible: intentionally omits X-Frame-Options)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+  );
+  if (process.env.NODE_ENV === 'production' && (req.secure || req.headers['x-forwarded-proto'] === 'https')) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+app.use(express.json({ limit: '100kb' }));
+
+// Allow cross-origin API requests only from Capacitor Android APK and GitHub Pages
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https?:\/\/localhost(:\d+)?$/,
   /^capacitor:\/\/localhost$/,
@@ -35,6 +54,70 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Zero-dependency in-memory sliding-window rate limiter to protect API quota and deter spam
+function createRateLimiter(options: { windowMs: number; max: number; message: string }) {
+  const hits = new Map<string, number[]>();
+  let lastSweep = Date.now();
+
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    // Periodically purge stale entries so memory stays bounded
+    if (now - lastSweep > options.windowMs * 2) {
+      lastSweep = now;
+      for (const [k, list] of hits.entries()) {
+        const active = list.filter((t) => now - t < options.windowMs);
+        if (active.length === 0) hits.delete(k);
+        else hits.set(k, active);
+      }
+    }
+
+    const clientIp =
+      (typeof req.ip === 'string' && req.ip) ||
+      (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress) ||
+      'unknown';
+    const key = clientIp.slice(0, 64);
+    const windowStart = now - options.windowMs;
+    const recent = (hits.get(key) || []).filter((t) => t > windowStart);
+
+    if (recent.length >= options.max) {
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + options.windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({ error: options.message });
+    }
+
+    recent.push(now);
+    hits.set(key, recent);
+    next();
+  };
+}
+
+const apiGeneralLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+  message: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে ১ মিনিট পর আবার চেষ্টা করুন।',
+});
+
+const questionGenMinuteLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: 'খুব দ্রুত প্রশ্নপত্র তৈরির চেষ্টা হচ্ছে। অনুগ্রহ করে ১ মিনিট অপেক্ষা করে আবার চেষ্টা করুন।',
+});
+
+const questionGenHourLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  message: 'আপনার ঘণ্টাভিত্তিক প্রশ্নপত্র তৈরির সীমা শেষ হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+});
+
+app.use('/api', apiGeneralLimiter);
+
+function cleanText(val: unknown, fallback: string, maxLen: number): string {
+  const s = String(val ?? fallback)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  return (s || fallback).slice(0, maxLen);
+}
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -128,7 +211,7 @@ const QUESTION_PAPER_SCHEMA = {
   required: ['title', 'instructions', 'questions'],
 };
 
-app.post('/api/generate-questions', async (req, res) => {
+app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLimiter, async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
@@ -137,16 +220,19 @@ app.post('/api/generate-questions', async (req, res) => {
     }
 
     const body = (req.body ?? {}) as GenerateQuestionRequest;
-    const classLevel = String(body.classLevel || '৯ম-১০ম (SSC)').slice(0, 80);
-    const subject = String(body.subject || 'গণিত').slice(0, 100);
-    const subjectCode = String(body.subjectCode || '').slice(0, 20);
-    const topic = String(body.topic || 'সম্পূর্ণ সিলেবাস').slice(0, 160);
-    const paperType = String(body.paperType || 'mixed').slice(0, 40);
-    const difficulty = String(body.difficulty || 'মাঝারি').slice(0, 40);
-    const institutionHeader = String(body.institutionHeader || '').slice(0, 160);
-    const boardName = String(body.boardName || 'সকল বোর্ড মান').slice(0, 80);
-    const examName = String(body.examName || '').slice(0, 100);
-    const examYear = String(body.examYear || '').slice(0, 20);
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ error: 'অবৈধ অনুরোধ ফরম্যাট।' });
+    }
+    const classLevel = cleanText(body.classLevel, '৯ম-১০ম (SSC)', 80);
+    const subject = cleanText(body.subject, 'গণিত', 100);
+    const subjectCode = cleanText(body.subjectCode, '', 20);
+    const topic = cleanText(body.topic, 'সম্পূর্ণ সিলেবাস', 160);
+    const paperType = cleanText(body.paperType, 'mixed', 40);
+    const difficulty = cleanText(body.difficulty, 'মাঝারি', 40);
+    const institutionHeader = cleanText(body.institutionHeader, '', 160);
+    const boardName = cleanText(body.boardName, 'সকল বোর্ড মান', 80);
+    const examName = cleanText(body.examName, '', 100);
+    const examYear = cleanText(body.examYear, '', 20);
     const includeAnswerKey = body.includeAnswerKey !== false;
     const sectionOrder = Array.isArray(body.sectionOrder) && body.sectionOrder.length > 0
       ? body.sectionOrder.filter((s) => ['creative', 'short', 'diagram', 'mcq'].includes(s))

@@ -1,4 +1,5 @@
 import type { Institution, NewsArticle, NewsCategory, Review, StudyNote } from '../types';
+import { RAJSHAHI_EXPANDED_INSTITUTIONS } from './rajshahiInstitutions';
 import heroImg from '../assets/images/rajshahi_hero_campus_1797647787128.jpg';
 import coachingImg from '../assets/images/coaching_classroom_1797647787412.jpg';
 import notesImg from '../assets/images/rajshahi_library_notes_1797647788571.jpg';
@@ -584,6 +585,7 @@ export const SAMPLE_INSTITUTIONS: Institution[] = [
     status: 'approved',
     isSample: true,
   },
+  ...RAJSHAHI_EXPANDED_INSTITUTIONS,
 ];
 
 export const SAMPLE_REVIEWS: Review[] = [
