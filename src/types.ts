@@ -572,7 +572,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     'রাজশাহী শহরের কোচিং সেন্টার, প্রাইভেট শিক্ষক, স্কুল, কলেজ, মাদ্রাসা ও বিশ্ববিদ্যালয়ের যাচাইকৃত তথ্য, খরচ তুলনা, লেকচার শীট ও দ্রুত প্রশ্নপত্র তৈরির একটি নির্ভরযোগ্য প্ল্যাটফর্ম।',
   supportPhone: '01700-000000',
   supportWhatsapp: '01700-000000',
-  supportEmail: 'hmjewelbd@gmail.com',
+  supportEmail: 'rajeduhub3821@gmail.com',
   officeAddress: 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ',
   officeHours: 'শনি–বৃহঃ, সকাল ৯:০০ – রাত ৯:০০',
   facebookUrl: '',
@@ -610,7 +610,7 @@ export const SUPPORT_STATUS_LABELS: Record<SupportChatStatus, string> = {
   resolved: 'সমাধান হয়েছে',
 };
 
-export const ADMIN_EMAIL = 'hmjewelbd@gmail.com';
+export const ADMIN_EMAIL = 'rajeduhub3821@gmail.com';
 export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
 
 export function toBengaliDigits(value: number | string): string {
