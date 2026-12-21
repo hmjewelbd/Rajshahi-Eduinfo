@@ -76,44 +76,44 @@ export interface SecurityLayerInfo {
 
 export const APP_SECURITY_LAYERS: SecurityLayerInfo[] = [
   {
-    title: 'Firebase ইমেইল-ভেরিফাইড অথেনটিকেশন ও রুলস',
+    title: 'Firebase ইমেইল-ভেরিফাইড অথ ও রুলস',
     description:
-      'শুধুমাত্র ভেরিফাইড লগইন ব্যবহারকারীরা পোস্ট/রিভিউ/চ্যাট পাঠাতে পারে; অ্যাডমিন অনুমোদন ছাড়া কোনো তথ্য প্রকাশ্য হয় না।',
+      'সার্ভারে Google RSA-SHA256 দিয়ে ID টোকেন যাচাই হয় এবং Firestore রুলস প্রতিটি রিকোয়েস্টে মালিকানা ও রোল পরীক্ষা করে।',
     status: 'active',
     cost: 'ফ্রি',
   },
   {
-    title: 'সার্ভার রেট লিমিটিং ও সিকিউরিটি হেডার',
+    title: 'Rate Limit ও Brute-Force ব্লক (HTTP 429)',
     description:
-      'একই IP থেকে অতিরিক্ত AI প্রশ্নপত্র রিকোয়েস্ট স্বয়ংক্রিয়ভাবে ব্লক হয় (HTTP 429) এবং ব্রাউজার নিরাপত্তা হেডার সক্রিয় আছে।',
+      'লগইন, OTP, ২FA ও AI প্রশ্নপত্র এন্ডপয়েন্টে IP ও ইউজারভিত্তিক লিমিট এবং পরপর ভুল কোডে ১৫ মিনিটের লকআউট চালু আছে।',
     status: 'active',
     cost: 'ফ্রি',
   },
   {
-    title: 'অ্যান্টি-স্প্যাম কুলডাউন ও ইনপুট ভ্যালিডেশন',
+    title: 'HttpOnly; Secure; SameSite সেশন কুকি ও CSP',
     description:
-      'দ্রুত বারবার ফর্ম সাবমিট, রিভিউ বা চ্যাট স্প্যাম ঠেকাতে কুলডাউন এবং ক্ষতিকর লিংক (javascript:/data:) ব্লকার চালু আছে।',
+      'সেশন টোকেন localStorage-এ না রেখে signed HttpOnly কুকিতে রাখা হয় এবং CSP, nosniff, HSTS ও CSRF Origin চেক সক্রিয় আছে।',
     status: 'active',
     cost: 'ফ্রি',
   },
   {
-    title: 'Google ২-স্তরের লগইন (Google Authenticator / 2FA)',
+    title: 'Google Authenticator (TOTP RFC-6238) ২FA',
     description:
-      'যেহেতু অ্যাপে Google Sign-In ব্যবহৃত হয়, আপনার Google অ্যাকাউন্টে ২-Step Verification চালু করলেই সম্পূর্ণ ফ্রিতে Authenticator কোড সুরক্ষা পাবেন।',
+      'অফলাইন স্থানীয় QR কোড, ৬ ডিজিট টাইম-বেজড কোড, রিপ্লে প্রটেকশন এবং scrypt-হ্যাশকৃত ৮টি একবার-ব্যবহারযোগ্য রিকভারি কোড।',
+    status: 'active',
+    cost: 'ফ্রি',
+  },
+  {
+    title: 'Cloudflare Turnstile বট ও স্প্যাম সুরক্ষা',
+    description:
+      'সার্ভার-সাইড যাচাই প্রস্তুত। Cloudflare থেকে ফ্রি Site Key ও Secret Key Secrets প্যানেলে বসালেই লাইভ চ্যালেঞ্জ চালু হবে।',
     status: 'recommended',
     cost: 'ফ্রি',
   },
   {
-    title: 'Firebase App Check (reCAPTCHA v3 / Play Integrity)',
+    title: 'Firebase Phone OTP (SMS)',
     description:
-      'Firebase Console থেকে ফ্রি reCAPTCHA v3 চালু করলে বট বা স্ক্রিপ্ট দিয়ে নকল রিকোয়েস্ট পাঠানো বন্ধ হবে।',
-    status: 'recommended',
-    cost: 'ফ্রি',
-  },
-  {
-    title: 'Firebase Phone OTP (SMS) / Identity Platform TOTP',
-    description:
-      'অ্যাপের ভেতর সরাসরি মোবাইল SMS OTP বা নিজস্ব Authenticator MFA চালু করতে Firebase Blaze (পেইড) প্ল্যান লাগে।',
+      'OTP রিকোয়েস্ট এন্ডপয়েন্টে রেট লিমিট চালু আছে; সরাসরি SMS পাঠাতে Firebase Blaze প্ল্যান বা SMS গেটওয়ে সংযোগ প্রয়োজন।',
     status: 'recommended',
     cost: 'পেইড (Blaze)',
   },

@@ -1,13 +1,50 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  activateTwoFactor,
+  buildOtpAuthUri,
+  clearSecureSessionCookie,
+  consumeRecoveryCode,
+  decryptSecret,
+  disableTwoFactor,
+  emitSecureSessionCookie,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  getClientIp,
+  getTwoFactorRecord,
+  parseCookies,
+  SESSION_COOKIE_NAME,
+  setTwoFactorPending,
+  signSessionToken,
+  updateTwoFactorCounter,
+  verifyFirebaseIdToken,
+  verifySessionToken,
+  verifyTotpCode,
+  verifyTurnstileToken,
+} from './server/securityCore.ts';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Read Firebase project ID for IAM-free RSA JWT verification
+let defaultFirebaseProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || '';
+if (!defaultFirebaseProjectId) {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+      defaultFirebaseProjectId = cfg.projectId || '';
+    }
+  } catch {
+    // ignore missing config
+  }
+}
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -15,17 +52,32 @@ const PORT = Number(process.env.PORT) || 3000;
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Safe HTTP security headers (iframe-compatible: intentionally omits X-Frame-Options)
+// Hardened HTTP security headers (iframe-compatible: intentionally omits X-Frame-Options)
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()'
   );
-  if (process.env.NODE_ENV === 'production' && (req.secure || req.headers['x-forwarded-proto'] === 'https')) {
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https:",
+      "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com",
+      "connect-src 'self' https: wss:",
+    ].join('; ')
+  );
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   next();
@@ -45,9 +97,10 @@ app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
   }
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
@@ -55,14 +108,36 @@ app.use((req, res, next) => {
   next();
 });
 
-// Zero-dependency in-memory sliding-window rate limiter to protect API quota and deter spam
-function createRateLimiter(options: { windowMs: number; max: number; message: string }) {
+// CSRF origin check for cookie-authenticated mutating routes
+function verifyCsrfOrigin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const origin = req.headers.origin;
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (xRequestedWith === 'XMLHttpRequest') return next();
+  if (!origin) return next();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  try {
+    const originHost = new URL(origin).host;
+    if (originHost === host || ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin))) {
+      return next();
+    }
+  } catch {
+    // malformed Origin header
+  }
+  return res.status(403).json({ error: 'নিরাপত্তা যাচাই ব্যর্থ হয়েছে (Invalid Origin)।' });
+}
+
+// Sliding-window rate limiter (IP + optional user/account key) with standard 429 & X-RateLimit headers
+function createRateLimiter(options: {
+  windowMs: number;
+  max: number;
+  message: string;
+  keyFn?: (req: express.Request) => string;
+}) {
   const hits = new Map<string, number[]>();
   let lastSweep = Date.now();
 
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const now = Date.now();
-    // Periodically purge stale entries so memory stays bounded
     if (now - lastSweep > options.windowMs * 2) {
       lastSweep = now;
       for (const [k, list] of hits.entries()) {
@@ -72,18 +147,23 @@ function createRateLimiter(options: { windowMs: number; max: number; message: st
       }
     }
 
-    const clientIp =
-      (typeof req.ip === 'string' && req.ip) ||
-      (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress) ||
-      'unknown';
-    const key = clientIp.slice(0, 64);
+    const clientIp = getClientIp(req);
+    const extraKey = options.keyFn ? options.keyFn(req).slice(0, 80) : '';
+    const key = extraKey ? `${clientIp}:${extraKey}` : clientIp;
     const windowStart = now - options.windowMs;
     const recent = (hits.get(key) || []).filter((t) => t > windowStart);
+
+    res.setHeader('X-RateLimit-Limit', String(options.max));
+    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, options.max - recent.length)));
 
     if (recent.length >= options.max) {
       const retryAfterSec = Math.max(1, Math.ceil((recent[0] + options.windowMs - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));
-      return res.status(429).json({ error: options.message });
+      res.setHeader('X-RateLimit-Remaining', '0');
+      return res.status(429).json({
+        error: options.message,
+        retryAfterSeconds: retryAfterSec,
+      });
     }
 
     recent.push(now);
@@ -96,6 +176,36 @@ const apiGeneralLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 120,
   message: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে ১ মিনিট পর আবার চেষ্টা করুন।',
+});
+
+const authBruteForceLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: 'অতিরিক্ত লগইন প্রচেষ্টা শনাক্ত হয়েছে। নিরাপত্তার জন্য ১৫ মিনিট পর আবার চেষ্টা করুন।',
+});
+
+const twoFactorBruteForceLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'পরপর ভুল ২FA কোড দেওয়া হয়েছে। অ্যাকাউন্ট সুরক্ষায় ১৫ মিনিটের জন্য লক করা হলো।',
+  keyFn: (req) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const sess = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+    return sess?.uid || '';
+  },
+});
+
+const otpRequestLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 3,
+  message: 'অতিরিক্ত OTP অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে ১০ মিনিট পর আবার চেষ্টা করুন।',
+  keyFn: (req) => String((req.body as { target?: unknown } | undefined)?.target || '').slice(0, 40),
+});
+
+const turnstileCheckLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: 'বট যাচাইয়ের সীমা অতিক্রম করেছে। ১ মিনিট পর চেষ্টা করুন।',
 });
 
 const questionGenMinuteLimiter = createRateLimiter({
@@ -111,6 +221,40 @@ const questionGenHourLimiter = createRateLimiter({
 });
 
 app.use('/api', apiGeneralLimiter);
+
+// Helper: authenticate caller via HttpOnly signed session cookie OR verified Firebase Bearer ID token
+async function resolveAuthenticatedUser(
+  req: express.Request
+): Promise<{ uid: string; email: string; name?: string; twoFactorVerified: boolean; fromCookie: boolean } | null> {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const fbUser = await verifyFirebaseIdToken(token, defaultFirebaseProjectId);
+    if (fbUser && fbUser.emailVerified) {
+      const cookies = parseCookies(req.headers.cookie);
+      const sess = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+      return {
+        uid: fbUser.uid,
+        email: fbUser.email,
+        name: fbUser.name,
+        twoFactorVerified: Boolean(sess && sess.uid === fbUser.uid && sess.twoFactorVerified),
+        fromCookie: false,
+      };
+    }
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const sess = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+  if (sess) {
+    return {
+      uid: sess.uid,
+      email: sess.email,
+      name: sess.name,
+      twoFactorVerified: sess.twoFactorVerified,
+      fromCookie: true,
+    };
+  }
+  return null;
+}
 
 function cleanText(val: unknown, fallback: string, maxLen: number): string {
   const s = String(val ?? fallback)
@@ -219,9 +363,17 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
       });
     }
 
-    const body = (req.body ?? {}) as GenerateQuestionRequest;
+    const body = (req.body ?? {}) as GenerateQuestionRequest & { turnstileToken?: string };
     if (typeof body !== 'object' || Array.isArray(body)) {
       return res.status(400).json({ error: 'অবৈধ অনুরোধ ফরম্যাট।' });
+    }
+
+    const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
+    if (!turnstileCheck.ok) {
+      return res.status(403).json({
+        error: 'বট সুরক্ষা (Cloudflare Turnstile) যাচাই সম্পন্ন হয়নি। অনুগ্রহ করে চ্যালেঞ্জটি পূরণ করুন।',
+        code: 'turnstile_failed',
+      });
     }
     const classLevel = cleanText(body.classLevel, '৯ম-১০ম (SSC)', 80);
     const subject = cleanText(body.subject, 'গণিত', 100);
@@ -449,6 +601,269 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
+});
+
+// Public safe security status summary (never leaks secrets or env values)
+app.get('/api/security/status', (_req, res) => {
+  const turnstileConfigured = Boolean(process.env.TURNSTILE_SECRET_KEY?.trim());
+  const sessionSecretConfigured = Boolean(process.env.SESSION_SECRET?.trim());
+  res.json({
+    headersHardened: true,
+    cspEnabled: true,
+    rateLimitingActive: true,
+    bruteForceProtection: true,
+    httpOnlySessionCookie: true,
+    turnstileEnforced: turnstileConfigured,
+    sessionSecretConfigured,
+    totpEngine: 'RFC-6238 (SHA-1, 6-digit, 30s, replay-protected)',
+    recoveryCodeHash: 'scrypt',
+    secretEncryption: 'aes-256-gcm',
+    limits: {
+      generalPerMinute: 120,
+      authPer15Min: 15,
+      twoFactorPer15Min: 5,
+      otpPer10Min: 3,
+      questionGenPerMinute: 10,
+      questionGenPerHour: 60,
+    },
+  });
+});
+
+// Standalone Cloudflare Turnstile verification route for forms
+app.post('/api/security/verify-turnstile', turnstileCheckLimiter, verifyCsrfOrigin, async (req, res) => {
+  const token = (req.body as { token?: unknown } | undefined)?.token;
+  const result = await verifyTurnstileToken(token, getClientIp(req));
+  if (!result.ok) {
+    return res.status(403).json({
+      ok: false,
+      enforced: result.enforced,
+      error: 'বট যাচাই (Turnstile) ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
+    });
+  }
+  return res.json({
+    ok: true,
+    enforced: result.enforced,
+    status: result.reason,
+  });
+});
+
+// Exchange a verified Firebase ID token for a hardened HttpOnly; Secure; SameSite=None; Partitioned session cookie
+app.post('/api/auth/session', authBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization;
+    const body = (req.body ?? {}) as { turnstileToken?: string };
+
+    const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
+    if (!turnstileCheck.ok) {
+      return res.status(403).json({
+        error: 'লগইনের আগে Cloudflare Turnstile যাচাই সম্পন্ন করুন।',
+        code: 'turnstile_failed',
+      });
+    }
+
+    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'লগইন টোকেন পাওয়া যায়নি।' });
+    }
+    const idToken = authHeader.slice(7).trim();
+    const fbUser = await verifyFirebaseIdToken(idToken, defaultFirebaseProjectId);
+    if (!fbUser || !fbUser.emailVerified) {
+      return res.status(401).json({ error: 'অবৈধ বা ভেরিফাই না হওয়া লগইন টোকেন।' });
+    }
+
+    const rec = getTwoFactorRecord(fbUser.uid);
+    const token = signSessionToken({
+      uid: fbUser.uid,
+      email: fbUser.email,
+      name: fbUser.name,
+      twoFactorVerified: !rec?.enabled,
+    });
+    emitSecureSessionCookie(res, token);
+
+    return res.json({
+      authenticated: true,
+      user: { uid: fbUser.uid, email: fbUser.email, name: fbUser.name },
+      twoFactorEnabled: Boolean(rec?.enabled),
+      twoFactorRequired: Boolean(rec?.enabled),
+      recoveryCodesRemaining: rec?.recoveryHashes.length ?? 0,
+    });
+  } catch {
+    return res.status(500).json({ error: 'সেশন তৈরি করা যায়নি।' });
+  }
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const cookies = parseCookies(req.headers.cookie);
+  const sess = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
+  if (!sess) {
+    return res.json({ authenticated: false, twoFactorEnabled: false, twoFactorVerified: false });
+  }
+  const rec = getTwoFactorRecord(sess.uid);
+  return res.json({
+    authenticated: true,
+    user: { uid: sess.uid, email: sess.email, name: sess.name },
+    twoFactorEnabled: Boolean(rec?.enabled),
+    twoFactorVerified: sess.twoFactorVerified,
+    recoveryCodesRemaining: rec?.recoveryHashes.length ?? 0,
+  });
+});
+
+app.post('/api/auth/logout', verifyCsrfOrigin, (_req, res) => {
+  clearSecureSessionCookie(res);
+  return res.json({ ok: true });
+});
+
+// Rate-limited OTP request guard (strict 429 on spam; honestly notes SMS provider/Blaze needed)
+app.post('/api/otp/request', otpRequestLimiter, verifyCsrfOrigin, async (req, res) => {
+  const body = (req.body ?? {}) as { turnstileToken?: string };
+  const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
+  if (!turnstileCheck.ok) {
+    return res.status(403).json({
+      error: 'OTP পাঠানোর আগে Cloudflare Turnstile বট যাচাই সম্পন্ন করুন।',
+    });
+  }
+  return res.status(503).json({
+    error: 'SMS OTP গেটওয়ে এখনো সংযুক্ত নয়। সম্পূর্ণ ফ্রিতে Google Authenticator (TOTP) ২FA চালু করতে পারেন।',
+  });
+});
+
+// Google Authenticator (RFC 6238 TOTP) 2FA Enrollment
+app.post('/api/2fa/enroll', authBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  const caller = await resolveAuthenticatedUser(req);
+  if (!caller) {
+    return res.status(401).json({ error: '২FA চালু করতে আগে লগইন করুন।' });
+  }
+  const body = (req.body ?? {}) as { turnstileToken?: string };
+  const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
+  if (!turnstileCheck.ok) {
+    return res.status(403).json({ error: 'Turnstile যাচাই ব্যর্থ হয়েছে।' });
+  }
+
+  const secret = generateTotpSecret();
+  const label = caller.email || caller.uid;
+  setTwoFactorPending(caller.uid, caller.email, secret);
+  const otpauthUri = buildOtpAuthUri(label, secret, 'RajshahiEduHub');
+
+  return res.json({
+    otpauthUri,
+    manualKey: secret,
+    accountLabel: label,
+    issuer: 'RajshahiEduHub',
+  });
+});
+
+// Confirm 2FA Enrollment with first 6-digit code & generate 8 single-use scrypt-hashed recovery codes
+app.post('/api/2fa/confirm', twoFactorBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  const caller = await resolveAuthenticatedUser(req);
+  if (!caller) {
+    return res.status(401).json({ error: 'অননুমোদিত অনুরোধ।' });
+  }
+  const rec = getTwoFactorRecord(caller.uid);
+  if (!rec?.pendingSecretEnc) {
+    return res.status(400).json({ error: 'প্রথমে QR কোড জেনারেট করুন।' });
+  }
+  const code = String((req.body as { code?: unknown } | undefined)?.code || '');
+  let secret: string;
+  try {
+    secret = decryptSecret(rec.pendingSecretEnc);
+  } catch {
+    return res.status(500).json({ error: 'নিরাপত্তা কী ডিক্রিপ্ট করা যায়নি। পুনরায় শুরু করুন।' });
+  }
+
+  const verification = verifyTotpCode(secret, code, rec.lastAcceptedCounter, 1);
+  if (!verification.valid) {
+    return res.status(401).json({ error: '৬ ডিজিটের Google Authenticator কোডটি সঠিক নয়।' });
+  }
+
+  const recoveryCodes = generateRecoveryCodes(8);
+  activateTwoFactor(caller.uid, secret, verification.matchedCounter, recoveryCodes);
+
+  const sessionToken = signSessionToken({
+    uid: caller.uid,
+    email: caller.email,
+    name: caller.name,
+    twoFactorVerified: true,
+  });
+  emitSecureSessionCookie(res, sessionToken);
+
+  return res.json({
+    enabled: true,
+    recoveryCodes,
+    message: 'Google Authenticator (2FA) সফলভাবে চালু হয়েছে!',
+  });
+});
+
+// Verify 6-digit TOTP code OR single-use recovery code during login (strict 401 on wrong code, 429 on brute force)
+app.post('/api/2fa/verify', twoFactorBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  const caller = await resolveAuthenticatedUser(req);
+  if (!caller) {
+    return res.status(401).json({ error: 'অননুমোদিত অনুরোধ।' });
+  }
+  const rec = getTwoFactorRecord(caller.uid);
+  if (!rec || !rec.enabled || !rec.secretEnc) {
+    return res.status(400).json({ error: 'এই অ্যাকাউন্টে ২FA চালু করা নেই।' });
+  }
+  const submitted = String((req.body as { code?: unknown } | undefined)?.code || '').trim();
+  const isSixDigits = /^\d{6}$/.test(submitted.replace(/\s+/g, ''));
+
+  let ok = false;
+  let usedRecovery = false;
+
+  if (isSixDigits) {
+    const secret = decryptSecret(rec.secretEnc);
+    const v = verifyTotpCode(secret, submitted, rec.lastAcceptedCounter, 1);
+    if (v.valid) {
+      updateTwoFactorCounter(caller.uid, v.matchedCounter);
+      ok = true;
+    }
+  } else {
+    ok = consumeRecoveryCode(caller.uid, submitted);
+    usedRecovery = ok;
+  }
+
+  if (!ok) {
+    return res.status(401).json({ error: 'ভুল কোড! সঠিক ৬ ডিজিটের Authenticator কোড বা রিকভারি কোড দিন।' });
+  }
+
+  const sessionToken = signSessionToken({
+    uid: caller.uid,
+    email: caller.email,
+    name: caller.name,
+    twoFactorVerified: true,
+  });
+  emitSecureSessionCookie(res, sessionToken);
+
+  return res.json({
+    verified: true,
+    usedRecoveryCode: usedRecovery,
+    recoveryCodesRemaining: getTwoFactorRecord(caller.uid)?.recoveryHashes.length ?? 0,
+  });
+});
+
+// Disable 2FA (requires valid current TOTP or recovery code)
+app.post('/api/2fa/disable', twoFactorBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  const caller = await resolveAuthenticatedUser(req);
+  if (!caller) {
+    return res.status(401).json({ error: 'অননুমোদিত অনুরোধ।' });
+  }
+  const rec = getTwoFactorRecord(caller.uid);
+  if (!rec || !rec.enabled) {
+    return res.json({ disabled: true });
+  }
+  const submitted = String((req.body as { code?: unknown } | undefined)?.code || '').trim();
+  const isSixDigits = /^\d{6}$/.test(submitted.replace(/\s+/g, ''));
+  let ok = false;
+  if (isSixDigits) {
+    const secret = decryptSecret(rec.secretEnc);
+    const v = verifyTotpCode(secret, submitted, rec.lastAcceptedCounter, 1);
+    ok = v.valid;
+  } else {
+    ok = consumeRecoveryCode(caller.uid, submitted);
+  }
+  if (!ok) {
+    return res.status(401).json({ error: '২FA বন্ধ করতে সঠিক কোড বা রিকভারি কোড দিন।' });
+  }
+  disableTwoFactor(caller.uid);
+  return res.json({ disabled: true });
 });
 
 async function startServer() {

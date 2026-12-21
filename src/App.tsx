@@ -1158,6 +1158,11 @@ export default function App() {
 
   async function handleLogout() {
     try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      }).catch(() => null);
       await signOut(auth);
       setShowAdminPanel(false);
       setShowProfileModal(false);

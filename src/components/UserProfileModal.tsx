@@ -1,6 +1,7 @@
 import { Building2, CheckCircle2, Crown, Edit3, ExternalLink, Lock, LogOut, MessageSquareText, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { APP_SECURITY_LAYERS } from '../utils/security';
+import { TwoFactorPanel } from './TwoFactorPanel';
 import {
   CATEGORY_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -299,6 +300,7 @@ export function UserProfileModal({
                 </div>
               ))}
             </div>
+            <TwoFactorPanel user={user} />
           </section>
         </div>
       </div>
