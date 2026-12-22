@@ -2,6 +2,7 @@ import {
   toBengaliDigits,
   type DiagramTemplateId,
   type GeneratedQuestion,
+  type PaperLayoutMode,
   type QuestionPaper,
   type QuestionSectionType,
 } from '../types';
@@ -10,14 +11,21 @@ export interface OfflinePaperParams {
   classLevel: string;
   subject: string;
   topic: string;
-  paperType?: 'mcq' | 'short' | 'creative' | 'diagram' | 'mixed';
+  paperType?: 'mcq' | 'short' | 'creative' | 'descriptive' | 'diagram' | 'mixed';
   questionCount?: number;
   simpleMcqCount?: number;
   multiMcqCount?: number;
   contextMcqCount?: number;
   shortCount?: number;
   cqCount?: number;
+  descriptiveCount?: number;
   diagramCount?: number;
+  cqMarks?: number;
+  shortMarks?: number;
+  descriptiveMarks?: number;
+  diagramMarks?: number;
+  mcqMarks?: number;
+  layoutMode?: PaperLayoutMode;
   difficulty: string;
   institutionHeader?: string;
   boardName?: string;
@@ -44,7 +52,14 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     subjectCode,
     duration,
     includeAnswerKey = true,
+    layoutMode = 'a4_2p_2col',
   } = params;
+
+  const cqMarks = Math.max(1, Math.min(Number(params.cqMarks) || 10, 50));
+  const shortMarks = Math.max(0.5, Math.min(Number(params.shortMarks) || 2, 20));
+  const descriptiveMarks = Math.max(1, Math.min(Number(params.descriptiveMarks) || 10, 50));
+  const diagramMarks = Math.max(1, Math.min(Number(params.diagramMarks) || 5, 20));
+  const mcqMarks = Math.max(0.5, Math.min(Number(params.mcqMarks) || 1, 10));
 
   const hasGranular =
     params.simpleMcqCount !== undefined ||
@@ -52,42 +67,56 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     params.contextMcqCount !== undefined ||
     params.shortCount !== undefined ||
     params.cqCount !== undefined ||
+    params.descriptiveCount !== undefined ||
     params.diagramCount !== undefined;
 
   const simpleCount = hasGranular
-    ? Math.max(0, Math.min(params.simpleMcqCount ?? 0, 35))
+    ? Math.max(0, Math.min(params.simpleMcqCount ?? 0, 100))
     : paperType === 'mcq'
-    ? Math.max(3, Math.min(questionCount, 15))
+    ? Math.max(3, Math.min(questionCount, 100))
     : paperType === 'mixed'
-    ? 11
+    ? 14
     : 0;
-  const multiCount = hasGranular ? Math.max(0, Math.min(params.multiMcqCount ?? 0, 15)) : paperType === 'mixed' ? 2 : 0;
-  const contextCount = hasGranular ? Math.max(0, Math.min(params.contextMcqCount ?? 0, 12)) : paperType === 'mixed' ? 2 : 0;
-  const shortCount = hasGranular
-    ? Math.max(0, Math.min(params.shortCount ?? 0, 20))
-    : paperType === 'short'
-    ? Math.max(3, Math.min(questionCount, 8))
+  const multiCount = hasGranular
+    ? Math.max(0, Math.min(params.multiMcqCount ?? 0, 30))
     : paperType === 'mixed'
-    ? 5
+    ? 4
     : 0;
-  const cqCount = hasGranular
-    ? Math.max(0, Math.min(params.cqCount ?? 0, 8))
-    : paperType === 'creative'
-    ? Math.max(1, Math.min(questionCount, 4))
+  const contextCount = hasGranular
+    ? Math.max(0, Math.min(params.contextMcqCount ?? 0, 20))
     : paperType === 'mixed'
     ? 2
+    : 0;
+  const shortCount = hasGranular
+    ? Math.max(0, Math.min(params.shortCount ?? 0, 30))
+    : paperType === 'short'
+    ? Math.max(3, Math.min(questionCount, 20))
+    : 0;
+  const cqCount = hasGranular
+    ? Math.max(0, Math.min(params.cqCount ?? 0, 12))
+    : paperType === 'creative'
+    ? Math.max(1, Math.min(questionCount, 8))
+    : paperType === 'mixed'
+    ? 2
+    : 0;
+  const descriptiveCount = hasGranular
+    ? Math.max(0, Math.min(params.descriptiveCount ?? 0, 20))
+    : paperType === 'descriptive'
+    ? Math.max(1, Math.min(questionCount, 12))
+    : paperType === 'mixed'
+    ? 1
     : 0;
   const diagramCount = hasGranular
     ? Math.max(0, Math.min(params.diagramCount ?? 0, 8))
     : paperType === 'diagram'
     ? 2
-    : paperType === 'mixed'
-    ? 1
     : 0;
 
   const s = subject.toLowerCase();
   const isPhysics = s.includes('পদার্থ') || s.includes('physics');
   const isBiology = s.includes('জীব') || s.includes('biology');
+  const isEnglish = s.includes('ইংরেজি') || s.includes('english');
+  const isBangla = s.includes('বাংলা') || s.includes('bangla');
   const isMathOrScience =
     isPhysics ||
     isBiology ||
@@ -116,6 +145,11 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         { q: 'π একটি কোন ধরনের সংখ্যা?', o: ['স্বাভাবিক', 'মূলদ', 'অমূলদ', 'পূর্ণসংখ্যা'], a: 'অমূলদ', e: 'π অসীম অনাবৃত দশমিক হওয়ায় অমূলদ।' },
         { q: '√১৬ এর মান কত?', o: ['২', '৪', '৮', '১৬'], a: '৪', e: '৪ × ৪ = ১৬।' },
         { q: 'তাপমাত্রার এসআই একক কোনটি?', o: ['সেলসিয়াস', 'ফারেনহাইট', 'কেলভিন', 'জুল'], a: 'কেলভিন', e: 'SI এককে তাপমাত্রা কেলভিন (K)।' },
+        { q: 'HTTPS-এর “S” কী নির্দেশ করে?', o: ['Simple', 'Server', 'Software', 'Secure'], a: 'Secure', e: 'HTTPS নিরাপদ এনক্রিপ্টেড সংযোগ নির্দেশ করে।' },
+        { q: 'এক বাইট সমান কত বিট?', o: ['৪', '৮', '১৬', '৩২'], a: '৮', e: '১ বাইট = ৮ বিট।' },
+        { q: 'পরমাণুর কেন্দ্রস্থলে কী থাকে?', o: ['ইলেকট্রন', 'নিউক্লিয়াস', 'ফোটন', 'আয়ন'], a: 'নিউক্লিয়াস', e: 'প্রোটন ও নিউট্রন নিউক্লিয়াসে অবস্থান করে।' },
+        { q: 'আলোর গতি প্রতি সেকেন্ডে প্রায় কত?', o: ['৩×১০⁸ m/s', '৩×১০⁶ m/s', '৩×১০⁵ m/s', '৩×১০⁷ m/s'], a: '৩×১০⁸ m/s', e: 'শূন্যস্থানে আলোর বেগ ৩×১০⁸ মি./সে.।' },
+        { q: 'সবচেয়ে হালকা মৌল কোনটি?', o: ['হিলিয়াম', 'হাইড্রোজেন', 'লিথিয়াম', 'কার্বন'], a: 'হাইড্রোজেন', e: 'হাইড্রোজেনের পারমাণবিক ভর ১।' },
       ]
     : [
         { q: 'বাংলা ভাষায় স্বরবর্ণ কয়টি?', o: ['৯টি', '১০টি', '১১টি', '১২টি'], a: '১১টি', e: 'আধুনিক বাংলায় ১১টি স্বরবর্ণ রয়েছে।' },
@@ -130,6 +164,10 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         { q: 'বাংলা ভাষায় ব্যঞ্জনবর্ণের সংখ্যা কত?', o: ['৩৭টি', '৩৮টি', '৩৯টি', '৪০টি'], a: '৩৯টি', e: 'বাংলা বর্ণমালায় ৩৯টি ব্যঞ্জনবর্ণ আছে।' },
         { q: '“অম্বর” শব্দের অর্থ কী?', o: ['পৃথিবী', 'আকাশ', 'সাগর', 'পর্বত'], a: 'আকাশ', e: 'অম্বর অর্থ আকাশ বা গগন।' },
         { q: 'বাংলা ব্যাকরণের আলোচ্য বিষয় কয়টি?', o: ['৩টি', '৪টি', '৫টি', '৬টি'], a: '৪টি', e: 'ধ্বনিতত্ত্ব, রূপতত্ত্ব, বাক্যতত্ত্ব ও অর্থতত্ত্ব।' },
+        { q: '“অমাবস্যা” শব্দের বিপরীতার্থক শব্দ কোনটি?', o: ['পূর্ণিমা', 'প্রতিপদ', 'সংক্রান্তি', 'দ্বাদশী'], a: 'পূর্ণিমা', e: 'অমাবস্যার বিপরীত শব্দ পূর্ণিমা।' },
+        { q: '“যে দেশকে ভালোবাসে”—এক কথায় কী?', o: ['দেশদ্রোহী', 'দেশপ্রেমিক', 'পরদেশি', 'বিশ্বভ্রমণকারী'], a: 'দেশপ্রেমিক', e: 'স্বদেশপ্রেমী বা দেশপ্রেমিক।' },
+        { q: '“চোখে ধুলো দেওয়া” বাগধারার অর্থ কী?', o: ['ধুলো পরিষ্কার করা', 'প্রতারণা করা', 'অসুস্থ হওয়া', 'অবাক হওয়া'], a: 'প্রতারণা করা', e: 'ফাঁকি বা প্রতারণা করা।' },
+        { q: 'শুদ্ধ বানান কোনটি?', o: ['মুমুর্ষু', 'মুমূর্ষু', 'মুমূর্ষ', 'মুমুর্ষ'], a: 'মুমূর্ষু', e: 'সঠিক বানান মুমূর্ষু।' },
       ];
 
   const multiBank = isMathOrScience
@@ -158,7 +196,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           q: `“${topic}” অধ্যায়টির আলোকে—\ni. মূল ভাবনা স্পষ্টভাবে অনুধাবন করতে হয়\nii. বানান ও ব্যাকরণগত শুদ্ধতা গুরুত্বপূর্ণ\niii. প্রাসঙ্গিক উদাহরণ উত্তরের মান বাড়ায়\nনিচের কোনটি সঠিক?`,
           o: ['i ও ii', 'ii ও iii', 'i ও iii', 'i, ii ও iii'],
           a: 'i, ii ও iii',
-          e: 'বোর্ড পরীক্ষার মানদণ্ডে তিনটি বক্তব্যই প্রযোজ্য।',
+          e: 'পরীক্ষার মানদণ্ডে তিনটি বক্তব্যই প্রযোজ্য।',
         },
         {
           q: `ভাষার শুদ্ধ প্রয়োগে প্রয়োজন—\ni. সঠিক শব্দচয়ন\nii. বিরামচিহ্নের যথাযথ ব্যবহার\niii. কেবল বিদেশি শব্দের ব্যবহার\nনিচের কোনটি সঠিক?`,
@@ -166,11 +204,62 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           a: 'i ও ii',
           e: 'প্রমিত ভাষায় অপ্রয়োজনীয় বিদেশি শব্দ বর্জনীয়।',
         },
+      ];
+
+  const descriptiveBank: { q: string; sub?: string[]; wordBox?: string[]; ans: string }[] = isEnglish
+    ? [
         {
-          q: `ভালো রচনার বৈশিষ্ট্য হলো—\ni. সুসংগঠিত অনুচ্ছেদ\nii. তথ্যের নির্ভুলতা\niii. অপ্রাসঙ্গিক পুনরাবৃত্তি\nনিচের কোনটি সঠিক?`,
-          o: ['i ও ii', 'ii ও iii', 'i ও iii', 'i, ii ও iii'],
-          a: 'i ও ii',
-          e: 'অপ্রাসঙ্গিক পুনরাবৃত্তি রচনার মান কমায়।',
+          q: 'Complete the text using the words in the box as needed. You may need to change the forms of some of the words.',
+          wordBox: ['to', 'in', 'the', 'a', 'living', 'what', 'live', 'amity', 'peace', 'society'],
+          sub: [
+            'We love (a) ___ in society peacefully. Therefore, we must learn (b) ___ art of (c) ___ in (d) ___ and harmony with others. (e) ___ is the duty of every citizen to build (f) ___ healthy nation.',
+          ],
+          ans: 'a. to live, b. the, c. living, d. peace, e. It, f. a',
+        },
+        {
+          q: 'Suppose, you are a student of Class X. Write an application to the Headmaster/Principal of your institution requesting to set up a multimedia classroom with internet facilities (in about 200 words).',
+          ans: 'আবেদনের সঠিক কাঠামো (Date, Recipient, Subject, Body, Closing) অনুসরণ করে লিখতে হবে।',
+        },
+        {
+          q: 'Write a paragraph on “Climate Change and Bangladesh” or “Importance of Learning English” answering the key prompts clearly.',
+          ans: 'সংজ্ঞা, কারণ, প্রভাব ও সমাধানসহ একটি সুসংগঠিত অনুচ্ছেদ।',
+        },
+      ]
+    : isBangla
+    ? [
+        {
+          q: `“${topic}” অবলম্বনে একটি তথ্যনিষ্ঠ প্রবন্ধ রচনা করো (যেকোনো একটি):\nক. দৈনন্দিন জীবনে বিজ্ঞান ও প্রযুক্তি\nখ. ছাত্রজীবনের দায়িত্ব ও কর্তব্য\nগ. জলবায়ু পরিবর্তন ও বাংলাদেশ`,
+          ans: 'ভূমিকা, মূল আলোচনা (পয়েন্টভিত্তিক) ও উপসংহারসহ প্রবন্ধ লিখতে হবে।',
+        },
+        {
+          q: 'সারাংশ লেখো:\nমানুষ একা বাঁচতে পারে না। পরিবার, সমাজ ও রাষ্ট্রের সঙ্গে তার জীবন গভীরভাবে যুক্ত। পারস্পরিক সহযোগিতা, সহমর্মিতা ও দায়িত্ববোধ মানুষের জীবনকে সুন্দর করে। যে ব্যক্তি কেবল নিজের স্বার্থের কথা ভাবে, সে সমাজের কল্যাণে অবদান রাখতে পারে না।',
+          ans: 'মূল ভাব: মানুষ সামাজিক জীব; পরোপকার ও পারস্পরিক সহযোগিতাই প্রকৃত মানবতা।',
+        },
+        {
+          q: 'ভাব-সম্প্রসারণ লেখো:\n“পরিশ্রম সৌভাগ্যের প্রসূতি।” অথবা “জ্ঞানহীন মানুষ পশুর সমান।”',
+          ans: 'মূলভাব, সম্প্রসারিত ভাব ও মন্তব্যসহ তিনটি অনুচ্ছেদে লিখতে হবে।',
+        },
+        {
+          q: 'তোমার বিদ্যালয়ের গ্রন্থাগারে নতুন বই সংযোজনের প্রয়োজনীয়তা জানিয়ে প্রধান শিক্ষকের নিকট একটি আবেদনপত্র লেখো।',
+          ans: 'তারিখ, প্রাপক, বিষয়, মূল বক্তব্য ও নিবেদকসহ সঠিক পত্ররীতি অনুসরণ।',
+        },
+      ]
+    : [
+        {
+          q: `“${topic}” বিষয়ের মূল তত্ত্ব, গুরুত্বপূর্ণ সূত্র/বৈশিষ্ট্য এবং বাস্তব প্রয়োগ উদাহরণসহ বর্ণনা করো।`,
+          sub: [
+            `ক. মূল ধারণা ও সংজ্ঞা উল্লেখ করো।\t${toBengaliDigits(Math.max(1, Math.round(descriptiveMarks * 0.3)))}`,
+            `খ. বিস্তারিত ব্যাখ্যা ও বাস্তব প্রয়োগ আলোচনা করো।\t${toBengaliDigits(Math.max(1, descriptiveMarks - Math.max(1, Math.round(descriptiveMarks * 0.3))))}`,
+          ],
+          ans: `পাঠ্যবইয়ের আলোকে “${topic}” অধ্যায়ের সুসংগঠিত ব্যাখ্যা ও প্রাসঙ্গিক উদাহরণ।`,
+        },
+        {
+          q: `${subject} বিষয়ে “${topic}” অধ্যায়ের গুরুত্ব ও দৈনন্দিন জীবনে এর প্রভাব বিশ্লেষণমূলকভাবে লেখো।`,
+          ans: 'ভূমিকা, পয়েন্টভিত্তিক বিশ্লেষণ ও উপসংহারসহ উত্তর লিখতে হবে।',
+        },
+        {
+          q: `“${topic}” সংক্রান্ত দুটি প্রধান পদ্ধতির তুলনামূলক আলোচনা করো এবং কোনটি বেশি কার্যকর যুক্তিসহ লেখো।`,
+          ans: 'উভয় পদ্ধতির পার্থক্য, সুবিধা-অসুবিধা ও যৌক্তিক উপসংহার।',
         },
       ];
 
@@ -187,8 +276,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-১: একটি সরল বৈদ্যুতিক বর্তনী',
           q: 'পাশের বৈদ্যুতিক বর্তনীটি লক্ষ্য করে নিচের প্রশ্নগুলোর উত্তর দাও:',
           sub: [
-            'ক. বর্তনীতে সংযুক্ত অ্যামিটার (A) কী পরিমাপ করে? (১)',
-            'খ. রোধ R₁ = ১০Ω এবং V = ২০V হলে তড়িৎ প্রবাহ I নির্ণয় করো। (৪)',
+            'ক. বর্তনীতে সংযুক্ত অ্যামিটার (A) কী পরিমাপ করে?\t১',
+            'খ. রোধ R₁ = ১০Ω এবং V = ২০V হলে তড়িৎ প্রবাহ I নির্ণয় করো।\t৪',
           ],
           ans: 'ক. তড়িৎ প্রবাহ। খ. ওহমের সূত্র I = V/R = ২০/১০ = ২ অ্যাম্পিয়ার।',
         },
@@ -197,8 +286,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-২: অবতল দর্পণে প্রতিফলন',
           q: 'পাশের রশ্মিচিত্রটি দেখে নিচের প্রশ্নগুলোর উত্তর দাও:',
           sub: [
-            'ক. প্রধান ফোকাস (F) বলতে কী বোঝো? (১)',
-            'খ. চিত্রের বস্তুটির প্রতিবিম্বের অবস্থান ও প্রকৃতি ব্যাখ্যা করো। (৪)',
+            'ক. প্রধান ফোকাস (F) বলতে কী বোঝো?\t১',
+            'খ. চিত্রের বস্তুটির প্রতিবিম্বের অবস্থান ও প্রকৃতি ব্যাখ্যা করো।\t৪',
           ],
           ans: 'ক. প্রধান অক্ষের সমান্তরাল রশ্মি প্রতিফলনের পর যে বিন্দুতে মিলিত হয়। খ. বক্রতার কেন্দ্র ও ফোকাসের মধ্যে বাস্তব ও উল্টো প্রতিবিম্ব।',
         },
@@ -210,8 +299,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-১: একটি আদর্শ উদ্ভিদ কোষ',
           q: 'চিত্রটি ভালোভাবে পর্যবেক্ষণ করে নিচের প্রশ্নগুলোর উত্তর দাও:',
           sub: [
-            'ক. কোষ প্রাচীরের প্রধান কাজ কী? (১)',
-            'খ. চিত্রে চিহ্নিত নিউক্লিয়াস ও কোষ গহ্বরের ভূমিকা সংক্ষেপে লেখো। (৪)',
+            'ক. কোষ প্রাচীরের প্রধান কাজ কী?\t১',
+            'খ. চিত্রে চিহ্নিত নিউক্লিয়াস ও কোষ গহ্বরের ভূমিকা সংক্ষেপে লেখো।\t৪',
           ],
           ans: 'ক. কোষকে দৃঢ়তা ও সুরক্ষা প্রদান। খ. নিউক্লিয়াস কোষের সব কাজ নিয়ন্ত্রণ করে; কোষ গহ্বর রস ধারণ করে।',
         },
@@ -223,8 +312,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-১: সমকোণী ত্রিভুজ ABC (∠B = ৯০°)',
           q: 'উপরের চিত্রটি দেখে নিচের প্রশ্নগুলোর উত্তর দাও (ধরো AB = ৬ সে.মি., BC = ৮ সে.মি.):',
           sub: [
-            'ক. পিথাগোরাসের সূত্রটি লেখো এবং অতিভুজ AC-এর দৈর্ঘ্য নির্ণয় করো। (২)',
-            'খ. ΔABC এর ক্ষেত্রফল ও sin θ এর মান নির্ণয় করো। (৩)',
+            'ক. পিথাগোরাসের সূত্রটি লেখো এবং অতিভুজ AC-এর দৈর্ঘ্য নির্ণয় করো।\t২',
+            'খ. ΔABC এর ক্ষেত্রফল ও sin θ এর মান নির্ণয় করো।\t৩',
           ],
           ans: 'ক. AC² = AB² + BC² ⇒ AC = ১০ সে.মি.। খ. ক্ষেত্রফল = ২৪ বর্গ সে.মি., sin θ = ৬/১০ = ০.৬।',
         },
@@ -233,8 +322,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-২: O কেন্দ্রবিশিষ্ট বৃত্ত ও জ্যা AB',
           q: 'চিত্রে O বৃত্তের কেন্দ্র, ব্যাসার্ধ r = ৫ সে.মি. এবং OM ⊥ AB হলে—',
           sub: [
-            'ক. AM ও BM এর মধ্যে সম্পর্ক কী? (১)',
-            'খ. OM = ৩ সে.মি. হলে জ্যা AB এর দৈর্ঘ্য নির্ণয় করো। (৪)',
+            'ক. AM ও BM এর মধ্যে সম্পর্ক কী?\t১',
+            'খ. OM = ৩ সে.মি. হলে জ্যা AB এর দৈর্ঘ্য নির্ণয় করো।\t৪',
           ],
           ans: 'ক. AM = BM (কেন্দ্র থেকে লম্ব জ্যাকে সমদ্বিখণ্ডিত করে)। খ. AM = √(৫²−৩²) = ৪ সে.মি. ⇒ AB = ৮ সে.মি.।',
         },
@@ -245,8 +334,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           caption: 'চিত্র-১: শিক্ষার্থীদের ফলাফলের স্তম্ভ লেখ',
           q: 'পাশের স্তম্ভ লেখচিত্রটি পর্যবেক্ষণ করে নিচের প্রশ্নগুলোর উত্তর দাও:',
           sub: [
-            'ক. কোন শ্রেণিতে/দলে সর্বোচ্চ ফলাফল অর্জিত হয়েছে? (১)',
-            'খ. চিত্রের চারটি দলের গড় নম্বর নির্ণয় করে সংক্ষেপে মতামত লেখো। (৪)',
+            'ক. কোন শ্রেণিতে/দলে সর্বোচ্চ ফলাফল অর্জিত হয়েছে?\t১',
+            'খ. চিত্রের চারটি দলের গড় নম্বর নির্ণয় করে সংক্ষেপে মতামত লেখো।\t৪',
           ],
           ans: 'ক. ঘ দল (৮০)। খ. গড় = (৪০+৭০+৫৫+৮০)/৪ = ৬১.২৫।',
         },
@@ -255,7 +344,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
   const order: QuestionSectionType[] =
     params.sectionOrder && params.sectionOrder.length > 0
       ? params.sectionOrder
-      : ['creative', 'short', 'diagram', 'mcq'];
+      : ['creative', 'short', 'descriptive', 'mcq'];
 
   const questions: GeneratedQuestion[] = [];
   let globalNum = 1;
@@ -264,19 +353,23 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     let secNum = 1;
 
     if (sec === 'creative' && cqCount > 0) {
+      const m1 = Math.max(1, Math.round(cqMarks * 0.1));
+      const m2 = Math.max(1, Math.round(cqMarks * 0.2));
+      const m3 = Math.max(1, Math.round(cqMarks * 0.3));
+      const m4 = Math.max(1, cqMarks - m1 - m2 - m3);
       for (let i = 0; i < cqCount; i++) {
         questions.push({
           number: globalNum++,
           sectionNumber: secNum++,
           type: 'creative',
-          marks: 10,
+          marks: cqMarks,
           stem: `রাজশাহীর একটি বিদ্যালয়ে ${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক সমস্যা নং ${toBengaliDigits(i + 1)} উপস্থাপন করা হলো। শিক্ষার্থীরা প্রাপ্ত তথ্য বিশ্লেষণ করে সমাধান নির্ণয় করে।`,
           question: `উদ্দীপকের আলোকে নিচের প্রশ্নগুলোর উত্তর দাও:`,
           subQuestions: [
-            `ক. “${topic}” বলতে কী বোঝো? [১]`,
-            `খ. ${subject} বিষয়ে এই ধারণার গুরুত্ব ব্যাখ্যা করো। [২]`,
-            `গ. উদ্দীপকের তথ্য প্রয়োগ করে সমস্যাটির সমাধান দেখাও। [৩]`,
-            `ঘ. প্রাপ্ত ফলাফলের বাস্তব উপযোগিতা বিশ্লেষণ করো। [৪]`,
+            `ক. “${topic}” বলতে কী বোঝো?\t${toBengaliDigits(m1)}`,
+            `খ. ${subject} বিষয়ে এই ধারণার গুরুত্ব ব্যাখ্যা করো।\t${toBengaliDigits(m2)}`,
+            `গ. উদ্দীপকের তথ্য প্রয়োগ করে সমস্যাটির সমাধান দেখাও।\t${toBengaliDigits(m3)}`,
+            `ঘ. প্রাপ্ত ফলাফলের বাস্তব উপযোগিতা বিশ্লেষণ করো।\t${toBengaliDigits(m4)}`,
           ],
           answer: 'ক ও খ-এ পাঠ্যবইভিত্তিক সংজ্ঞা ও ব্যাখ্যা; গ ও ঘ-এ ধাপে ধাপে প্রয়োগ ও বিশ্লেষণমূলক উত্তর।',
         });
@@ -289,9 +382,25 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           number: globalNum++,
           sectionNumber: secNum++,
           type: 'short',
-          marks: 2,
+          marks: shortMarks,
           question: `“${topic}” অধ্যায়ের গুরুত্বপূর্ণ ধারণা নং ${toBengaliDigits(i + 1)} সংক্ষেপে লেখো।`,
           answer: `পাঠ্যবই অনুযায়ী ${subject} বিষয়ের “${topic}” অধ্যায় থেকে মূল সংজ্ঞা ও ১টি উদাহরণ লিখতে হবে।`,
+        });
+      }
+    }
+
+    if (sec === 'descriptive' && descriptiveCount > 0) {
+      for (let i = 0; i < descriptiveCount; i++) {
+        const item = descriptiveBank[i % descriptiveBank.length];
+        questions.push({
+          number: globalNum++,
+          sectionNumber: secNum++,
+          type: 'descriptive',
+          marks: descriptiveMarks,
+          question: item.q,
+          wordBox: item.wordBox,
+          subQuestions: item.sub,
+          answer: item.ans,
         });
       }
     }
@@ -303,7 +412,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           number: globalNum++,
           sectionNumber: secNum++,
           type: 'diagram',
-          marks: 5,
+          marks: diagramMarks,
           diagramTemplate: dt.template,
           diagramCaption: dt.caption,
           question: dt.q,
@@ -314,16 +423,15 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     }
 
     if (sec === 'mcq') {
-      // Simple MCQs
       for (let i = 0; i < simpleCount; i++) {
         const item = simpleBank[i % simpleBank.length];
-        const suffix = i >= simpleBank.length ? ` (অনুশীলন-${toBengaliDigits(i + 1)})` : '';
+        const suffix = i >= simpleBank.length ? ` (${toBengaliDigits(Math.floor(i / simpleBank.length) + 1)})` : '';
         questions.push({
           number: globalNum++,
           sectionNumber: secNum++,
           type: 'mcq',
           mcqSubType: 'simple',
-          marks: 1,
+          marks: mcqMarks,
           question: `${item.q}${suffix}`,
           options: item.o,
           answer: item.a,
@@ -331,7 +439,6 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         });
       }
 
-      // Multi-statement MCQs
       for (let i = 0; i < multiCount; i++) {
         const item = multiBank[i % multiBank.length];
         questions.push({
@@ -339,7 +446,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
           sectionNumber: secNum++,
           type: 'mcq',
           mcqSubType: 'multi',
-          marks: 1,
+          marks: mcqMarks,
           question: item.q,
           options: item.o,
           answer: item.a,
@@ -347,7 +454,6 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         });
       }
 
-      // Shared-stem context MCQs using section-local MCQ numbers!
       let remainingContext = contextCount;
       let groupIdx = 1;
       while (remainingContext > 0) {
@@ -357,8 +463,8 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
         const groupId = `ctx-${groupIdx}`;
         const stemHeader =
           pairSize > 1
-            ? `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} ও ${toBengaliDigits(endSecNum)} নং প্রশ্নের উত্তর দাও:\n${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক একটি তথ্য নিচে দেওয়া হলো।`
-            : `নিচের উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} নং প্রশ্নের উত্তর দাও:\n“${subject}” বিষয়ের “${topic}” অধ্যায়টি দৈনন্দিন জীবনের সাথে সরাসরি সম্পর্কিত।`;
+            ? `উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} ও ${toBengaliDigits(endSecNum)} নং প্রশ্নের উত্তর দাও:\n${classLevel} শ্রেণির “${subject}” বিষয়ের “${topic}” অধ্যায় থেকে বাস্তবভিত্তিক একটি তথ্য নিচে দেওয়া হলো।`
+            : `উদ্দীপকটি পড়ে ${toBengaliDigits(startSecNum)} নং প্রশ্নের উত্তর দাও:\n“${subject}” বিষয়ের “${topic}” অধ্যায়টি দৈনন্দিন জীবনের সাথে সরাসরি সম্পর্কিত।`;
 
         for (let j = 0; j < pairSize; j++) {
           questions.push({
@@ -367,7 +473,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
             type: 'mcq',
             mcqSubType: 'context',
             groupId,
-            marks: 1,
+            marks: mcqMarks,
             stem: j === 0 ? stemHeader : undefined,
             question:
               j === 0
@@ -387,14 +493,22 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     }
   }
 
-  const totalMarks = questions.reduce((sum, q) => sum + (q.marks || 1), 0);
+  const totalMarks = Number(questions.reduce((sum, q) => sum + (q.marks || 1), 0).toFixed(2));
   const totalMcq = simpleCount + multiCount + contextCount;
-  const activeKinds = [cqCount > 0, shortCount > 0, diagramCount > 0, totalMcq > 0].filter(Boolean).length;
+  const activeKinds = [
+    cqCount > 0,
+    shortCount > 0,
+    descriptiveCount > 0,
+    diagramCount > 0,
+    totalMcq > 0,
+  ].filter(Boolean).length;
   const computedType =
     activeKinds > 1
       ? 'mixed'
       : cqCount > 0
       ? 'creative'
+      : descriptiveCount > 0
+      ? 'descriptive'
       : diagramCount > 0
       ? 'diagram'
       : shortCount > 0
@@ -404,18 +518,20 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
   const defaultTitle =
     examName?.trim() ||
     (computedType === 'mcq'
-      ? `${subject} — বহুনির্বাচনী অভীক্ষা`
+      ? `${subject} — বহুনির্বাচনি অভীক্ষা`
       : computedType === 'creative'
       ? `${subject} — সৃজনশীল প্রশ্নপত্র`
+      : computedType === 'descriptive'
+      ? `${subject} — বর্ণনামূলক প্রশ্নপত্র`
       : computedType === 'diagram'
       ? `${subject} — চিত্রভিত্তিক প্রশ্নপত্র`
       : computedType === 'short'
       ? `${subject} — সংক্ষিপ্ত প্রশ্নপত্র`
-      : `${subject} — বোর্ড মানের মডেল প্রশ্নপত্র`);
+      : `${subject} — মডেল টেস্ট প্রশ্নপত্র`);
 
   return {
     title: defaultTitle,
-    instructions: 'ডান পাশের সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক। প্রতিটি বিভাগের ক্রমিক নম্বর স্বতন্ত্র।',
+    instructions: 'ডান পাশে উল্লিখিত সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক। প্রতিটি বিভাগের ক্রমিক নম্বর স্বতন্ত্র।',
     institutionHeader,
     boardName: boardName || 'রাজশাহী শিক্ষা বোর্ড',
     examName: examName || defaultTitle,
@@ -426,17 +542,30 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     topic,
     paperType: computedType,
     difficulty,
+    layoutMode,
+    marksPerSection: {
+      creative: cqMarks,
+      short: shortMarks,
+      descriptive: descriptiveMarks,
+      diagram: diagramMarks,
+      mcq: mcqMarks,
+    },
     duration:
       duration ||
-      (totalMarks >= 50
+      (totalMarks >= 80
+        ? '৩ ঘণ্টা'
+        : totalMarks >= 50
         ? '১ ঘণ্টা ৩০ মিনিট'
-        : computedType === 'creative'
-        ? '২ ঘণ্টা ৩০ মিনিট'
-        : `${toBengaliDigits(Math.max(20, totalMcq))} মিনিট`),
+        : totalMarks >= 30
+        ? '১ ঘণ্টা'
+        : `${toBengaliDigits(Math.max(20, Math.round(totalMcq * 0.8 + shortCount * 3)))} মিনিট`),
     totalMarks,
     includeAnswerKey,
     sectionOrder: order,
-    pageBreakBeforeSection: activeKinds > 1 && totalMcq > 0 && (cqCount > 0 || shortCount > 0 || diagramCount > 0) ? 'mcq' : '',
+    pageBreakBeforeSection:
+      activeKinds > 1 && totalMcq > 0 && (cqCount > 0 || shortCount > 0 || descriptiveCount > 0 || diagramCount > 0)
+        ? 'mcq'
+        : '',
     questions,
   };
 }

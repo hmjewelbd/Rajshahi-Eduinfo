@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AreaSelect } from './AreaSelect';
 import {
   BadgeCheck,
   Building2,
@@ -58,6 +59,7 @@ interface Props {
   activeOffer: OfferItem | null;
   user: User | null;
   isAdmin: boolean;
+  areas?: string[];
   onSelectOffer: (offer: OfferItem | null) => void;
   onOpenInstitution: (institutionId: string) => void;
   onAddOffer: (data: NewOfferInput) => Promise<void>;
@@ -105,6 +107,7 @@ export function OffersView({
   activeOffer,
   user,
   isAdmin,
+  areas = RAJSHAHI_AREAS,
   onSelectOffer,
   onOpenInstitution,
   onAddOffer,
@@ -738,13 +741,15 @@ export function OffersView({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">এলাকা</label>
-                  <select value={area} onChange={(e) => setArea(e.target.value)} className={inputCls}>
-                    {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </select>
+                  <AreaSelect
+                    value={area}
+                    onChange={setArea}
+                    areas={areas}
+                    ariaLabel="এলাকা নির্বাচন করুন"
+                    className={inputCls}
+                    inputClassName={inputCls}
+                    placeholder="নতুন এলাকার নাম লিখুন..."
+                  />
                 </div>
               </div>
 

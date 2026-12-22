@@ -126,6 +126,7 @@
         "heroSubtitle": { "type": "string", "maxLength": 360 },
         "heroImageUrl": { "type": "string", "maxLength": 220000 },
         "menuLabels": { "type": "object" },
+        "customAreas": { "type": "array", "description": "Super Admin permanently added Rajshahi areas (max 100 entries)." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tagline", "aboutText", "updatedAt"]

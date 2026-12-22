@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Columns2,
   Copy,
+  Crown,
   Eye,
   EyeOff,
   FileDown,
@@ -31,32 +32,43 @@ import {
   BOARD_NAMES,
   CLASS_LEVELS,
   EXAM_TYPES,
+  PAPER_LAYOUT_OPTIONS,
   SECTION_DEFAULT_TITLES,
   SECTION_DEPT_LETTERS,
   toBengaliDigits,
   type DiagramTemplateId,
   type GeneratedQuestion,
   type PaperFolder,
+  type PaperLayoutMode,
   type QuestionPaper,
   type QuestionSectionType,
 } from '../types';
 import { buildOfflineQuestionPaper } from '../data/offlineQuestions';
 import { exportQuestionPaperDocx } from '../utils/exportDocx';
 import { isNativeCapacitor, saveBlobFile } from '../utils/fileExport';
+import {
+  extractTrailingMark,
+  formatCleanMark,
+  formatSectionMarksExpression,
+  splitSubjectCodeDigits,
+} from '../utils/questionFormat';
 import { DIAGRAM_TEMPLATE_OPTIONS, DiagramArtwork } from './DiagramArtwork';
 import { PaperFoldersPanel } from './PaperFoldersPanel';
 
 interface Props {
   user: User | null;
+  hasProAccess?: boolean;
   savedPapers: QuestionPaper[];
   onSavePaper: (paper: QuestionPaper) => Promise<string | undefined>;
   onDeletePaper: (id: string) => Promise<void>;
   onRequireLogin: () => void;
+  onOpenPayment?: () => void;
 }
 
 const BANG_OPT = ['ক', 'খ', 'গ', 'ঘ'];
 const SET_OPTIONS = ['ক', 'খ', 'গ', 'ঘ', ''] as const;
-const DEFAULT_SECTION_ORDER: QuestionSectionType[] = ['creative', 'short', 'diagram', 'mcq'];
+const DEFAULT_SECTION_ORDER: QuestionSectionType[] = ['creative', 'short', 'descriptive', 'mcq', 'diagram'];
+const DURATION_CHIPS = ['২০ মিনিট', '৩০ মিনিট', '৪০ মিনিট', '১ ঘণ্টা', '১ ঘণ্টা ৩০ মিনিট', '২ ঘণ্টা ৩০ মিনিট', '৩ ঘণ্টা'];
 const FOLDERS_KEY = 'rajshahi_paper_folders_v1';
 const LOCAL_PAPERS_ARCHIVE_KEY = 'rajshahi_local_papers_meta_v1';
 const IMPORTED_PAPERS_KEY = 'rajshahi_imported_papers_v1';
@@ -146,15 +158,16 @@ function getCorrectOptionLabel(q: GeneratedQuestion): string {
 
 function defaultColsForSection(sec: QuestionSectionType, fallback: 1 | 2): 1 | 2 {
   if (sec === 'mcq') return 2;
-  if (sec === 'creative' || sec === 'diagram') return 1;
+  if (sec === 'creative' || sec === 'descriptive' || sec === 'diagram') return 1;
   return fallback;
 }
 
 function defaultInstructionForSection(sec: QuestionSectionType, count: number): string {
   if (sec === 'creative') return `সকল প্রশ্নের উত্তর দাও (মোট ${toBengaliDigits(count)}টি প্রশ্ন)।`;
   if (sec === 'short') return 'প্রতিটি প্রশ্নের উত্তর সংক্ষেপে লেখো।';
+  if (sec === 'descriptive') return 'নির্দেশনা অনুযায়ী যথাযথভাবে উত্তর দাও।';
   if (sec === 'diagram') return 'চিত্রটি পর্যবেক্ষণ করে সংশ্লিষ্ট প্রশ্নগুলোর উত্তর দাও।';
-  return 'সঠিক উত্তরটি নির্বাচন করো (প্রতিটি প্রশ্নের মান ১)।';
+  return 'সঠিক উত্তরটি নির্বাচন করো।';
 }
 
 /** Renumber global `number` AND independent per-section `sectionNumber` (always 1, 2, 3...) */
@@ -234,23 +247,25 @@ function shuffleMcqsPreserveGroups(
   return renumberPaperQuestions([...others, ...shuffledMcqs], order);
 }
 
-/** Estimate how many A4 pages the current paper will take when printed */
-function estimateA4Pages(paper: QuestionPaper, fontSizePt: number, marginMm: number): number {
+function estimateA4Pages(paper: QuestionPaper, fontSizePt: number, marginMm: number, layoutMode: PaperLayoutMode): number {
   const cq = paper.questions.filter((q) => q.type === 'creative').length;
   const sh = paper.questions.filter((q) => q.type === 'short').length;
+  const desc = paper.questions.filter((q) => q.type === 'descriptive').length;
   const dg = paper.questions.filter((q) => q.type === 'diagram').length;
   const mcq = paper.questions.filter((q) => q.type === 'mcq').length;
   const multi = paper.questions.filter((q) => q.type === 'mcq' && q.mcqSubType === 'multi').length;
   const ctx = paper.questions.filter((q) => q.type === 'mcq' && q.mcqSubType === 'context').length;
 
-  // Approximate height in "A4 content units" (1.0 = 1 full A4 page at 9pt, 7mm margin)
-  const fontScale = (fontSizePt / 9) * (1 + (marginMm - 7) * 0.025);
-  const headerUnits = 0.22 * fontScale;
-  const writtenUnits = (cq * 0.29 + sh * 0.068 + dg * 0.28) * fontScale;
-  // MCQs are usually 2-column (~22-30 fit comfortably per A4 page at 8.5-9pt)
-  const mcqUnits = ((mcq * 0.036 + multi * 0.022 + ctx * 0.015) * fontScale) + (mcq > 0 ? 0.06 : 0);
+  const fontScale = (fontSizePt / 9) * (1 + (marginMm - 7) * 0.02);
+  const headerUnits = 0.16 * fontScale;
+  const writtenUnits = (cq * 0.25 + desc * 0.18 + sh * 0.055 + dg * 0.24) * fontScale;
+  const mcqUnits = (mcq * 0.03 + multi * 0.018 + ctx * 0.012) * fontScale + (mcq > 0 ? 0.04 : 0);
 
-  if (paper.pageBreakBeforeSection && writtenUnits > 0.08 && mcqUnits > 0.06) {
+  if (layoutMode === 'a3_booklet') {
+    // 1 A3 landscape sheet = 2 A4-sized panels side by side
+    return Math.max(1, Math.ceil((headerUnits + writtenUnits + mcqUnits) / 2));
+  }
+  if (paper.pageBreakBeforeSection && writtenUnits > 0.08 && mcqUnits > 0.05 && layoutMode.includes('2p')) {
     return Math.max(1, Math.ceil(headerUnits + writtenUnits)) + Math.max(1, Math.ceil(mcqUnits));
   }
   return Math.max(1, Math.ceil(headerUnits + writtenUnits + mcqUnits));
@@ -266,10 +281,10 @@ function createBlankQuestion(type: QuestionSectionType, nextGlobal: number, next
       stem: 'এখানে বাস্তবভিত্তিক উদ্দীপক লিখুন...',
       question: 'উদ্দীপকের আলোকে নিচের প্রশ্নগুলোর উত্তর দাও:',
       subQuestions: [
-        'ক. জ্ঞানমূলক প্রশ্ন লিখুন। [১]',
-        'খ. অনুধাবনমূলক প্রশ্ন লিখুন। [২]',
-        'গ. প্রয়োগমূলক প্রশ্ন লিখুন। [৩]',
-        'ঘ. উচ্চতর দক্ষতামূলক প্রশ্ন লিখুন। [৪]',
+        'ক. জ্ঞানমূলক প্রশ্ন লিখুন।\t১',
+        'খ. অনুধাবনমূলক প্রশ্ন লিখুন।\t২',
+        'গ. প্রয়োগমূলক প্রশ্ন লিখুন।\t৩',
+        'ঘ. উচ্চতর দক্ষতামূলক প্রশ্ন লিখুন।\t৪',
       ],
       answer: 'মূল উত্তর সংকেত লিখুন।',
     };
@@ -284,6 +299,16 @@ function createBlankQuestion(type: QuestionSectionType, nextGlobal: number, next
       answer: 'সংক্ষিপ্ত উত্তর লিখুন।',
     };
   }
+  if (type === 'descriptive') {
+    return {
+      number: nextGlobal,
+      sectionNumber: nextSec,
+      type: 'descriptive',
+      marks: 10,
+      question: 'নতুন বর্ণনামূলক প্রশ্ন (প্রবন্ধ/সারাংশ/ভাবসম্প্রসারণ/পত্র/ব্যাখ্যা) এখানে লিখুন।',
+      answer: 'মূল উত্তর নির্দেশনা লিখুন।',
+    };
+  }
   if (type === 'diagram') {
     return {
       number: nextGlobal,
@@ -294,8 +319,8 @@ function createBlankQuestion(type: QuestionSectionType, nextGlobal: number, next
       diagramCaption: `চিত্র-${toBengaliDigits(nextSec)}: সমকোণী ত্রিভুজ ABC`,
       question: 'উপরের চিত্রটি দেখে নিচের প্রশ্নগুলোর উত্তর দাও:',
       subQuestions: [
-        'ক. চিত্র থেকে প্রাথমিক তথ্যটি নির্ণয় করো। [২]',
-        'খ. সূত্র প্রয়োগ করে ফলাফল বিশ্লেষণ করো। [৩]',
+        'ক. চিত্র থেকে প্রাথমিক তথ্যটি নির্ণয় করো।\t২',
+        'খ. সূত্র প্রয়োগ করে ফলাফল বিশ্লেষণ করো।\t৩',
       ],
       answer: 'উত্তর সংকেত লিখুন।',
     };
@@ -306,16 +331,20 @@ function createBlankQuestion(type: QuestionSectionType, nextGlobal: number, next
     type: 'mcq',
     mcqSubType: 'simple',
     marks: 1,
-    question: 'নতুন বহুনির্বাচনী প্রশ্ন এখানে লিখুন?',
+    question: 'নতুন বহুনির্বাচনি প্রশ্ন এখানে লিখুন?',
     options: ['বিকল্প ১', 'বিকল্প ২', 'বিকল্প ৩', 'বিকল্প ৪'],
     answer: 'বিকল্প ১',
   };
 }
 
 export function QuestionGeneratorView({
+  user,
+  hasProAccess = false,
   savedPapers,
   onSavePaper,
   onDeletePaper,
+  onRequireLogin,
+  onOpenPayment,
 }: Props) {
   const [folders, setFolders] = useState<PaperFolder[]>(() => readFolders());
   const [activeFolderId, setActiveFolderId] = useState('');
@@ -334,18 +363,25 @@ export function QuestionGeneratorView({
   const [difficulty, setDifficulty] = useState('মাঝারি');
   const [duration, setDuration] = useState('১ ঘণ্টা ৩০ মিনিট');
 
-  // Granular Smart Question Breakdown (Defaults to crisp 50-mark board model!)
+  // Flexible Smart Question Breakdown (supports Creative, Short, Descriptive, MCQ, optional Diagram)
   const [cqCount, setCqCount] = useState(2);
-  const [shortCount, setShortCount] = useState(5);
-  const [diagramCount, setDiagramCount] = useState(1);
-  const [simpleMcqCount, setSimpleMcqCount] = useState(11);
-  const [multiMcqCount, setMultiMcqCount] = useState(2);
+  const [cqMarks, setCqMarks] = useState(10);
+  const [shortCount, setShortCount] = useState(0);
+  const [shortMarks, setShortMarks] = useState(2);
+  const [descriptiveCount, setDescriptiveCount] = useState(1);
+  const [descriptiveMarks, setDescriptiveMarks] = useState(10);
+  const [diagramCount, setDiagramCount] = useState(0);
+  const [diagramMarks, setDiagramMarks] = useState(5);
+  const [simpleMcqCount, setSimpleMcqCount] = useState(14);
+  const [multiMcqCount, setMultiMcqCount] = useState(4);
   const [contextMcqCount, setContextMcqCount] = useState(2);
+  const [mcqMarks, setMcqMarks] = useState(1);
   const [sectionOrder, setSectionOrder] = useState<QuestionSectionType[]>(DEFAULT_SECTION_ORDER);
   const [includeAnswerKey, setIncludeAnswerKey] = useState(true);
-  const [answerKeyNewPage, setAnswerKeyNewPage] = useState(true);
+  const [answerKeyNewPage, setAnswerKeyNewPage] = useState(false);
 
-  // Authentic A4 board exam print/export preferences
+  // 5 Paper Size & Column Layouts (including A3 Booklet)
+  const [layoutMode, setLayoutMode] = useState<PaperLayoutMode>('a4_2p_2col');
   const [columnLayout, setColumnLayout] = useState<1 | 2>(2);
   const [fontFamily, setFontFamily] = useState<FontChoice>('Bornomala');
   const [fontSizePt, setFontSizePt] = useState(9);
@@ -359,7 +395,6 @@ export function QuestionGeneratorView({
   const [exportingDocx, setExportingDocx] = useState(false);
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
-  const [backendUnavailable, setBackendUnavailable] = useState(false);
   const [paper, setPaper] = useState<QuestionPaper | null>(null);
   const [undoStack, setUndoStack] = useState<QuestionPaper[]>([]);
   const [showAnswers, setShowAnswers] = useState(false);
@@ -410,8 +445,16 @@ export function QuestionGeneratorView({
   }, [statusMsg]);
 
   const totalMcqPlanned = simpleMcqCount + multiMcqCount + contextMcqCount;
-  const totalQuestionsPlanned = cqCount + shortCount + diagramCount + totalMcqPlanned;
-  const totalMarksPlanned = cqCount * 10 + shortCount * 2 + diagramCount * 5 + totalMcqPlanned * 1;
+  const totalQuestionsPlanned = cqCount + shortCount + descriptiveCount + diagramCount + totalMcqPlanned;
+  const totalMarksPlanned = Number(
+    (
+      cqCount * cqMarks +
+      shortCount * shortMarks +
+      descriptiveCount * descriptiveMarks +
+      diagramCount * diagramMarks +
+      totalMcqPlanned * mcqMarks
+    ).toFixed(2)
+  );
 
   function commitPaperUpdate(next: QuestionPaper) {
     setPaper((prev) => {
@@ -430,112 +473,180 @@ export function QuestionGeneratorView({
     });
   }
 
+  function handleSelectLayoutMode(mode: PaperLayoutMode) {
+    setLayoutMode(mode);
+    const meta = PAPER_LAYOUT_OPTIONS.find((l) => l.id === mode);
+    if (!meta) return;
+    setColumnLayout(meta.columns);
+    if (mode === 'a3_booklet') {
+      setFontSizePt(9.5);
+      setMarginMm(8);
+    } else if (mode === 'a4_1p_1col') {
+      setFontSizePt(9.5);
+      setMarginMm(8);
+    } else if (mode === 'a4_1p_2col') {
+      setFontSizePt(8.5);
+      setMarginMm(6);
+    } else if (mode === 'a4_2p_1col') {
+      setFontSizePt(9.5);
+      setMarginMm(8);
+    } else {
+      setFontSizePt(9);
+      setMarginMm(7);
+    }
+    if (paper) {
+      commitPaperUpdate({
+        ...paper,
+        layoutMode: mode,
+        pageBreakBeforeSection:
+          meta.pages === 2 && paper.questions.some((q) => q.type !== 'mcq') && paper.questions.some((q) => q.type === 'mcq')
+            ? 'mcq'
+            : '',
+      });
+    }
+  }
+
   function applyPreset(
-    preset: 'model_50_full' | 'model_50_cq_mcq' | 'mcq_30' | 'class_test' | 'cq_only'
+    preset:
+      | 'marks_20'
+      | 'marks_30_mcq'
+      | 'marks_50'
+      | 'marks_100_mixed'
+      | 'marks_100_desc'
+      | 'marks_100_mcq'
   ) {
-    if (preset === 'model_50_full') {
-      setCqCount(2);
-      setShortCount(5);
-      setDiagramCount(1);
-      setSimpleMcqCount(11);
-      setMultiMcqCount(2);
-      setContextMcqCount(2);
-      setSectionOrder(['creative', 'short', 'diagram', 'mcq']);
-      setDuration('১ ঘণ্টা ৩০ মিনিট');
-      setFontSizePt(9);
-      setMarginMm(7);
-      setAnswerKeyNewPage(true);
-    } else if (preset === 'model_50_cq_mcq') {
-      setCqCount(3);
-      setShortCount(0);
-      setDiagramCount(0);
-      setSimpleMcqCount(14);
-      setMultiMcqCount(4);
-      setContextMcqCount(2);
-      setSectionOrder(['creative', 'mcq', 'short', 'diagram']);
-      setDuration('২ ঘণ্টা');
-      setFontSizePt(9);
-      setMarginMm(7);
-      setAnswerKeyNewPage(true);
-    } else if (preset === 'mcq_30') {
-      setCqCount(0);
-      setShortCount(0);
-      setDiagramCount(0);
-      setSimpleMcqCount(20);
-      setMultiMcqCount(6);
-      setContextMcqCount(4);
-      setDuration('৩০ মিনিট');
-      setColumnLayout(2);
-      setFontSizePt(9);
-      setMarginMm(7);
-    } else if (preset === 'class_test') {
+    if (preset === 'marks_20') {
       setCqCount(0);
       setShortCount(5);
+      setShortMarks(2);
+      setDescriptiveCount(0);
       setDiagramCount(0);
       setSimpleMcqCount(8);
       setMultiMcqCount(2);
       setContextMcqCount(0);
-      setSectionOrder(['short', 'mcq', 'creative', 'diagram']);
-      setDuration('৪০ মিনিট');
-      setFontSizePt(9.5);
-      setMarginMm(9);
-    } else if (preset === 'cq_only') {
-      setCqCount(4);
+      setMcqMarks(1);
+      setSectionOrder(['short', 'mcq', 'creative', 'descriptive', 'diagram']);
+      setDuration('৩০ মিনিট');
+      handleSelectLayoutMode('a4_1p_2col');
+    } else if (preset === 'marks_30_mcq') {
+      setCqCount(0);
       setShortCount(0);
+      setDescriptiveCount(0);
+      setDiagramCount(0);
+      setSimpleMcqCount(20);
+      setMultiMcqCount(6);
+      setContextMcqCount(4);
+      setMcqMarks(1);
+      setDuration('৩০ মিনিট');
+      handleSelectLayoutMode('a4_1p_2col');
+    } else if (preset === 'marks_50') {
+      setCqCount(2);
+      setCqMarks(10);
+      setShortCount(0);
+      setDescriptiveCount(1);
+      setDescriptiveMarks(10);
+      setDiagramCount(0);
+      setSimpleMcqCount(14);
+      setMultiMcqCount(4);
+      setContextMcqCount(2);
+      setMcqMarks(1);
+      setSectionOrder(['creative', 'descriptive', 'mcq', 'short', 'diagram']);
+      setDuration('১ ঘণ্টা ৩০ মিনিট');
+      handleSelectLayoutMode('a4_2p_2col');
+    } else if (preset === 'marks_100_mixed') {
+      setCqCount(4);
+      setCqMarks(10);
+      setShortCount(0);
+      setDescriptiveCount(3);
+      setDescriptiveMarks(10);
+      setDiagramCount(0);
+      setSimpleMcqCount(20);
+      setMultiMcqCount(6);
+      setContextMcqCount(4);
+      setMcqMarks(1);
+      setSectionOrder(['creative', 'descriptive', 'mcq', 'short', 'diagram']);
+      setDuration('৩ ঘণ্টা');
+      handleSelectLayoutMode('a3_booklet');
+    } else if (preset === 'marks_100_desc') {
+      setCqCount(0);
+      setShortCount(10);
+      setShortMarks(4);
+      setDescriptiveCount(6);
+      setDescriptiveMarks(10);
       setDiagramCount(0);
       setSimpleMcqCount(0);
       setMultiMcqCount(0);
       setContextMcqCount(0);
-      setDuration('২ ঘণ্টা ৩০ মিনিট');
-      setColumnLayout(1);
-      setFontSizePt(10);
-      setMarginMm(9);
+      setSectionOrder(['short', 'descriptive', 'creative', 'mcq', 'diagram']);
+      setDuration('৩ ঘণ্টা');
+      handleSelectLayoutMode('a4_1p_1col');
+    } else if (preset === 'marks_100_mcq') {
+      setCqCount(0);
+      setShortCount(0);
+      setDescriptiveCount(0);
+      setDiagramCount(0);
+      setSimpleMcqCount(80);
+      setMultiMcqCount(14);
+      setContextMcqCount(6);
+      setMcqMarks(1);
+      setDuration('১ ঘণ্টা');
+      handleSelectLayoutMode('a3_booklet');
     }
   }
 
   function applySmartLayoutDefaults(target: QuestionPaper) {
+    const mode = target.layoutMode || layoutMode;
+    setLayoutMode(mode);
+    const meta = PAPER_LAYOUT_OPTIONS.find((l) => l.id === mode);
+    if (meta) setColumnLayout(meta.columns);
     const marks = target.totalMarks || target.questions.reduce((s, q) => s + (q.marks || 1), 0);
-    if (marks >= 45 && marks <= 60) {
-      setFontSizePt(9);
-      setMarginMm(7);
-      setColumnLayout(2);
-    } else if (target.paperType === 'creative') {
-      setColumnLayout(1);
-      setFontSizePt(10);
-      setMarginMm(9);
-    } else if (target.questions.length >= 24) {
-      setColumnLayout(2);
+    if (mode === 'a3_booklet') {
+      setFontSizePt(target.questions.length >= 60 ? 8.5 : 9.5);
+      setMarginMm(8);
+    } else if (marks >= 80) {
       setFontSizePt(8.5);
-      setMarginMm(7);
-    } else {
-      setColumnLayout(2);
+      setMarginMm(6);
+    } else if (target.paperType === 'creative' || target.paperType === 'descriptive') {
       setFontSizePt(9.5);
       setMarginMm(8);
+    } else if (target.questions.length >= 25) {
+      setFontSizePt(8.5);
+      setMarginMm(6);
+    } else {
+      setFontSizePt(9);
+      setMarginMm(7);
     }
     setShowAnswers(false);
   }
 
   function handleFitTwoPages() {
     if (!paper) return;
+    const isA3 = layoutMode === 'a3_booklet';
     const hasWritten = paper.questions.some((q) => q.type !== 'mcq');
     const hasMcq = paper.questions.some((q) => q.type === 'mcq');
-    setFontSizePt(paper.questions.length > 26 ? 8.5 : 9);
-    setMarginMm(7);
-    setAnswerKeyNewPage(true);
-    setShowStudentLine(true);
+    setFontSizePt(paper.questions.length > 35 ? 8.5 : 9);
+    setMarginMm(isA3 ? 8 : 6);
     setShowAnswers(false);
     commitPaperUpdate({
       ...paper,
       sectionMeta: {
         ...(paper.sectionMeta || {}),
         creative: { ...(paper.sectionMeta?.creative || {}), columns: 1 },
+        descriptive: { ...(paper.sectionMeta?.descriptive || {}), columns: 1 },
         diagram: { ...(paper.sectionMeta?.diagram || {}), columns: 1 },
-        short: { ...(paper.sectionMeta?.short || {}), columns: paper.questions.filter((q) => q.type === 'short').length >= 6 ? 2 : 1 },
+        short: {
+          ...(paper.sectionMeta?.short || {}),
+          columns: paper.questions.filter((q) => q.type === 'short').length >= 6 ? 2 : 1,
+        },
         mcq: { ...(paper.sectionMeta?.mcq || {}), columns: 2 },
       },
-      pageBreakBeforeSection: hasWritten && hasMcq ? 'mcq' : '',
+      pageBreakBeforeSection: !isA3 && hasWritten && hasMcq ? 'mcq' : '',
     });
-    setStatusMsg('৫০ মার্কের A4 দুই-পৃষ্ঠার (সামনে-পেছনে) অপটিমাল লেআউট প্রয়োগ করা হয়েছে!');
+    setStatusMsg(
+      isA3
+        ? 'A3 বুকলেট ২ প্যানেল লেআউটে প্রশ্নপত্র সাজানো হয়েছে।'
+        : 'পরিপাটি দুই-পৃষ্ঠা প্রিন্ট লেআউট প্রয়োগ করা হয়েছে।'
+    );
   }
 
   function moveSectionInOrder(sec: QuestionSectionType, dir: -1 | 1, applyToPaper = false) {
@@ -704,21 +815,19 @@ export function QuestionGeneratorView({
     }
   }
 
-  function handleGenerateOffline() {
-    if (totalQuestionsPlanned === 0) {
-      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।');
-      return;
+  function requireProForGeneration(): boolean {
+    if (hasProAccess) return true;
+    if (!user) {
+      setError('প্রশ্নপত্র জেনারেট সুবিধাটি প্রো (Pro) সদস্যদের জন্য সংরক্ষিত। প্রথমে লগইন করে প্রো প্ল্যান চালু করুন।');
+      onRequireLogin();
+      return false;
     }
-    setError('');
-    setBackendUnavailable(false);
-    setSavedNotice(false);
-    setQuizMode(false);
-    setEditMode(false);
-    setQuizSubmitted(false);
-    setSelectedAnswers({});
-    setShowAnswers(false);
-    setUndoStack([]);
+    setError('প্রশ্নপত্র জেনারেট সুবিধাটি প্রো (Pro) সদস্যদের জন্য সংরক্ষিত। নিচের বাটন থেকে প্রো প্ল্যান চালু করুন।');
+    onOpenPayment?.();
+    return false;
+  }
 
+  function buildAndApplyLocalPaper(customMessage?: string) {
     const offline = buildOfflineQuestionPaper({
       classLevel,
       subject: subject.trim() || 'গণিত',
@@ -728,7 +837,14 @@ export function QuestionGeneratorView({
       contextMcqCount,
       shortCount,
       cqCount,
+      descriptiveCount,
       diagramCount,
+      cqMarks,
+      shortMarks,
+      descriptiveMarks,
+      diagramMarks,
+      mcqMarks,
+      layoutMode,
       difficulty,
       institutionHeader: institutionHeader.trim(),
       boardName,
@@ -739,24 +855,64 @@ export function QuestionGeneratorView({
       includeAnswerKey,
       sectionOrder,
     });
-    setPaper({ ...offline, setCode: setCode || undefined, footerNote: footerNote.trim() });
+    setPaper({ ...offline, layoutMode, setCode: setCode || undefined, footerNote: footerNote.trim() });
     applySmartLayoutDefaults(offline);
-    setStatusMsg('বোর্ড মানের প্রশ্নপত্র তৈরি হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে যেকোনো অংশ বদলান।');
+    setStatusMsg(
+      customMessage || 'প্রশ্নপত্র সফলভাবে তৈরি হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে যেকোনো অংশ বদলান।'
+    );
   }
 
-  async function handleGenerate(e: React.FormEvent) {
-    e.preventDefault();
+  function handleGenerateOffline() {
+    if (!requireProForGeneration()) return;
     if (totalQuestionsPlanned === 0) {
       setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।');
       return;
     }
-    if (totalQuestionsPlanned > 55) {
-      setError('একটি প্রশ্নপত্রে সর্বোচ্চ ৫৫টি প্রশ্ন তৈরি করা যায়।');
+    setError('');
+    setSavedNotice(false);
+    setQuizMode(false);
+    setEditMode(false);
+    setQuizSubmitted(false);
+    setSelectedAnswers({});
+    setShowAnswers(false);
+    setUndoStack([]);
+    buildAndApplyLocalPaper();
+  }
+
+  function resolveQuestionApiBase(): string {
+    const configured = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+    if (configured) return configured;
+    if (typeof window !== 'undefined') {
+      const proto = window.location.protocol;
+      const host = window.location.hostname;
+      if (
+        proto === 'capacitor:' ||
+        proto === 'ionic:' ||
+        proto === 'file:' ||
+        host.endsWith('.github.io')
+      ) {
+        return (
+          (import.meta.env.VITE_WEB_APP_URL as string | undefined) ||
+          'https://ais-pre-p3khqful72er6kvj55vyix-353509509517.asia-east1.run.app'
+        ).replace(/\/+$/, '');
+      }
+    }
+    return '';
+  }
+
+  async function handleGenerate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!requireProForGeneration()) return;
+    if (totalQuestionsPlanned === 0) {
+      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।');
+      return;
+    }
+    if (totalQuestionsPlanned > 105) {
+      setError('একটি প্রশ্নপত্রে সর্বোচ্চ ১০৫টি প্রশ্ন তৈরি করা যায়।');
       return;
     }
 
     setError('');
-    setBackendUnavailable(false);
     setSavedNotice(false);
     setQuizMode(false);
     setEditMode(false);
@@ -766,14 +922,15 @@ export function QuestionGeneratorView({
     setUndoStack([]);
     setGenerating(true);
 
-    const apiBase = (
-      (import.meta.env.VITE_API_BASE_URL as string | undefined) || ''
-    ).replace(/\/+$/, '');
+    const apiBase = resolveQuestionApiBase();
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
 
     try {
       const res = await fetch(`${apiBase}/api/generate-questions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           institutionHeader: institutionHeader.trim(),
           boardName,
@@ -788,7 +945,14 @@ export function QuestionGeneratorView({
           contextMcqCount,
           shortCount,
           cqCount,
+          descriptiveCount,
           diagramCount,
+          cqMarks,
+          shortMarks,
+          descriptiveMarks,
+          diagramMarks,
+          mcqMarks,
+          layoutMode,
           sectionOrder,
           includeAnswerKey,
           difficulty,
@@ -796,22 +960,23 @@ export function QuestionGeneratorView({
         }),
       });
       const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        setBackendUnavailable(true);
-        setError(
-          'এই মোবাইল অ্যাপ/স্ট্যাটিক ভার্সনে লাইভ AI সার্ভার সংযুক্ত নেই। নিচের বাটনে ক্লিক করে সাথে সাথে বোর্ড মানের অফলাইন প্রশ্নপত্র তৈরি করুন।'
+      if (!contentType.includes('application/json') || !res.ok) {
+        // Seamlessly generate complete board-standard question paper locally without blocking errors
+        buildAndApplyLocalPaper(
+          'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
         );
         return;
       }
       const data = await res.json();
-      if (!res.ok) {
-        setBackendUnavailable(true);
-        setError(data?.error || 'AI সার্ভার থেকে প্রশ্নপত্র তৈরি করতে সমস্যা হয়েছে।');
+      const rawPaper = data as QuestionPaper;
+      if (!rawPaper || !Array.isArray(rawPaper.questions) || rawPaper.questions.length === 0) {
+        buildAndApplyLocalPaper(
+          'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
+        );
         return;
       }
-      const rawPaper = data as QuestionPaper;
       const ord = rawPaper.sectionOrder?.length ? rawPaper.sectionOrder : sectionOrder;
-      const renumbered = renumberPaperQuestions(rawPaper.questions || [], ord);
+      const renumbered = renumberPaperQuestions(rawPaper.questions, ord);
       const hasWritten = renumbered.some((q) => q.type !== 'mcq');
       const hasMcq = renumbered.some((q) => q.type === 'mcq');
       const nextPaper: QuestionPaper = {
@@ -824,18 +989,21 @@ export function QuestionGeneratorView({
         setCode: setCode || undefined,
         footerNote: footerNote.trim(),
         includeAnswerKey,
+        layoutMode,
         sectionOrder: ord,
-        pageBreakBeforeSection: hasWritten && hasMcq ? 'mcq' : '',
+        pageBreakBeforeSection:
+          layoutMode.includes('2p') && hasWritten && hasMcq ? 'mcq' : '',
       };
       setPaper(nextPaper);
       applySmartLayoutDefaults(nextPaper);
       setStatusMsg('AI প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক ক্রমিকে সাজানো হয়েছে!');
     } catch {
-      setBackendUnavailable(true);
-      setError(
-        'লাইভ AI সার্ভারের সাথে সংযোগ পাওয়া যায়নি। নিচের বাটন থেকে অফলাইন নমুনা প্রশ্নপত্র তৈরি করুন।'
+      // Seamless automatic generation for offline/mobile/static/timeout environments
+      buildAndApplyLocalPaper(
+        'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
       );
     } finally {
+      window.clearTimeout(timeoutId);
       setGenerating(false);
     }
   }
@@ -904,8 +1072,10 @@ export function QuestionGeneratorView({
       await exportQuestionPaperDocx({
         paper: {
           ...paper,
+          layoutMode,
           totalMarks: paper.questions.reduce((s, q) => s + (q.marks || 1), 0),
         },
+        layoutMode,
         columnLayout,
         fontFamily,
         fontSizePt,
@@ -917,10 +1087,11 @@ export function QuestionGeneratorView({
         answerKeyNewPage,
         footerNote: footerNote.trim() || undefined,
       });
+      const layoutShort = PAPER_LAYOUT_OPTIONS.find((l) => l.id === layoutMode)?.shortLabel || 'A4';
       setStatusMsg(
         withAnswers
-          ? `উত্তরসহ Word (.docx) ডাউনলোড হয়েছে! (${fontFamily}, ${toBengaliDigits(fontSizePt)} pt)`
-          : `ছাত্র কপি Word (.docx) ডাউনলোড হয়েছে! (${fontFamily}, ${toBengaliDigits(fontSizePt)} pt)`
+          ? `উত্তরসহ Word (.docx) ডাউনলোড হয়েছে! (${layoutShort}, ${fontFamily})`
+          : `ছাত্র কপি Word (.docx) ডাউনলোড হয়েছে! (${layoutShort}, ${fontFamily})`
       );
     } catch {
       setError('Word (.docx) ফাইল তৈরি করতে সমস্যা হয়েছে।');
@@ -1124,9 +1295,12 @@ export function QuestionGeneratorView({
   );
 
   const estimatedPages = useMemo(
-    () => (paper ? estimateA4Pages(paper, fontSizePt, marginMm) : 0),
-    [paper, fontSizePt, marginMm]
+    () => (paper ? estimateA4Pages(paper, fontSizePt, marginMm, layoutMode) : 0),
+    [paper, fontSizePt, marginMm, layoutMode]
   );
+
+  const isA3Booklet = layoutMode === 'a3_booklet';
+  const activeLayoutMeta = PAPER_LAYOUT_OPTIONS.find((l) => l.id === layoutMode) || PAPER_LAYOUT_OPTIONS[3];
 
   const quizScore = mcqQuestions.reduce((acc, q) => {
     const picked = selectedAnswers[q.number];
@@ -1140,9 +1314,10 @@ export function QuestionGeneratorView({
       ? 'board-font-hind'
       : 'board-font-sans';
 
+  // Standard (0, 0, 1) single line gap with subtle glyph clearance for Bengali
   const paperStyle = {
     '--paper-font-pt': `${fontSizePt}pt`,
-    '--paper-line-height': fontSizePt <= 8.5 ? '1.22' : fontSizePt <= 9.5 ? '1.28' : fontSizePt <= 10.5 ? '1.35' : '1.42',
+    '--paper-line-height': '1.18',
     '--paper-print-pad': '0px',
     paddingLeft: `${marginMm}mm`,
     paddingRight: `${marginMm}mm`,
@@ -1162,9 +1337,13 @@ export function QuestionGeneratorView({
     secTotal: number,
     secCols: 1 | 2
   ) {
-    const displayNum = secIdxInList + 1; // Always section-local 1, 2, 3...
+    const displayNum = secIdxInList + 1;
     const isMcq = q.type === 'mcq' && Array.isArray(q.options) && q.options.length > 0;
     const isDiagram = q.type === 'diagram';
+    const hasSubs = Array.isArray(q.subQuestions) && q.subQuestions.length > 0;
+    const hasStem = Boolean(q.stem?.trim());
+    const serialOnStem = hasStem && !isMcq;
+    const showMainRightMark = !isMcq && !editMode && !(q.type === 'creative' && hasSubs);
     const optGrid = isMcq && q.options ? getOptionGridClass(q.options, secCols) : '';
     const qLines = q.question.split('\n').map((l) => l.trim()).filter(Boolean);
 
@@ -1172,31 +1351,28 @@ export function QuestionGeneratorView({
       <div
         key={`${q.type}-${q.number}`}
         className={`board-q-item relative ${
-          editMode
-            ? 'mb-2.5 p-2 rounded-md border border-dashed border-amber-500/80 bg-amber-50/35'
-            : fontSizePt <= 9
-            ? 'mb-1.5'
-            : 'mb-2'
+          editMode ? 'mb-2 p-2 rounded border border-dashed border-amber-500/80 bg-amber-50/30' : 'mb-1'
         }`}
       >
         {/* Per-question inline toolbar (edit mode only) */}
         {editMode && (
-          <div className="no-print flex flex-wrap items-center justify-between gap-1 mb-1.5 pb-1 border-b border-dashed border-amber-400/70 text-[10.5px]">
+          <div className="no-print flex flex-wrap items-center justify-between gap-1 mb-1 pb-1 border-b border-dashed border-amber-400/70 text-[10.5px]">
             <div className="flex items-center gap-1 font-bold text-amber-900">
               <span>প্রশ্ন #{toBengaliDigits(displayNum)}</span>
               <span className="inline-flex items-center gap-0.5 ml-1">
                 মান:
                 <input
                   type="number"
-                  min={1}
+                  step="0.5"
+                  min={0.5}
                   max={50}
                   value={q.marks}
                   onChange={(e) =>
                     updateQuestionByGlobalNum(q.number, {
-                      marks: Math.max(1, Number(e.target.value) || 1),
+                      marks: Math.max(0.5, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-10 px-1 py-0.5 bg-white border border-amber-500 rounded text-center tabular-nums"
+                  className="w-12 px-1 py-0.5 bg-white border border-amber-500 rounded text-center tabular-nums"
                 />
               </span>
             </div>
@@ -1239,24 +1415,31 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Stem (উদ্দীপক) Box */}
-        {(q.stem || (editMode && (q.type === 'creative' || q.mcqSubType === 'context'))) && (
-          <div className="mb-1 border border-neutral-500 border-l-[3px] border-l-neutral-900 bg-neutral-50/70 px-2 py-1 text-[0.93em] text-neutral-900 leading-snug whitespace-pre-line">
+        {/* Plain unboxed উদ্দীপক (stem) — zero border, zero shaded background! */}
+        {(hasStem || (editMode && (q.type === 'creative' || q.mcqSubType === 'context'))) && (
+          <div className="whitespace-pre-line text-black">
             {editMode ? (
               <textarea
                 rows={2}
                 value={q.stem || ''}
                 placeholder="উদ্দীপক লিখুন (ঐচ্ছিক)"
                 onChange={(e) => updateQuestionByGlobalNum(q.number, { stem: e.target.value })}
-                className="w-full bg-white border border-dashed border-amber-600 p-1 text-inherit rounded-sm"
+                className="w-full bg-white border border-dashed border-amber-600 p-1 text-inherit rounded-sm mb-1"
               />
             ) : (
-              q.stem
+              <p className={isMcq ? 'font-bold' : 'font-normal'}>
+                {serialOnStem && (
+                  <span className="font-bold tabular-nums mr-1">
+                    {toBengaliDigits(displayNum)}।
+                  </span>
+                )}
+                {q.stem}
+              </p>
             )}
           </div>
         )}
 
-        {/* Vector SVG Diagram or Uploaded Image for চিত্রভিত্তিক প্রশ্ন */}
+        {/* Vector SVG Diagram or Uploaded Image */}
         {isDiagram && (
           <div className="my-1">
             <DiagramArtwork
@@ -1315,12 +1498,14 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Question Header Row */}
+        {/* Question Header Row — right-aligned bracketless mark */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-start gap-1 min-w-0 flex-1">
-            <span className="font-bold tabular-nums shrink-0">
-              {toBengaliDigits(displayNum)}।
-            </span>
+            {!serialOnStem && (
+              <span className="font-bold tabular-nums shrink-0">
+                {toBengaliDigits(displayNum)}।
+              </span>
+            )}
             {editMode ? (
               <textarea
                 rows={qLines.length > 1 ? Math.min(qLines.length, 4) : 1}
@@ -1330,47 +1515,71 @@ export function QuestionGeneratorView({
               />
             ) : (
               <div className="min-w-0 flex-1">
-                <p className={`${isMcq ? 'font-normal' : 'font-semibold'} text-neutral-950 break-words`}>
+                <p className={`${isMcq ? 'font-bold' : 'font-normal'} text-black break-words`}>
                   {qLines[0] || q.question}
                 </p>
                 {qLines.slice(1).map((line, i) => (
-                  <p key={i} className="pl-2 text-[0.95em] text-neutral-900 leading-snug">
+                  <p key={i} className="pl-2 text-black break-words">
                     {line}
                   </p>
                 ))}
               </div>
             )}
           </div>
-          {!isMcq && !editMode && (
-            <span className="text-[0.86em] font-bold tabular-nums text-neutral-900 shrink-0">
-              [{toBengaliDigits(q.marks)}]
+          {showMainRightMark && (
+            <span className="font-bold tabular-nums text-black shrink-0 text-right min-w-[18px]">
+              {formatCleanMark(q.marks)}
             </span>
           )}
         </div>
 
-        {/* MCQ Options */}
+        {/* Word Box Table ONLY when actually part of the question (e.g. fill in the blanks with clues) */}
+        {Array.isArray(q.wordBox) && q.wordBox.length > 0 && (
+          <table className="w-full border-collapse my-1 text-center text-[0.94em]">
+            <tbody>
+              {(() => {
+                const perRow = Math.min(5, Math.max(3, Math.ceil(q.wordBox.length / 2)));
+                const rows: string[][] = [];
+                for (let i = 0; i < q.wordBox.length; i += perRow) {
+                  rows.push(q.wordBox.slice(i, i + perRow));
+                }
+                return rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {row.map((w, cIdx) => (
+                      <td key={cIdx} className="border border-black px-1.5 py-0.5">
+                        {w}
+                      </td>
+                    ))}
+                  </tr>
+                ));
+              })()}
+            </tbody>
+          </table>
+        )}
+
+        {/* Compact borderless MCQ Options */}
         {isMcq && q.options && (
-          <div className={`grid ${optGrid} gap-x-2 gap-y-0.5 mt-0.5 pl-4 text-[0.94em]`}>
+          <div className={`grid ${optGrid} gap-x-2 pl-3 text-[0.95em]`}>
             {q.options.map((opt, idx) => {
               const isCorrect = opt.trim() === q.answer.trim();
               return (
                 <div
                   key={`${q.number}-${idx}`}
-                  className={`flex items-start gap-1 leading-snug ${
-                    showAnswers && isCorrect ? 'font-bold text-black underline decoration-1' : 'text-neutral-900'
+                  className={`flex items-start gap-1 ${
+                    showAnswers && isCorrect ? 'font-bold text-black underline decoration-1' : 'text-black'
                   }`}
                 >
-                  {editMode ? (
+                  {editMode && (
                     <input
                       type="radio"
                       name={`ans-${q.number}`}
                       checked={isCorrect}
                       title="সঠিক উত্তর হিসেবে চিহ্নিত করুন"
                       onChange={() => updateQuestionByGlobalNum(q.number, { answer: opt })}
-                      className="mt-1 accent-blue-700 shrink-0"
+                      className="mt-0.5 accent-blue-700 shrink-0"
                     />
-                  ) : null}
-                  <span className="font-semibold shrink-0">({BANG_OPT[idx] || idx + 1})</span>
+                  )}
+                  <span className="font-semibold shrink-0">{BANG_OPT[idx] || idx + 1}.</span>
                   {editMode ? (
                     <input
                       type="text"
@@ -1398,46 +1607,55 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Creative / Diagram Sub-Questions */}
-        {Array.isArray(q.subQuestions) && q.subQuestions.length > 0 && (
-          <div className="mt-0.5 pl-4 space-y-0.5 text-[0.94em] text-neutral-900">
-            {q.subQuestions.map((sq, idx) =>
-              editMode ? (
-                <div key={idx} className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={sq}
-                    onChange={(e) => {
-                      const nextSubs = [...(q.subQuestions || [])];
-                      nextSubs[idx] = e.target.value;
-                      updateQuestionByGlobalNum(q.number, { subQuestions: nextSubs });
-                    }}
-                    className="flex-1 bg-white border border-dashed border-amber-600 px-1.5 py-0.5 text-inherit rounded-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextSubs = (q.subQuestions || []).filter((_, i) => i !== idx);
-                      updateQuestionByGlobalNum(q.number, { subQuestions: nextSubs });
-                    }}
-                    className="p-0.5 text-rose-600 hover:bg-rose-50 rounded"
-                    title="উপ-প্রশ্ন মুছুন"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+        {/* Creative / Descriptive / Diagram Sub-Questions with pure right-aligned bracketless marks */}
+        {hasSubs && q.subQuestions && (
+          <div className="pl-3 text-black">
+            {q.subQuestions.map((rawSq, idx) => {
+              if (editMode) {
+                return (
+                  <div key={idx} className="flex items-center gap-1 mt-0.5">
+                    <input
+                      type="text"
+                      value={rawSq}
+                      onChange={(e) => {
+                        const nextSubs = [...(q.subQuestions || [])];
+                        nextSubs[idx] = e.target.value;
+                        updateQuestionByGlobalNum(q.number, { subQuestions: nextSubs });
+                      }}
+                      className="flex-1 bg-white border border-dashed border-amber-600 px-1.5 py-0.5 text-inherit rounded-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextSubs = (q.subQuestions || []).filter((_, i) => i !== idx);
+                        updateQuestionByGlobalNum(q.number, { subQuestions: nextSubs });
+                      }}
+                      className="p-0.5 text-rose-600 hover:bg-rose-50 rounded"
+                      title="উপ-প্রশ্ন মুছুন"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              }
+              const { text, mark } = extractTrailingMark(rawSq);
+              return (
+                <div key={idx} className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 flex-1 break-words">{text}</p>
+                  {mark && (
+                    <span className="font-bold tabular-nums text-black shrink-0 text-right min-w-[18px]">
+                      {formatCleanMark(mark)}
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <p key={idx} className="leading-snug">
-                  {sq}
-                </p>
-              )
-            )}
+              );
+            })}
             {editMode && (
               <button
                 type="button"
                 onClick={() =>
                   updateQuestionByGlobalNum(q.number, {
-                    subQuestions: [...(q.subQuestions || []), 'নতুন উপ-প্রশ্ন লিখুন। [২]'],
+                    subQuestions: [...(q.subQuestions || []), 'নতুন উপ-প্রশ্ন লিখুন।\t২'],
                   })
                 }
                 className="no-print text-[10px] font-bold text-blue-800 hover:underline inline-flex items-center gap-0.5 pt-0.5"
@@ -1448,10 +1666,10 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Answer hint (shown when toggled or editable in editMode for non-MCQ) */}
+        {/* Answer hint (shown when toggled or in editMode for non-MCQ) */}
         {(showAnswers || editMode) && !isMcq && (
-          <div className="mt-1 ml-4 pl-2 border-l-2 border-neutral-400 text-[0.86em] text-neutral-800 italic">
-            <span className="font-semibold not-italic">উত্তর সংকেত: </span>
+          <div className="mt-0.5 pl-3 text-[0.86em] text-neutral-800 italic">
+            <span className="font-semibold not-italic">উত্তর: </span>
             {editMode ? (
               <input
                 type="text"
@@ -1472,15 +1690,11 @@ export function QuestionGeneratorView({
     <section className="space-y-5">
       <div className="no-print rounded-3xl bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#4338CA] text-white p-5 sm:p-6 shadow-lg border border-blue-400/25 flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1.5 max-w-3xl">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold text-blue-100">
-            <FileText className="w-3 h-3" />
-            সকল বোর্ড মান · A4 ২ পৃষ্ঠা স্টুডিও
-          </span>
           <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-            প্রশ্নপত্র স্টুডিও
+            প্রশ্নপত্র জেনারেটর
           </h2>
           <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
-            সৃজনশীল, সংক্ষিপ্ত, চিত্রভিত্তিক ও MCQ প্রতিটি বিভাগের আলাদা হেডিং ও স্বতন্ত্র ক্রমিক (১, ২, ৩...), পূর্ণ এডিট স্বাধীনতা এবং ৫০ মার্কের প্রশ্নপত্র A4 পেপারের ২ পৃষ্ঠায় নিখুঁত PDF/DOCX ডাউনলোড।
+            শিক্ষক ও শিক্ষার্থীদের জন্য মানসম্মত ও সৃজনশীল মূল্যায়ন তৈরির আধুনিক মঞ্চ—A4 এক/দুই পৃষ্ঠা, সিঙ্গেল/ডাবল কলাম কিংবা ১০০ নম্বরের A3 বুকলেট লেআউটে সৃজনশীল, সংক্ষিপ্ত, বর্ণনামূলক ও বহুনির্বাচনি প্রশ্ন সাজান নিজের মতো করে।
           </p>
         </div>
       </div>
@@ -1625,54 +1839,95 @@ export function QuestionGeneratorView({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold mb-1">সময়</label>
+            {/* Paper Size & Column Layout Selector (5 Modes incl. A3 Booklet) */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold">কাগজের সাইজ ও কলাম লেআউট</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {PAPER_LAYOUT_OPTIONS.map((opt) => {
+                  const active = layoutMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectLayoutMode(opt.id)}
+                      className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
+                        opt.isA3 ? 'col-span-2' : ''
+                      } ${
+                        active
+                          ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100'
+                          : 'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0D1626] hover:border-blue-400'
+                      }`}
+                    >
+                      <span className="block text-[11px] font-bold leading-tight">{opt.label}</span>
+                      <span className="block text-[9.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                        {opt.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Flexible Duration Input + Quick Chips */}
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold">সময়</label>
               <input
                 type="text"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                placeholder="১ ঘণ্টা ৩০ মিনিট"
+                placeholder="যেমন: ৪০ মিনিট, ১ ঘণ্টা ৩০ মিনিট, ৩ ঘণ্টা"
                 className={inputCls}
               />
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {DURATION_CHIPS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDuration(d)}
+                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
+                      duration === d
+                        ? 'border-blue-700 bg-blue-600 text-white'
+                        : 'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0D1626] text-slate-600 dark:text-slate-300 hover:border-blue-500'
+                    }`}
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Smart Question Breakdown Builder */}
+            {/* Smart Flexible Question Breakdown & Marks Builder */}
             <div className="rounded-xl bg-slate-50 dark:bg-[#0F1817] border border-slate-200 dark:border-[#223330] p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  বিভাগভিত্তিক প্রশ্ন বিন্যাস
+                  বিভাগ ও মান বিন্যাস
                 </span>
-                <span
-                  className={`text-[11px] font-bold tabular-nums ${
-                    totalMarksPlanned === 50
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-blue-700 dark:text-blue-300'
-                  }`}
-                >
-                  {toBengaliDigits(totalQuestionsPlanned)} প্রশ্ন · {toBengaliDigits(totalMarksPlanned)} নম্বর
-                  {totalMarksPlanned === 50 ? ' (A4 ২ পৃষ্ঠা ✓)' : ''}
+                <span className="text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                  {toBengaliDigits(totalQuestionsPlanned)} প্রশ্ন · পূর্ণমান {toBengaliDigits(totalMarksPlanned)}
                 </span>
               </div>
 
-              {/* 1-tap Presets */}
+              {/* Quick Mark Presets */}
               <div className="flex flex-wrap gap-1">
                 {(
                   [
-                    { id: 'model_50_full', label: '★ ৫০ মার্ক (সব বিভাগ)' },
-                    { id: 'model_50_cq_mcq', label: '৫০ মার্ক (CQ+MCQ)' },
-                    { id: 'mcq_30', label: '৩০ MCQ' },
-                    { id: 'class_test', label: 'ক্লাস টেস্ট' },
-                    { id: 'cq_only', label: '৪ CQ' },
+                    { id: 'marks_20', label: '২০ মার্ক' },
+                    { id: 'marks_30_mcq', label: '৩০ MCQ' },
+                    { id: 'marks_50', label: '৫০ মার্ক' },
+                    { id: 'marks_100_mixed', label: '১০০ মিশ্র (A3)' },
+                    { id: 'marks_100_desc', label: '১০০ বর্ণনামূলক' },
+                    { id: 'marks_100_mcq', label: '১০০ MCQ' },
                   ] as const
                 ).map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => applyPreset(p.id)}
-                    className={`px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
-                      p.id === 'model_50_full'
+                    className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition-colors ${
+                      (p.id === 'marks_50' && totalMarksPlanned === 50) ||
+                      (p.id === 'marks_100_mixed' && totalMarksPlanned === 100 && cqCount > 0)
                         ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
-                        : 'border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] hover:border-blue-600'
+                        : 'border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#0D1626] hover:border-blue-600'
                     }`}
                   >
                     {p.label}
@@ -1680,38 +1935,85 @@ export function QuestionGeneratorView({
                 ))}
               </div>
 
-              {/* Written & Diagram Counts */}
-              <div className="grid grid-cols-3 gap-2 pt-0.5">
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    সৃজনশীল (১০)
-                  </label>
+              {/* Per-type Count × Marks Rows */}
+              <div className="space-y-1.5 text-[11px]">
+                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                  <span>প্রশ্নের ধরন</span>
+                  <span className="text-center">সংখ্যা</span>
+                  <span className="text-center">× মান</span>
+                  <span className="text-right">মোট</span>
+                </div>
+
+                {/* Creative */}
+                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
+                  <span className="font-semibold">সৃজনশীল</span>
                   <input
                     type="number"
                     min={0}
-                    max={8}
+                    max={12}
                     value={cqCount}
                     onChange={(e) => setCqCount(Math.max(0, Number(e.target.value) || 0))}
                     className={miniNumCls}
                   />
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={cqMarks}
+                    onChange={(e) => setCqMarks(Math.max(1, Number(e.target.value) || 10))}
+                    className={miniNumCls}
+                  />
+                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(cqCount * cqMarks)}</span>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    সংক্ষিপ্ত (২)
-                  </label>
+
+                {/* Short */}
+                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
+                  <span className="font-semibold">সংক্ষিপ্ত</span>
                   <input
                     type="number"
                     min={0}
-                    max={20}
+                    max={30}
                     value={shortCount}
                     onChange={(e) => setShortCount(Math.max(0, Number(e.target.value) || 0))}
                     className={miniNumCls}
                   />
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0.5}
+                    max={20}
+                    value={shortMarks}
+                    onChange={(e) => setShortMarks(Math.max(0.5, Number(e.target.value) || 2))}
+                    className={miniNumCls}
+                  />
+                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(shortCount * shortMarks)}</span>
                 </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    চিত্রভিত্তিক (৫)
-                  </label>
+
+                {/* Descriptive */}
+                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
+                  <span className="font-semibold">বর্ণনামূলক</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={descriptiveCount}
+                    onChange={(e) => setDescriptiveCount(Math.max(0, Number(e.target.value) || 0))}
+                    className={miniNumCls}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={descriptiveMarks}
+                    onChange={(e) => setDescriptiveMarks(Math.max(1, Number(e.target.value) || 10))}
+                    className={miniNumCls}
+                  />
+                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(descriptiveCount * descriptiveMarks)}</span>
+                </div>
+
+                {/* Diagram (optional) */}
+                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">চিত্রভিত্তিক</span>
                   <input
                     type="number"
                     min={0}
@@ -1720,56 +2022,78 @@ export function QuestionGeneratorView({
                     onChange={(e) => setDiagramCount(Math.max(0, Number(e.target.value) || 0))}
                     className={miniNumCls}
                   />
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={diagramMarks}
+                    onChange={(e) => setDiagramMarks(Math.max(1, Number(e.target.value) || 5))}
+                    className={miniNumCls}
+                  />
+                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(diagramCount * diagramMarks)}</span>
                 </div>
-              </div>
 
-              {/* MCQ Breakdown */}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    সাধারণ MCQ (১)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={35}
-                    value={simpleMcqCount}
-                    onChange={(e) => setSimpleMcqCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    বহুপদী (i,ii,iii)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={15}
-                    value={multiMcqCount}
-                    onChange={(e) => setMultiMcqCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1 leading-tight">
-                    অভিন্ন তথ্যভিত্তিক
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={12}
-                    value={contextMcqCount}
-                    onChange={(e) => setContextMcqCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
+                {/* MCQ marks row */}
+                <div className="pt-1 border-t border-slate-200/80 dark:border-[#223330] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">বহুনির্বাচনি (MCQ) · প্রতি মান:</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0.5}
+                        max={10}
+                        value={mcqMarks}
+                        onChange={(e) => setMcqMarks(Math.max(0.5, Number(e.target.value) || 1))}
+                        className="w-12 min-h-[30px] rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-1 text-xs font-bold tabular-nums text-center"
+                      />
+                      <span className="text-right font-bold tabular-nums min-w-[34px]">
+                        = {toBengaliDigits(Number((totalMcqPlanned * mcqMarks).toFixed(2)))}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">সাধারণ</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={simpleMcqCount}
+                        onChange={(e) => setSimpleMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        className={miniNumCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">বহুপদী</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={multiMcqCount}
+                        onChange={(e) => setMultiMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        className={miniNumCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">অভিন্ন তথ্য</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={contextMcqCount}
+                        onChange={(e) => setContextMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        className={miniNumCls}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
               {/* Section Order Control */}
               <div className="pt-1 border-t border-slate-200/80 dark:border-[#223330] space-y-1">
                 <p className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400">
-                  বিভাগের ক্রম (প্রতিটির ক্রমিক আলাদাভাবে ১ থেকে শুরু):
+                  বিভাগের ক্রম (প্রতিটির ক্রমিক ১ থেকে শুরু):
                 </p>
                 <div className="grid grid-cols-2 gap-1">
                   {sectionOrder.map((sec, idx) => (
@@ -1778,7 +2102,16 @@ export function QuestionGeneratorView({
                       className="flex items-center justify-between gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#131E1C] text-[10.5px] font-semibold"
                     >
                       <span className="truncate">
-                        {toBengaliDigits(idx + 1)}. {sec === 'mcq' ? 'MCQ' : sec === 'creative' ? 'সৃজনশীল' : sec === 'short' ? 'সংক্ষিপ্ত' : 'চিত্রভিত্তিক'}
+                        {toBengaliDigits(idx + 1)}.{' '}
+                        {sec === 'mcq'
+                          ? 'বহুনির্বাচনি'
+                          : sec === 'creative'
+                          ? 'সৃজনশীল'
+                          : sec === 'short'
+                          ? 'সংক্ষিপ্ত'
+                          : sec === 'descriptive'
+                          ? 'বর্ণনামূলক'
+                          : 'চিত্রভিত্তিক'}
                       </span>
                       <span className="inline-flex shrink-0">
                         <button
@@ -1825,46 +2158,58 @@ export function QuestionGeneratorView({
               </div>
             </div>
 
+            {!hasProAccess && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-700/60 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200">
+                <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 leading-relaxed">
+                  <p className="font-bold">প্রো (Pro) সদস্যদের জন্য সংরক্ষিত</p>
+                  <p className="text-[11px] text-amber-900/90 dark:text-amber-200/85">
+                    নতুন প্রশ্নপত্র জেনারেট করতে প্রো প্ল্যান সক্রিয় করুন।
+                  </p>
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="space-y-2 text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 rounded-xl px-3 py-2.5">
                 <p className="leading-relaxed">{error}</p>
-                {backendUnavailable && (
-                  <button
-                    type="button"
-                    onClick={handleGenerateOffline}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
-                  >
-                    অফলাইন নমুনা প্রশ্নপত্র তৈরি করুন
-                  </button>
-                )}
               </div>
             )}
 
             <button
               type="submit"
               disabled={generating}
-              className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+              className={`w-full min-h-[46px] px-5 py-2.5 rounded-xl disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs ${
+                hasProAccess
+                  ? 'bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700'
+                  : 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700'
+              }`}
             >
               {generating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
                   প্রশ্নপত্র তৈরি হচ্ছে...
                 </>
-              ) : (
+              ) : hasProAccess ? (
                 <>
                   <Sparkles className="w-4 h-4" />
                   AI দিয়ে প্রশ্নপত্র তৈরি করুন
                 </>
+              ) : (
+                <>
+                  <Crown className="w-4 h-4" />
+                  {user ? 'প্রো প্ল্যান নিয়ে প্রশ্নপত্র তৈরি করুন' : 'লগইন ও প্রো নিয়ে প্রশ্নপত্র তৈরি করুন'}
+                </>
               )}
             </button>
 
-            {!backendUnavailable && (
+            {hasProAccess && (
               <button
                 type="button"
                 onClick={handleGenerateOffline}
                 className="w-full min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] hover:bg-slate-50 dark:hover:bg-[#1C2B28] text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
               >
-                তাৎক্ষণিক নমুনা প্রশ্নপত্র তৈরি (অফলাইন)
+                তাৎক্ষণিক প্রশ্নপত্র তৈরি করুন (অফলাইন)
               </button>
             )}
           </form>
@@ -1919,26 +2264,31 @@ export function QuestionGeneratorView({
             <div className="no-print rounded-2xl border border-dashed border-blue-300 dark:border-blue-900/60 bg-blue-50/40 dark:bg-[#0D1626]/70 p-8 md:p-12 text-center space-y-4">
               <FileText className="w-11 h-11 mx-auto text-blue-700/75 dark:text-blue-400/75" />
               <div className="space-y-1.5">
-                <h3 className="text-xl font-bold">বোর্ড মানের স্মার্ট A4 প্রশ্নপত্র প্রিভিউ</h3>
+                <h3 className="text-xl font-bold">মানসম্মত একাডেমিক প্রশ্নপত্র প্রিভিউ</h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
-                  বাম পাশ থেকে যেকোনো বোর্ড, শ্রেণি ও ৫০ মার্কের প্রিসেট বেছে নিন। প্রতিটি বিভাগে (সৃজনশীল, সংক্ষিপ্ত, চিত্রভিত্তিক, MCQ) আলাদা হেডিং, আলাদা ক্রমিক নম্বর (১, ২, ৩...), এবং ২ পৃষ্ঠার নিখুঁত A4 PDF/DOCX পাবেন।
+                  বাম পাশ থেকে কাগজের সাইজ (A4 বা ১০০ নম্বরের A3 বুকলেট), সময়, শ্রেণি, বিষয় ও প্রশ্ন বিন্যাস ঠিক করুন। প্রতিটি বিভাগে (সৃজনশীল, সংক্ষিপ্ত, বর্ণনামূলক ও বহুনির্বাচনি) ব্র্যাকেটবিহীন ডান-অ্যালাইন নম্বর এবং পরিষ্কার প্রিন্ট-প্রস্তুত PDF ও Word (DOCX) সংস্করণ পাবেন।
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
-                    applyPreset('model_50_full');
+                    applyPreset('marks_50');
                     const sample = buildOfflineQuestionPaper({
                       classLevel,
                       subject,
                       topic,
                       cqCount: 2,
-                      shortCount: 5,
-                      diagramCount: 1,
-                      simpleMcqCount: 11,
-                      multiMcqCount: 2,
+                      cqMarks: 10,
+                      shortCount: 0,
+                      descriptiveCount: 1,
+                      descriptiveMarks: 10,
+                      diagramCount: 0,
+                      simpleMcqCount: 14,
+                      multiMcqCount: 4,
                       contextMcqCount: 2,
+                      mcqMarks: 1,
+                      layoutMode: 'a4_2p_2col',
                       difficulty,
                       institutionHeader,
                       boardName,
@@ -1947,16 +2297,16 @@ export function QuestionGeneratorView({
                       subjectCode,
                       duration: '১ ঘণ্টা ৩০ মিনিট',
                       includeAnswerKey: true,
-                      sectionOrder: ['creative', 'short', 'diagram', 'mcq'],
+                      sectionOrder: ['creative', 'descriptive', 'mcq', 'short', 'diagram'],
                     });
                     setPaper({ ...sample, setCode: setCode || undefined });
                     applySmartLayoutDefaults(sample);
-                    setStatusMsg('৫০ মার্কের নমুনা বোর্ড প্রশ্নপত্র প্রস্তুত!');
+                    setStatusMsg('নমুনা একাডেমিক প্রশ্নপত্র প্রিভিউ প্রস্তুত!');
                   }}
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
                 >
                   <Sparkles className="w-4 h-4" />
-                  ৫০ মার্কের ডেমো প্রশ্নপত্র দেখুন
+                  নমুনা প্রশ্নপত্র প্রিভিউ দেখুন
                 </button>
               </div>
             </div>
@@ -1975,7 +2325,7 @@ export function QuestionGeneratorView({
                     className="min-h-[42px] pl-3.5 pr-3 py-2 rounded-l-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <Printer className="w-4 h-4" />
-                    PDF (A4)
+                    {isA3Booklet ? 'PDF (A3 বুকলেট)' : 'PDF (A4)'}
                   </button>
                   <button
                     type="button"
@@ -2049,7 +2399,7 @@ export function QuestionGeneratorView({
                   <button
                     type="button"
                     onClick={handleFitTwoPages}
-                    title="৫০ মার্কের প্রশ্নপত্র A4 দুই পৃষ্ঠায় ফিট করুন"
+                    title="প্রশ্নপত্রটি পরিপাটিভাবে A4 দুই পৃষ্ঠায় সাজান"
                     className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-600/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
                   >
                     <Minimize2 className="w-3.5 h-3.5" />
@@ -2212,15 +2562,29 @@ export function QuestionGeneratorView({
                       নাম/রোল
                     </button>
 
+                    <select
+                      aria-label="লেআউট"
+                      value={layoutMode}
+                      onChange={(e) => handleSelectLayoutMode(e.target.value as PaperLayoutMode)}
+                      className="min-h-[34px] rounded-lg border border-blue-400 dark:border-blue-700 bg-blue-50/70 dark:bg-blue-950/50 text-blue-900 dark:text-blue-100 px-2 font-bold"
+                    >
+                      {PAPER_LAYOUT_OPTIONS.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.shortLabel}
+                        </option>
+                      ))}
+                    </select>
+
                     <span
                       className={`ml-auto text-[11px] font-bold tabular-nums px-2 py-1 rounded-md border ${
-                        estimatedPages <= 2
+                        estimatedPages <= activeLayoutMeta.pages
                           ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
                           : 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
                       }`}
                     >
-                      আনুমানিক: {toBengaliDigits(estimatedPages)} পৃষ্ঠা (A4)
-                      {estimatedPages <= 2 ? ' ✓' : ' — ছোট করুন'}
+                      {isA3Booklet
+                        ? `আনুমানিক: ${toBengaliDigits(estimatedPages)} শিট (A3 বুকলেট)`
+                        : `আনুমানিক: ${toBengaliDigits(estimatedPages)} পৃষ্ঠা (A4)`}
                     </span>
                   </div>
 
@@ -2345,41 +2709,22 @@ export function QuestionGeneratorView({
                   )}
                 </div>
               ) : (
-                /* Ornate Authentic White A4 Bangladesh Board Exam Sheet Preview & Print */
+                /* Minimal Authentic White Exam Sheet Preview & Print (Zero Unnecessary Boxes, Line Gap 0,0,1) */
                 <div
                   style={paperStyle}
-                  className={`board-paper print-paper ${fontClass} border border-neutral-300 shadow-md rounded-sm`}
+                  className={`board-paper print-paper ${fontClass} ${
+                    isA3Booklet ? 'board-a3-booklet' : ''
+                  } border border-neutral-300 shadow-sm`}
                 >
-                  {/* Ornate Double-Border Board Exam Masthead */}
-                  <div className="board-ornate-frame mb-2">
-                    <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 mb-0.5">
-                      <div className="text-left text-[0.82em] font-bold tabular-nums leading-tight">
-                        {editMode ? (
-                          <input
-                            type="text"
-                            value={subjectCode}
-                            onChange={(e) => setSubjectCode(e.target.value)}
-                            placeholder="কোড"
-                            className="w-20 bg-amber-50/70 border border-dashed border-amber-600 px-1"
-                          />
-                        ) : (
-                          subjectCode.trim() && (
-                            <span className="inline-block border border-black px-1.5 py-0.5">
-                              বিষয় কোড: {subjectCode.trim()}
-                            </span>
-                          )
-                        )}
+                  {/* Clean Minimal Exam Masthead (NO decorative double-border boxes) */}
+                  <div className="mb-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-[60px] text-left text-[0.86em] font-bold">
+                        {setCode && <span>সেট: {setCode}</span>}
                       </div>
-                      <div className="text-center space-y-0.5">
+                      <div className="text-center flex-1">
                         {editMode ? (
-                          <>
-                            <input
-                              type="text"
-                              value={paper.boardName || ''}
-                              onChange={(e) => setPaper({ ...paper, boardName: e.target.value })}
-                              placeholder="বোর্ড নাম"
-                              className="w-full text-center text-[0.88em] font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2"
-                            />
+                          <div className="space-y-0.5">
                             <input
                               type="text"
                               value={paper.institutionHeader || ''}
@@ -2389,130 +2734,143 @@ export function QuestionGeneratorView({
                               placeholder="প্রতিষ্ঠানের নাম"
                               className="w-full text-center font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2"
                             />
-                          </>
+                            <input
+                              type="text"
+                              value={paper.title}
+                              onChange={(e) => setPaper({ ...paper, title: e.target.value })}
+                              className="w-full max-w-md mx-auto text-center text-[1.12em] font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2"
+                            />
+                          </div>
                         ) : (
                           <>
-                            {paper.boardName?.trim() && (
-                              <p className="text-[0.86em] font-bold tracking-wide text-neutral-800 leading-tight">
-                                ✦ {paper.boardName.trim()} ✦
-                              </p>
-                            )}
                             {paper.institutionHeader?.trim() && (
-                              <p className="text-[1.16em] font-bold tracking-tight text-black leading-tight">
+                              <p className="text-[1.24em] font-bold tracking-tight text-black">
                                 {paper.institutionHeader.trim()}
                               </p>
                             )}
+                            <h3 className="text-[1.08em] font-bold text-black">
+                              {paper.title}
+                              {paper.examYear?.trim() ? ` — ${paper.examYear.trim()}` : ''}
+                            </h3>
                           </>
                         )}
                       </div>
-                      <div className="text-right">
-                        {setCode && (
-                          <span className="inline-block border-[1.5px] border-black px-2 py-0.5 text-[0.88em] font-bold leading-none">
-                            সেট: {setCode}
-                          </span>
+                      <div className="min-w-[60px] text-right">
+                        {editMode ? (
+                          <input
+                            type="text"
+                            value={subjectCode}
+                            onChange={(e) => setSubjectCode(e.target.value)}
+                            placeholder="কোড"
+                            className="w-16 text-right bg-amber-50/70 border border-dashed border-amber-600 px-1 text-[0.85em]"
+                          />
+                        ) : (
+                          subjectCode.trim() && (
+                            <span className="inline-flex items-center gap-1 text-[0.84em] font-bold tabular-nums">
+                              <span>কোড:</span>
+                              <span className="inline-flex border border-black">
+                                {splitSubjectCodeDigits(subjectCode).map((digit, dIdx) => (
+                                  <span
+                                    key={dIdx}
+                                    className={`px-1 leading-tight ${
+                                      dIdx > 0 ? 'border-l border-black' : ''
+                                    }`}
+                                  >
+                                    {digit}
+                                  </span>
+                                ))}
+                              </span>
+                            </span>
+                          )
                         )}
                       </div>
                     </div>
 
-                    <div className="text-center">
-                      {editMode ? (
-                        <input
-                          type="text"
-                          value={paper.title}
-                          onChange={(e) => setPaper({ ...paper, title: e.target.value })}
-                          className="w-full max-w-md mx-auto text-center text-[1.2em] font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2 mt-0.5"
-                        />
-                      ) : (
-                        <h3 className="text-[1.22em] font-bold text-black leading-tight mt-0.5">
-                          {paper.title}
-                          {paper.examYear?.trim() ? ` — ${paper.examYear.trim()}` : ''}
-                        </h3>
-                      )}
-
-                      <p className="text-[0.9em] font-medium text-neutral-900 mt-0.5">
-                        শ্রেণি: {paper.classLevel} &nbsp;|&nbsp; বিষয়: {paper.subject}
-                        {paper.topic ? <> &nbsp;|&nbsp; অধ্যায়: {paper.topic}</> : null}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[0.89em] font-bold mt-1 pt-0.5 border-t border-neutral-500 tabular-nums">
+                    {/* Time | Class & Subject | Full Marks single hairline row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[0.9em] font-bold pb-0.5 mt-0.5 border-b border-black tabular-nums">
                       {editMode ? (
                         <input
                           type="text"
                           value={paper.duration || ''}
                           onChange={(e) => setPaper({ ...paper, duration: e.target.value })}
-                          className="w-40 bg-amber-50/70 border border-dashed border-amber-600 px-1"
+                          className="w-36 bg-amber-50/70 border border-dashed border-amber-600 px-1"
                         />
                       ) : (
                         <span>সময়: {paper.duration || '১ ঘণ্টা ৩০ মিনিট'}</span>
                       )}
+                      <span className="text-center">
+                        {paper.classLevel} · {paper.subject}
+                        {paper.topic ? ` (${paper.topic})` : ''}
+                      </span>
                       <span>পূর্ণমান: {toBengaliDigits(paperTotalMarks)}</span>
                     </div>
                   </div>
 
-                  {/* Student Fill-in Line */}
+                  {/* Minimal Student Line */}
                   {showStudentLine && (
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[0.83em] text-neutral-900 pb-1 mb-1 border-b border-dashed border-neutral-500">
-                      <span className="flex-1 min-w-[130px]">নাম: ______________________</span>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 text-[0.84em] text-black pb-0.5 mb-0.5">
+                      <span className="flex-1 min-w-[130px]">নাম: ________________________</span>
                       <span>রোল: ________</span>
-                      <span>শাখা: ______</span>
+                      <span>শাখা: _____</span>
                       <span>তারিখ: __________</span>
                     </div>
                   )}
 
-                  {/* Board General Instruction */}
-                  <div className="text-[0.83em] italic text-center text-neutral-900 mb-2">
-                    {editMode ? (
-                      <input
-                        type="text"
-                        value={paper.instructions || ''}
-                        onChange={(e) => setPaper({ ...paper, instructions: e.target.value })}
-                        className="w-full text-center bg-amber-50/70 border border-dashed border-amber-600 px-2"
-                      />
-                    ) : (
-                      <p>
-                        [বিশেষ দ্রষ্টব্য:{' '}
-                        {paper.instructions ||
-                          'ডান পাশের সংখ্যা প্রশ্নের পূর্ণমান জ্ঞাপক। প্রতিটি বিভাগের ক্রমিক নম্বর স্বতন্ত্র।'}
-                        ]
-                      </p>
-                    )}
-                  </div>
+                  {/* Minimal Instruction Line */}
+                  {(paper.instructions?.trim() || editMode) && (
+                    <div className="text-[0.84em] italic text-center text-black mb-1">
+                      {editMode ? (
+                        <input
+                          type="text"
+                          value={paper.instructions || ''}
+                          onChange={(e) => setPaper({ ...paper, instructions: e.target.value })}
+                          className="w-full text-center bg-amber-50/70 border border-dashed border-amber-600 px-2"
+                        />
+                      ) : (
+                        <p>দ্রষ্টব্য: {paper.instructions}</p>
+                      )}
+                    </div>
+                  )}
 
-                  {/* Ordered Independent Sections (Each section restarts serial at ১!) */}
+                  {/* Ordered Independent Sections — Plain Headings, NO Boxes or Shading! */}
                   {activeSections.map((sec, sIdx) => {
                     const meta = paper.sectionMeta?.[sec.type];
-                    const secCols: 1 | 2 = meta?.columns || defaultColsForSection(sec.type, columnLayout);
+                    const secCols: 1 | 2 = isA3Booklet
+                      ? 1
+                      : meta?.columns || defaultColsForSection(sec.type, columnLayout);
                     const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
                     const secInst =
                       meta?.instruction ?? defaultInstructionForSection(sec.type, sec.questions.length);
-                    const secMarks = sec.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
-                    const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)} বিভাগ`;
+                    const marksExpr = formatSectionMarksExpression(
+                      sec.questions.map((q) => q.marks || 1)
+                    );
+                    const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
                     const hasPageBreak =
-                      sIdx > 0 && paper.pageBreakBeforeSection === sec.type;
+                      !isA3Booklet &&
+                      layoutMode.includes('2p') &&
+                      sIdx > 0 &&
+                      paper.pageBreakBeforeSection === sec.type;
 
                     return (
                       <div
                         key={sec.type}
-                        className={hasPageBreak ? 'board-page-break' : sIdx > 0 ? 'mt-2.5' : ''}
+                        className={hasPageBreak ? 'board-page-break' : sIdx > 0 ? 'mt-2' : ''}
                       >
-                        {/* Visual A4 Page Split Indicator (hidden in print) */}
                         {hasPageBreak && (
                           <div className="board-sheet-divider no-print">
                             <span className="bg-blue-700 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full -top-2.5 relative">
-                              A4 পৃষ্ঠা ২ শুরু (পেছনের পাতা)
+                              A4 পৃষ্ঠা ২ শুরু
                             </span>
                           </div>
                         )}
 
-                        {/* Ornate Section Banner */}
                         {(activeSections.length > 1 || editMode) && (
-                          <div className="board-section-banner mb-1.5">
+                          <div className="board-section-heading">
                             {editMode ? (
-                              <div className="space-y-1 text-[11px]">
+                              <div className="space-y-1 text-[11px] p-1.5 rounded border border-dashed border-amber-500 bg-amber-50/40 text-left">
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                                   <div className="flex items-center gap-1 flex-1 min-w-[180px]">
-                                    <span className="font-bold shrink-0">{deptLabel}:</span>
+                                    <span className="font-bold shrink-0">{deptLabel} :</span>
                                     <input
                                       type="text"
                                       value={secTitle}
@@ -2522,7 +2880,7 @@ export function QuestionGeneratorView({
                                       className="flex-1 bg-white border border-amber-500 rounded px-1.5 py-0.5 font-bold"
                                     />
                                     <span className="font-bold tabular-nums shrink-0">
-                                      [মান: {toBengaliDigits(secMarks)}]
+                                      মান: {marksExpr}
                                     </span>
                                   </div>
                                   <div className="no-print flex flex-wrap items-center gap-1">
@@ -2544,20 +2902,22 @@ export function QuestionGeneratorView({
                                     >
                                       <ArrowDown className="w-3 h-3" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        updateSectionMeta(sec.type, {
-                                          columns: secCols === 2 ? 1 : 2,
-                                        })
-                                      }
-                                      title="কলাম পরিবর্তন"
-                                      className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-semibold inline-flex items-center gap-0.5"
-                                    >
-                                      {secCols === 2 ? <Columns2 className="w-3 h-3" /> : <Rows3 className="w-3 h-3" />}
-                                      {toBengaliDigits(secCols)} কলাম
-                                    </button>
-                                    {sIdx > 0 && (
+                                    {!isA3Booklet && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateSectionMeta(sec.type, {
+                                            columns: secCols === 2 ? 1 : 2,
+                                          })
+                                        }
+                                        title="কলাম পরিবর্তন"
+                                        className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-semibold inline-flex items-center gap-0.5"
+                                      >
+                                        {secCols === 2 ? <Columns2 className="w-3 h-3" /> : <Rows3 className="w-3 h-3" />}
+                                        {toBengaliDigits(secCols)} কলাম
+                                      </button>
+                                    )}
+                                    {sIdx > 0 && !isA3Booklet && (
                                       <button
                                         type="button"
                                         onClick={() => togglePageBreakBefore(sec.type)}
@@ -2593,24 +2953,27 @@ export function QuestionGeneratorView({
                                 />
                               </div>
                             ) : (
-                              <div className="text-center">
-                                <p className="font-bold text-[0.98em] leading-tight">
-                                  {deptLabel}: {secTitle}{' '}
-                                  <span className="tabular-nums font-semibold text-[0.9em]">
-                                    [মান: {toBengaliDigits(secMarks)}]
+                              <>
+                                <p className="font-bold text-[1em]">
+                                  <span className="underline underline-offset-2">
+                                    {deptLabel} : {secTitle}
                                   </span>
+                                  {marksExpr ? (
+                                    <span className="ml-3 tabular-nums font-bold">
+                                      মান: {marksExpr}
+                                    </span>
+                                  ) : null}
                                 </p>
                                 {secInst.trim() && (
-                                  <p className="text-[0.82em] italic text-neutral-700 leading-tight">
+                                  <p className="text-[0.84em] italic text-black">
                                     {secInst.trim()}
                                   </p>
                                 )}
-                              </div>
+                              </>
                             )}
                           </div>
                         )}
 
-                        {/* Questions inside this section */}
                         <div className={secCols === 2 ? 'board-cols-2' : 'board-cols-1'}>
                           {sec.questions.map((q, idx) =>
                             renderBoardQuestion(q, idx, sec.questions.length, secCols)
@@ -2628,8 +2991,9 @@ export function QuestionGeneratorView({
                         [
                           { id: 'creative', label: '+ সৃজনশীল' },
                           { id: 'short', label: '+ সংক্ষিপ্ত' },
+                          { id: 'descriptive', label: '+ বর্ণনামূলক' },
                           { id: 'diagram', label: '+ চিত্রভিত্তিক' },
-                          { id: 'mcq', label: '+ MCQ' },
+                          { id: 'mcq', label: '+ বহুনির্বাচনি' },
                         ] as const
                       ).map((b) => (
                         <button
@@ -2644,34 +3008,31 @@ export function QuestionGeneratorView({
                     </div>
                   )}
 
-                  {/* Compact MCQ Answer Key Grid (per-section serial!) */}
+                  {/* Clean Inline Answer Key — Zero Boxes (matching attached PDFs!) */}
                   {!forceStudentPrint &&
                     (showAnswers || (includeAnswerKey && answerKeyNewPage)) &&
                     mcqQuestions.length > 0 && (
                       <div
                         className={`board-answer-key ${
-                          answerKeyNewPage ? 'board-page-break pt-2' : 'mt-3 pt-1.5 border-t-2 border-black'
-                        }`}
+                          answerKeyNewPage && !isA3Booklet && !layoutMode.includes('1p')
+                            ? 'board-page-break pt-2'
+                            : 'mt-2.5 pt-1 border-t border-black'
+                        } text-[0.9em] text-black`}
                       >
-                        <p className="text-center font-bold text-[0.94em] mb-1.5">
-                          বহুনির্বাচনী উত্তরমালা {setCode ? `(সেট: ${setCode})` : ''} — {paper.subject} ({paper.classLevel})
+                        <p className="tabular-nums">
+                          <span className="font-bold">
+                            উত্তর{setCode ? ` (সেট: ${setCode})` : ''}:{' '}
+                          </span>
+                          {mcqQuestions
+                            .map((q, idx) => `${toBengaliDigits(idx + 1)}. ${getCorrectOptionLabel(q)}`)
+                            .join(', ')}
                         </p>
-                        <div className="grid grid-cols-5 sm:grid-cols-10 gap-1 text-[0.84em] tabular-nums">
-                          {mcqQuestions.map((q, idx) => (
-                            <div
-                              key={`ans-${q.number}`}
-                              className="border border-neutral-500 px-1 py-0.5 text-center font-semibold"
-                            >
-                              {toBengaliDigits(idx + 1)}. {getCorrectOptionLabel(q)}
-                            </div>
-                          ))}
-                        </div>
                       </div>
                     )}
 
-                  {/* Optional Print Shop Footer Credit */}
+                  {/* Optional Print Footer Credit */}
                   {footerNote.trim() && (
-                    <div className="mt-2.5 pt-1 border-t border-neutral-400 text-center text-[0.78em] text-neutral-600">
+                    <div className="mt-2 pt-0.5 text-center text-[0.78em] text-neutral-700">
                       {footerNote.trim()}
                     </div>
                   )}

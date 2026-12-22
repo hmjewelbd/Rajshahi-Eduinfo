@@ -41,6 +41,7 @@ import {
   type UserSubscription,
 } from '../types';
 import { compressImageToDataUrl } from '../utils/imageCompress';
+import { AreaSelect } from './AreaSelect';
 
 export interface SaveProfileInput {
   displayName: string;
@@ -60,6 +61,7 @@ interface Props {
   myPayments: PaymentRequest[];
   savedPapersCount?: number;
   subscription: UserSubscription | null;
+  areas?: string[];
   onClose: () => void;
   onSaveProfile: (input: SaveProfileInput) => Promise<void>;
   onOpenAdmin: () => void;
@@ -114,6 +116,7 @@ export function UserProfileModal({
   myPayments,
   savedPapersCount = 0,
   subscription,
+  areas = RAJSHAHI_AREAS,
   onClose,
   onSaveProfile,
   onOpenAdmin,
@@ -576,19 +579,18 @@ export function UserProfileModal({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">এলাকা (ঐচ্ছিক)</label>
-                  <select
+                  <AreaSelect
                     disabled={!canEditNow}
                     value={draftArea}
-                    onChange={(e) => setDraftArea(e.target.value)}
+                    onChange={setDraftArea}
+                    areas={areas}
+                    includeEmptyOption
+                    emptyOptionLabel="নির্বাচন করুন"
+                    ariaLabel="এলাকা নির্বাচন করুন"
                     className={inputCls}
-                  >
-                    <option value="">নির্বাচন করুন</option>
-                    {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((area) => (
-                      <option key={area} value={area}>
-                        {area}
-                      </option>
-                    ))}
-                  </select>
+                    inputClassName={inputCls}
+                    placeholder="নতুন এলাকার নাম লিখুন..."
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">মোবাইল নম্বর (ঐচ্ছিক)</label>

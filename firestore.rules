@@ -164,7 +164,7 @@ service cloud.firestore {
           'tagline', 'aboutText', 'supportPhone', 'supportWhatsapp', 'supportEmail',
           'officeAddress', 'officeHours', 'facebookUrl', 'youtubeUrl',
           'noticeText', 'copyrightText',
-          'heroTitle', 'heroSubtitle', 'heroImageUrl', 'menuLabels',
+          'heroTitle', 'heroSubtitle', 'heroImageUrl', 'menuLabels', 'customAreas',
           'updatedAt'
         ])
         && data.tagline is string && data.tagline.size() <= 160
@@ -182,6 +182,7 @@ service cloud.firestore {
         && isOptionalString(data, 'heroSubtitle', 360)
         && (!('heroImageUrl' in data) || isSafeImage(data.heroImageUrl, 220000))
         && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 10))
+        && isOptionalStringList(data, 'customAreas', 100)
         && data.updatedAt is timestamp;
     }
 

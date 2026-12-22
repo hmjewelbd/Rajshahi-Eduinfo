@@ -25,6 +25,7 @@ import {
   type MessListing,
 } from '../types';
 import { SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
+import { AreaSelect } from './AreaSelect';
 
 const STORAGE_KEY = 'reh_custom_mess_v1';
 
@@ -41,6 +42,7 @@ function loadCustomMess(): MessListing[] {
 
 interface Props {
   isAdmin?: boolean;
+  areas?: string[];
   hiddenSampleIds?: string[];
   editedSamples?: Record<string, Partial<MessListing>>;
   onEditSample?: (id: string, patch: Partial<MessListing>) => Promise<void>;
@@ -50,6 +52,7 @@ interface Props {
 
 export function MessView({
   isAdmin = false,
+  areas = RAJSHAHI_AREAS,
   hiddenSampleIds = [],
   editedSamples = {},
   onEditSample,
@@ -92,7 +95,10 @@ export function MessView({
     const q = query.trim().toLowerCase();
     return allMess.filter((item) => {
       if (genderFilter !== 'all' && item.gender !== genderFilter) return false;
-      if (areaFilter !== 'সকল এলাকা' && item.area !== areaFilter) return false;
+      if (areaFilter !== 'সকল এলাকা') {
+        const needle = areaFilter.trim().toLowerCase();
+        if (!`${item.area} ${item.address}`.toLowerCase().includes(needle)) return false;
+      }
       if (maxRent > 0 && item.seatRentMin > maxRent) return false;
       if (!q) return true;
       const hay = [
@@ -261,17 +267,17 @@ export function MessView({
               className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/40 dark:bg-[#09131B] text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/45"
             />
           </div>
-          <select
+          <AreaSelect
             value={areaFilter}
-            onChange={(e) => setAreaFilter(e.target.value)}
+            onChange={setAreaFilter}
+            areas={areas}
+            includeAllOption
+            commitOnButton
+            ariaLabel="এলাকা নির্বাচন করুন"
             className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm"
-          >
-            {RAJSHAHI_AREAS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            inputClassName="w-full min-w-0 min-h-[42px] px-3 rounded-xl border border-sky-500 bg-white dark:bg-[#09131B] text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/45"
+            placeholder="যেকোনো এলাকা লিখুন..."
+          />
           <select
             value={maxRent}
             onChange={(e) => setMaxRent(Number(e.target.value))}
@@ -597,17 +603,15 @@ export function MessView({
                 <option value="female">ছাত্রী মেস</option>
                 <option value="coed">হোস্টেল / আবাসিক</option>
               </select>
-              <select
+              <AreaSelect
                 value={area}
-                onChange={(e) => setArea(e.target.value)}
+                onChange={setArea}
+                areas={areas}
+                ariaLabel="এলাকা নির্বাচন করুন"
                 className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm"
-              >
-                {RAJSHAHI_AREAS.slice(1).map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
+                inputClassName="w-full min-w-0 min-h-[42px] px-3 rounded-xl border border-sky-500 bg-white dark:bg-[#0E1715] text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/45"
+                placeholder="নতুন এলাকার নাম লিখুন..."
+              />
             </div>
             <input
               type="text"

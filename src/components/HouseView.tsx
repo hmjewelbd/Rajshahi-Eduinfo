@@ -27,6 +27,7 @@ import {
   type HouseType,
 } from '../types';
 import { SAMPLE_HOUSES } from '../data/lifestyleData';
+import { AreaSelect } from './AreaSelect';
 
 const STORAGE_KEY = 'reh_custom_houses_v1';
 
@@ -43,6 +44,7 @@ function loadCustomHouses(): HouseListing[] {
 
 interface Props {
   isAdmin?: boolean;
+  areas?: string[];
   hiddenSampleIds?: string[];
   editedSamples?: Record<string, Partial<HouseListing>>;
   onEditSample?: (id: string, patch: Partial<HouseListing>) => Promise<void>;
@@ -60,6 +62,7 @@ const HOUSE_TYPE_BADGE: Record<HouseType, string> = {
 
 export function HouseView({
   isAdmin = false,
+  areas = RAJSHAHI_AREAS,
   hiddenSampleIds = [],
   editedSamples = {},
   onEditSample,
@@ -108,7 +111,10 @@ export function HouseView({
     const q = query.trim().toLowerCase();
     const list = allHouses.filter((item) => {
       if (typeFilter !== 'all' && item.houseType !== typeFilter) return false;
-      if (areaFilter !== 'সকল এলাকা' && item.area !== areaFilter) return false;
+      if (areaFilter !== 'সকল এলাকা') {
+        const needle = areaFilter.trim().toLowerCase();
+        if (!`${item.area} ${item.address}`.toLowerCase().includes(needle)) return false;
+      }
       if (maxRent > 0 && item.monthlyRent > maxRent) return false;
       if (minBeds > 0 && item.bedrooms < minBeds) return false;
       if (!q) return true;
@@ -334,17 +340,18 @@ export function HouseView({
               className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1218] text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
             />
           </div>
-          <select
+          <AreaSelect
             value={areaFilter}
-            onChange={(e) => setAreaFilter(e.target.value)}
-            className="md:col-span-2 min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1218] text-sm"
-          >
-            {RAJSHAHI_AREAS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            onChange={setAreaFilter}
+            areas={areas}
+            includeAllOption
+            commitOnButton
+            ariaLabel="এলাকা নির্বাচন করুন"
+            wrapperClassName="md:col-span-2"
+            className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1218] text-sm"
+            inputClassName="w-full min-w-0 min-h-[42px] px-3 rounded-xl border border-amber-500 bg-white dark:bg-[#0D1218] text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            placeholder="যেকোনো এলাকা লিখুন..."
+          />
           <select
             value={maxRent}
             onChange={(e) => setMaxRent(Number(e.target.value))}
@@ -773,17 +780,15 @@ export function HouseView({
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">এলাকা</label>
-                  <select
+                  <AreaSelect
                     value={area}
-                    onChange={(e) => setArea(e.target.value)}
+                    onChange={setArea}
+                    areas={areas}
+                    ariaLabel="এলাকা নির্বাচন করুন"
                     className="w-full min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0D1218]"
-                  >
-                    {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </select>
+                    inputClassName="w-full min-w-0 min-h-[40px] px-3 rounded-xl border border-amber-500 bg-white dark:bg-[#0D1218] text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                    placeholder="নতুন এলাকার নাম লিখুন..."
+                  />
                 </div>
               </div>
 

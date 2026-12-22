@@ -119,6 +119,7 @@ export interface SiteSettings {
   heroSubtitle?: string;
   heroImageUrl?: string;
   menuLabels?: Partial<Record<AppTab, string>>;
+  customAreas?: string[];
 }
 
 export interface UserProfileData {
@@ -252,7 +253,66 @@ export interface NewsArticle {
   updatedAt?: unknown;
 }
 
-export type QuestionSectionType = 'creative' | 'short' | 'diagram' | 'mcq';
+export type QuestionSectionType = 'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq';
+
+export type PaperLayoutMode =
+  | 'a4_1p_1col'
+  | 'a4_1p_2col'
+  | 'a4_2p_1col'
+  | 'a4_2p_2col'
+  | 'a3_booklet';
+
+export const PAPER_LAYOUT_OPTIONS: {
+  id: PaperLayoutMode;
+  label: string;
+  shortLabel: string;
+  desc: string;
+  pages: 1 | 2;
+  columns: 1 | 2;
+  isA3?: boolean;
+}[] = [
+  {
+    id: 'a4_1p_1col',
+    label: 'A4 এক পৃষ্ঠা (সিঙ্গেল কলাম)',
+    shortLabel: 'A4 ১পৃ · ১ কলাম',
+    desc: 'সাজানো সংক্ষিপ্ত বা বর্ণনামূলক একপৃষ্ঠার প্রশ্ন',
+    pages: 1,
+    columns: 1,
+  },
+  {
+    id: 'a4_1p_2col',
+    label: 'A4 এক পৃষ্ঠা (ডাবল কলাম)',
+    shortLabel: 'A4 ১পৃ · ২ কলাম',
+    desc: 'ক্লাস টেস্ট ও ঘন MCQ প্রশ্নপত্রের জন্য',
+    pages: 1,
+    columns: 2,
+  },
+  {
+    id: 'a4_2p_1col',
+    label: 'A4 দুই পৃষ্ঠা (সিঙ্গেল কলাম)',
+    shortLabel: 'A4 ২পৃ · ১ কলাম',
+    desc: 'সৃজনশীল ও বর্ণনামূলক উভয়পিঠ ছাপার জন্য',
+    pages: 2,
+    columns: 1,
+  },
+  {
+    id: 'a4_2p_2col',
+    label: 'A4 দুই পৃষ্ঠা (ডাবল কলাম)',
+    shortLabel: 'A4 ২পৃ · ২ কলাম',
+    desc: 'মিশ্র বা ৫০-১০০ মার্কের MCQ+CQ প্রশ্ন',
+    pages: 2,
+    columns: 2,
+  },
+  {
+    id: 'a3_booklet',
+    label: 'A3 বুকলেট প্রিন্ট (১০০ নম্বর)',
+    shortLabel: 'A3 বুকলেট',
+    desc: 'A3 ল্যান্ডস্কেপে পাশাপাশি ভাঁজ-করা ২ প্যানেল বুকলেট',
+    pages: 2,
+    columns: 2,
+    isA3: true,
+  },
+];
 
 export type DiagramTemplateId =
   | 'right_triangle'
@@ -283,6 +343,7 @@ export interface GeneratedQuestion {
   stem?: string;
   options?: string[];
   subQuestions?: string[];
+  wordBox?: string[];
   diagramTemplate?: DiagramTemplateId;
   diagramCaption?: string;
   diagramDataUrl?: string;
@@ -309,6 +370,8 @@ export interface QuestionPaper {
   totalMarks?: number;
   difficulty?: string;
   includeAnswerKey?: boolean;
+  layoutMode?: PaperLayoutMode;
+  marksPerSection?: Partial<Record<QuestionSectionType, number>>;
   sectionOrder?: QuestionSectionType[];
   sectionMeta?: Partial<Record<QuestionSectionType, SectionMetaConfig>>;
   pageBreakBeforeSection?: QuestionSectionType | '';
@@ -349,11 +412,12 @@ export const EXAM_TYPES = [
 export const SECTION_DEFAULT_TITLES: Record<QuestionSectionType, string> = {
   creative: 'সৃজনশীল প্রশ্ন',
   short: 'সংক্ষিপ্ত প্রশ্ন',
+  descriptive: 'বর্ণনামূলক প্রশ্ন',
   diagram: 'চিত্রভিত্তিক প্রশ্ন',
-  mcq: 'বহুনির্বাচনী অভীক্ষা (MCQ)',
+  mcq: 'বহুনির্বাচনি অভীক্ষা',
 };
 
-export const SECTION_DEPT_LETTERS = ['ক বিভাগ', 'খ বিভাগ', 'গ বিভাগ', 'ঘ বিভাগ'];
+export const SECTION_DEPT_LETTERS = ['ক-বিভাগ', 'খ-বিভাগ', 'গ-বিভাগ', 'ঘ-বিভাগ', 'ঙ-বিভাগ'];
 
 export interface DriveLinkItem {
   id: string;
@@ -743,6 +807,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroSubtitle: DEFAULT_HERO_SUBTITLE,
   heroImageUrl: '',
   menuLabels: {},
+  customAreas: [],
 };
 
 export const STATUS_LABELS: Record<ListingStatus, string> = {
@@ -778,11 +843,36 @@ export const ADMIN_EMAIL = 'rajeduhub3821@gmail.com';
 export const FOOTER_SUPPORT_EMAIL = 'hmjewelbd@gmail.com';
 export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
 
+export const CUSTOM_AREA_OPTION = '__custom_area__';
+
+export function normalizeCustomAreas(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>(RAJSHAHI_AREAS.map((a) => a.trim().toLowerCase()));
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().replace(/\s+/g, ' ').slice(0, 100);
+    if (clean.length < 2) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+export function getMergedAreas(settings?: Partial<SiteSettings> | null): string[] {
+  const custom = normalizeCustomAreas(settings?.customAreas);
+  return [...RAJSHAHI_AREAS, ...custom];
+}
+
 export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteSettings {
   const merged: SiteSettings = {
     ...DEFAULT_SITE_SETTINGS,
     ...(raw || {}),
     menuLabels: raw?.menuLabels && typeof raw.menuLabels === 'object' ? { ...raw.menuLabels } : {},
+    customAreas: normalizeCustomAreas(raw?.customAreas),
   };
   const email = (merged.supportEmail || '').trim().toLowerCase();
   if (!email || email === ADMIN_EMAIL.toLowerCase()) {

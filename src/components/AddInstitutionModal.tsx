@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { RoundImageUpload } from './RoundImageUpload';
 import { MapPinHelper } from './MapPinHelper';
+import { AreaSelect } from './AreaSelect';
 
 export interface NewInstitutionInput {
   name: string;
@@ -43,6 +44,7 @@ interface Props {
   mode?: InstitutionFormMode;
   initial?: Institution | null;
   isAdmin?: boolean;
+  areas?: string[];
   onClose: () => void;
   onSubmit: (data: NewInstitutionInput, requestNote?: string) => Promise<void>;
 }
@@ -51,6 +53,7 @@ export function AddInstitutionModal({
   mode = 'create',
   initial = null,
   isAdmin = false,
+  areas = RAJSHAHI_AREAS,
   onClose,
   onSubmit,
 }: Props) {
@@ -380,13 +383,15 @@ export function AddInstitutionModal({
 
             <div className={listingType === 'tutor' ? 'sm:col-span-2' : ''}>
               <label className="block text-xs font-semibold mb-1.5">এলাকা (রাজশাহী) *</label>
-              <select value={area} onChange={(e) => setArea(e.target.value)} className={inputCls}>
-                {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
+              <AreaSelect
+                value={area}
+                onChange={setArea}
+                areas={areas}
+                ariaLabel="এলাকা নির্বাচন করুন"
+                className={inputCls}
+                inputClassName={inputCls}
+                placeholder="নতুন এলাকার নাম লিখুন..."
+              />
             </div>
 
             <div className="sm:col-span-2">

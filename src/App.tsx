@@ -71,6 +71,8 @@ import {
   formatTaka,
   FOOTER_SUPPORT_EMAIL,
   getMenuLabel,
+  getMergedAreas,
+  normalizeCustomAreas,
   normalizeSiteSettings,
   RAJSHAHI_AREAS,
   STUDY_TYPE_FILTERS,
@@ -118,6 +120,7 @@ import type { SaveProfileInput } from './components/UserProfileModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SiteFooter } from './components/SiteFooter';
 import { OffersTickerBar } from './components/OffersTickerBar';
+import { AreaSelect } from './components/AreaSelect';
 
 // Code-split heavy views & modals for ultra-fast initial page load
 const InstitutionModal = lazy(() =>
@@ -605,6 +608,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | InstitutionCategory>('all');
   const [selectedArea, setSelectedArea] = useState('সকল এলাকা');
+  const mergedAreas = useMemo(() => getMergedAreas(siteSettings), [siteSettings]);
   const [selectedSubject, setSelectedSubject] = useState('সকল বিষয়');
   const [selectedStudyType, setSelectedStudyType] = useState('সকল ধরন');
   const [maxFee, setMaxFee] = useState<number>(0);
@@ -1306,7 +1310,11 @@ export default function App() {
   const smartSearchOutput = useMemo(() => {
     const preFiltered = institutions.filter((inst) => {
       if (selectedCategory !== 'all' && inst.category !== selectedCategory) return false;
-      if (selectedArea !== 'সকল এলাকা' && inst.area !== selectedArea) return false;
+      if (selectedArea !== 'সকল এলাকা') {
+        const needle = selectedArea.trim().toLowerCase();
+        const hay = `${inst.area} ${inst.address}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
       if (selectedSubject !== 'সকল বিষয়') {
         const subKey = selectedSubject.toLowerCase().split('/')[0].trim();
         const combined = [...(inst.subjects || []), ...(inst.specialties || []), inst.description || '']
@@ -2133,6 +2141,7 @@ export default function App() {
       heroSubtitle: (nextSettings.heroSubtitle || DEFAULT_HERO_SUBTITLE).trim().slice(0, 360),
       heroImageUrl: safeHeroImg,
       menuLabels: cleanMenu,
+      customAreas: normalizeCustomAreas(nextSettings.customAreas),
     });
     try {
       await setDoc(doc(db, 'settings', 'site'), {
@@ -3172,18 +3181,18 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                <select
+                <AreaSelect
                   value={selectedArea}
-                  onChange={(e) => setSelectedArea(e.target.value)}
-                  aria-label="এলাকা নির্বাচন করুন"
-                  className="md:col-span-2 min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                >
-                  {RAJSHAHI_AREAS.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedArea}
+                  areas={mergedAreas}
+                  includeAllOption
+                  commitOnButton
+                  ariaLabel="এলাকা নির্বাচন করুন"
+                  wrapperClassName="md:col-span-2"
+                  className="w-full min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  inputClassName="w-full min-w-0 min-h-[48px] rounded-xl border border-teal-500 bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  placeholder="যেকোনো এলাকা লিখুন..."
+                />
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as 'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc')}
@@ -3438,6 +3447,7 @@ export default function App() {
               activeOffer={activeOffer}
               user={user}
               isAdmin={isAdmin}
+              areas={mergedAreas}
               onSelectOffer={setActiveOffer}
               onOpenInstitution={(id) => {
                 const found = institutions.find((i) => i.id === id);
@@ -3461,6 +3471,7 @@ export default function App() {
           {activeTab === 'mess' && (
             <MessView
               isAdmin={isAdmin}
+              areas={mergedAreas}
               hiddenSampleIds={sampleOverrides.hiddenIds.mess}
               editedSamples={sampleOverrides.edited.mess}
               onEditSample={(id, patch) => editSampleItem('mess', id, patch)}
@@ -3472,6 +3483,7 @@ export default function App() {
           {activeTab === 'house' && (
             <HouseView
               isAdmin={isAdmin}
+              areas={mergedAreas}
               hiddenSampleIds={sampleOverrides.hiddenIds.house}
               editedSamples={sampleOverrides.edited.house}
               onEditSample={(id, patch) => editSampleItem('house', id, patch)}
@@ -3483,6 +3495,7 @@ export default function App() {
           {activeTab === 'food' && (
             <FoodView
               isAdmin={isAdmin}
+              areas={mergedAreas}
               hiddenSampleIds={sampleOverrides.hiddenIds.food}
               editedSamples={sampleOverrides.edited.food}
               onEditSample={(id, patch) => editSampleItem('food', id, patch)}
@@ -3512,10 +3525,16 @@ export default function App() {
           {activeTab === 'generator' && (
             <QuestionGeneratorView
               user={user}
+              hasProAccess={Boolean(
+                isAdmin ||
+                  (subscription?.status === 'active' &&
+                    new Date(subscription.expiresAt).getTime() > Date.now())
+              )}
               savedPapers={savedPapers}
               onSavePaper={handleSavePaper}
               onDeletePaper={handleDeletePaper}
               onRequireLogin={handleLogin}
+              onOpenPayment={() => setShowPaymentModal(true)}
             />
           )}
 
@@ -3547,6 +3566,7 @@ export default function App() {
       <SiteFooter
         settings={siteSettings}
         isAdmin={isAdmin}
+        areas={mergedAreas}
         institutionCount={institutions.length}
         noteCount={allNotes.length}
         reviewCount={allReviews.length}
@@ -3757,6 +3777,7 @@ export default function App() {
             mode={instFormState.mode}
             initial={instFormState.target}
             isAdmin={isAdmin}
+            areas={mergedAreas}
             onClose={() => setInstFormState({ open: false, mode: 'create', target: null })}
             onSubmit={handleInstitutionFormSubmit}
           />
@@ -3824,6 +3845,7 @@ export default function App() {
             myPayments={payments.filter((p) => p.userId === user.uid)}
             savedPapersCount={savedPapers.length}
             subscription={subscription}
+            areas={mergedAreas}
             onClose={() => setShowProfileModal(false)}
             onSaveProfile={handleSaveUserProfile}
             onOpenAdmin={() => setShowAdminPanel(true)}

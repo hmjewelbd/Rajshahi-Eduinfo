@@ -11,8 +11,10 @@ import {
   EyeOff,
   Globe,
   GraduationCap,
+  MapPin,
   MessageCircle,
   MessageSquareText,
+  Plus,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -28,8 +30,10 @@ import {
   DEFAULT_HERO_SUBTITLE,
   DEFAULT_HERO_TITLE,
   DEFAULT_MENU_LABELS,
+  normalizeCustomAreas,
   PAYMENT_METHOD_LABELS,
   PLAN_LABELS,
+  RAJSHAHI_AREAS,
   SAMPLE_CATEGORY_LABELS,
   STATUS_LABELS,
   toBengaliDigits,
@@ -137,7 +141,9 @@ export function AdminPanelModal({
     heroSubtitle: siteSettings.heroSubtitle || DEFAULT_HERO_SUBTITLE,
     heroImageUrl: siteSettings.heroImageUrl || '',
     menuLabels: { ...(siteSettings.menuLabels || {}) },
+    customAreas: normalizeCustomAreas(siteSettings.customAreas),
   }));
+  const [newAreaInput, setNewAreaInput] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
   const [coverBusy, setCoverBusy] = useState(false);
@@ -906,13 +912,121 @@ export function AdminPanelModal({
                 </div>
               </div>
 
+              {/* Permanent Custom Areas Management (Super Admin) */}
+              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/40 dark:bg-teal-950/15 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-teal-100">
+                      এলাকা তালিকা ব্যবস্থাপনা (সকল এলাকা ড্রপডাউন ও ফুটার)
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 tabular-nums">
+                    মোট নতুন এলাকা: {toBengaliDigits((draftSite.customAreas || []).length)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  এখানে যেকোনো নতুন এলাকার নাম যুক্ত করে সেভ করলে তা অ্যাপের সকল “সকল এলাকা” ড্রপডাউন ও ফুটারে স্থায়ীভাবে প্রদর্শিত হবে।
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={newAreaInput}
+                    onChange={(e) => setNewAreaInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const clean = newAreaInput.trim().replace(/\s+/g, ' ');
+                        if (clean.length < 2) return;
+                        setDraftSite((prev) => ({
+                          ...prev,
+                          customAreas: normalizeCustomAreas([...(prev.customAreas || []), clean]),
+                        }));
+                        setNewAreaInput('');
+                      }
+                    }}
+                    placeholder="যেমন: হড়গ্রাম, কাটাখালী, নওহাটা, পদ্মা আবাসিক..."
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newAreaInput.trim().replace(/\s+/g, ' ');
+                      if (clean.length < 2) return;
+                      setDraftSite((prev) => ({
+                        ...prev,
+                        customAreas: normalizeCustomAreas([...(prev.customAreas || []), clean]),
+                      }));
+                      setNewAreaInput('');
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    এলাকা যুক্ত করুন
+                  </button>
+                </div>
+
+                {(draftSite.customAreas || []).length > 0 ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+                      আপনার যুক্ত করা স্থায়ী এলাকাসমূহ:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(draftSite.customAreas || []).map((area) => (
+                        <span
+                          key={area}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-[#0F1817] border border-teal-300 dark:border-teal-800 text-xs font-medium text-slate-800 dark:text-teal-100"
+                        >
+                          {area}
+                          <button
+                            type="button"
+                            aria-label={`${area} মুছে ফেলুন`}
+                            onClick={() =>
+                              setDraftSite((prev) => ({
+                                ...prev,
+                                customAreas: (prev.customAreas || []).filter((a) => a !== area),
+                              }))
+                            }
+                            className="text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    এখনো কোনো অতিরিক্ত এলাকা যুক্ত করা হয়নি।
+                  </p>
+                )}
+
+                <details className="text-[11px] text-slate-600 dark:text-slate-400">
+                  <summary className="cursor-pointer font-semibold hover:text-teal-700 dark:hover:text-teal-300">
+                    ডিফল্ট এলাকাসমূহ দেখুন ({toBengaliDigits(RAJSHAHI_AREAS.length - 1)}টি)
+                  </summary>
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা').map((area) => (
+                      <span
+                        key={area}
+                        className="px-2 py-0.5 rounded bg-white/80 dark:bg-[#0F1817] border border-slate-200 dark:border-[#243734] text-[11px]"
+                      >
+                        {area}
+                      </span>
+                    ))}
+                  </div>
+                </details>
+              </div>
+
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <button
                   type="submit"
                   disabled={savingSite || coverBusy}
                   className="min-h-[44px] px-6 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold"
                 >
-                  {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'সাইট, কাভার, মেনু ও ফুটার সেভ করুন'}
+                  {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'সাইট, এলাকা, কাভার, মেনু ও ফুটার সেভ করুন'}
                 </button>
                 {onDownloadBackup && (
                   <button

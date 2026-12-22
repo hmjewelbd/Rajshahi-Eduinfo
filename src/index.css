@@ -205,32 +205,44 @@
   }
 }
 
-/* Authentic Bangladesh Board Exam A4 Question Paper Styles */
+/* Authentic Minimal Bangladesh Exam Sheet Styles — Zero Unnecessary Boxes, Line Gap (0, 0, 1) */
 .board-paper {
   background: #ffffff;
-  color: #111111;
+  color: #000000;
   font-size: var(--paper-font-pt, 9pt);
-  line-height: var(--paper-line-height, 1.28);
+  line-height: var(--paper-line-height, 1.18);
 }
 
-.board-ornate-frame {
-  border: 2.5px double #111111;
-  padding: 6px 10px 7px;
-  position: relative;
+.board-paper p {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
-.board-section-banner {
-  border-top: 1.5px solid #111111;
-  border-bottom: 1.5px solid #111111;
-  border-left: 4px solid #111111;
-  border-right: 1px solid #333333;
-  background: #f4f6f8;
-  padding: 3px 8px;
+.board-a3-booklet {
+  background: #ffffff;
+  color: #000000;
+  column-count: 1;
+}
+
+@media (min-width: 768px) {
+  .board-a3-booklet {
+    column-count: 2;
+    column-gap: 10mm;
+    column-rule: 1px dashed #666666;
+  }
+}
+
+.board-section-heading {
+  text-align: center;
+  margin-top: 6px;
+  margin-bottom: 3px;
+  break-after: avoid;
+  page-break-after: avoid;
 }
 
 .board-sheet-divider {
-  border-top: 2px dashed #0f766e;
-  margin: 18px -8px 14px;
+  border-top: 1.5px dashed #0f766e;
+  margin: 16px -8px 12px;
   position: relative;
   text-align: center;
 }
@@ -255,7 +267,7 @@
   .board-cols-2 {
     column-count: 2;
     column-gap: 6mm;
-    column-rule: 0.75px solid #222222;
+    column-rule: 0.6px solid #222222;
   }
 }
 
@@ -266,6 +278,8 @@
 .board-q-item {
   break-inside: avoid;
   page-break-inside: avoid;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .board-section-span {
@@ -280,6 +294,11 @@
 @page {
   size: A4 portrait;
   margin: 7mm 8mm 8mm 8mm;
+}
+
+@page a3booklet {
+  size: A3 landscape;
+  margin: 8mm 10mm 8mm 10mm;
 }
 
 @media print {
@@ -335,16 +354,17 @@
     background: #ffffff !important;
     color: #000000 !important;
     font-size: var(--paper-font-pt, 9pt) !important;
-    line-height: var(--paper-line-height, 1.26) !important;
+    line-height: var(--paper-line-height, 1.18) !important;
   }
 
-  .board-ornate-frame {
-    border: 2.5px double #000000 !important;
+  .board-a3-booklet {
+    page: a3booklet;
+    column-count: 2 !important;
+    column-gap: 12mm !important;
+    column-rule: 0.75px dashed #555555 !important;
   }
 
-  .board-section-banner {
-    background: #f1f5f9 !important;
-    border-color: #000000 !important;
+  .board-section-heading {
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
@@ -356,7 +376,7 @@
   .board-cols-2 {
     column-count: 2 !important;
     column-gap: 5.5mm !important;
-    column-rule: 0.75px solid #111111 !important;
+    column-rule: 0.6px solid #111111 !important;
   }
 
   .board-q-item {

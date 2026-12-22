@@ -285,7 +285,14 @@ interface GenerateQuestionRequest {
   contextMcqCount?: number;
   shortCount?: number;
   cqCount?: number;
+  descriptiveCount?: number;
   diagramCount?: number;
+  cqMarks?: number;
+  shortMarks?: number;
+  descriptiveMarks?: number;
+  diagramMarks?: number;
+  mcqMarks?: number;
+  layoutMode?: string;
   includeAnswerKey?: boolean;
   difficulty?: string;
   institutionHeader?: string;
@@ -317,16 +324,21 @@ const QUESTION_PAPER_SCHEMA = {
           sectionNumber: { type: 'integer' },
           type: {
             type: 'string',
-            enum: ['mcq', 'short', 'creative', 'diagram'],
+            enum: ['mcq', 'short', 'descriptive', 'creative', 'diagram'],
           },
           mcqSubType: {
             type: 'string',
             enum: ['simple', 'multi', 'context'],
           },
           groupId: { type: 'string' },
-          marks: { type: 'integer' },
+          marks: { type: 'number' },
           question: { type: 'string' },
           stem: { type: 'string' },
+          wordBox: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional clue words ONLY when the question itself is a fill-in-the-blanks with box clues.',
+          },
           diagramTemplate: {
             type: 'string',
             enum: [
@@ -349,6 +361,7 @@ const QUESTION_PAPER_SCHEMA = {
           subQuestions: {
             type: 'array',
             items: { type: 'string' },
+            description: 'Sub-questions with tab-separated clean mark digit and NO brackets, e.g. "ক. ...\\t১".',
           },
           answer: { type: 'string' },
           explanation: { type: 'string' },
@@ -390,10 +403,16 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
     const boardName = cleanText(body.boardName, 'সকল বোর্ড মান', 80);
     const examName = cleanText(body.examName, '', 100);
     const examYear = cleanText(body.examYear, '', 20);
-    const includeAnswerKey = body.includeAnswerKey !== false;
+    const layoutMode = cleanText(body.layoutMode, 'a4_2p_2col', 30);
     const sectionOrder = Array.isArray(body.sectionOrder) && body.sectionOrder.length > 0
-      ? body.sectionOrder.filter((s) => ['creative', 'short', 'diagram', 'mcq'].includes(s))
-      : ['creative', 'short', 'diagram', 'mcq'];
+      ? body.sectionOrder.filter((s) => ['creative', 'short', 'descriptive', 'diagram', 'mcq'].includes(s))
+      : ['creative', 'short', 'descriptive', 'mcq'];
+
+    const cqMarks = Math.max(1, Math.min(Number(body.cqMarks) || 10, 50));
+    const shortMarks = Math.max(0.5, Math.min(Number(body.shortMarks) || 2, 20));
+    const descriptiveMarks = Math.max(1, Math.min(Number(body.descriptiveMarks) || 10, 50));
+    const diagramMarks = Math.max(1, Math.min(Number(body.diagramMarks) || 5, 20));
+    const mcqMarks = Math.max(0.5, Math.min(Number(body.mcqMarks) || 1, 10));
 
     const hasGranular =
       body.simpleMcqCount !== undefined ||
@@ -401,84 +420,99 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
       body.contextMcqCount !== undefined ||
       body.shortCount !== undefined ||
       body.cqCount !== undefined ||
+      body.descriptiveCount !== undefined ||
       body.diagramCount !== undefined;
 
     let typeInstruction = '';
-    let computedPaperType = paperType;
 
     if (hasGranular) {
-      const simpleMcq = Math.max(0, Math.min(Number(body.simpleMcqCount) || 0, 35));
-      const multiMcq = Math.max(0, Math.min(Number(body.multiMcqCount) || 0, 15));
-      const contextMcq = Math.max(0, Math.min(Number(body.contextMcqCount) || 0, 12));
-      const shortQ = Math.max(0, Math.min(Number(body.shortCount) || 0, 20));
-      const cqQ = Math.max(0, Math.min(Number(body.cqCount) || 0, 8));
+      const simpleMcq = Math.max(0, Math.min(Number(body.simpleMcqCount) || 0, 100));
+      const multiMcq = Math.max(0, Math.min(Number(body.multiMcqCount) || 0, 30));
+      const contextMcq = Math.max(0, Math.min(Number(body.contextMcqCount) || 0, 20));
+      const shortQ = Math.max(0, Math.min(Number(body.shortCount) || 0, 30));
+      const cqQ = Math.max(0, Math.min(Number(body.cqCount) || 0, 12));
+      const descQ = Math.max(0, Math.min(Number(body.descriptiveCount) || 0, 20));
       const diagramQ = Math.max(0, Math.min(Number(body.diagramCount) || 0, 8));
       const totalMcq = simpleMcq + multiMcq + contextMcq;
 
-      if (totalMcq + shortQ + cqQ + diagramQ === 0) {
+      if (totalMcq + shortQ + cqQ + descQ + diagramQ === 0) {
         return res.status(400).json({ error: 'কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।' });
       }
-      if (totalMcq + shortQ + cqQ + diagramQ > 55) {
-        return res.status(400).json({ error: 'একটি প্রশ্নপত্রে সর্বোচ্চ ৫৫টি প্রশ্ন তৈরি করা যায়।' });
+      if (totalMcq + shortQ + cqQ + descQ + diagramQ > 105) {
+        return res.status(400).json({ error: 'একটি প্রশ্নপত্রে সর্বোচ্চ ১০৫টি প্রশ্ন তৈরি করা যায়।' });
       }
-
-      const activeKinds = [cqQ > 0, shortQ > 0, diagramQ > 0, totalMcq > 0].filter(Boolean).length;
-      computedPaperType =
-        activeKinds > 1 ? 'mixed' : cqQ > 0 ? 'creative' : diagramQ > 0 ? 'diagram' : shortQ > 0 ? 'short' : 'mcq';
 
       const parts: string[] = [];
       for (const sec of sectionOrder) {
         if (sec === 'creative' && cqQ > 0) {
           parts.push(
-            `সৃজনশীল বিভাগ: ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন (type: "creative", marks: 10, sectionNumber: ১ থেকে শুরু করে ${cqQ} পর্যন্ত)। প্রতিটি প্রশ্নে একটি সংক্ষিপ্ত ও বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions (ক. জ্ঞানমূলক [১], খ. অনুধাবনমূলক [২], গ. প্রয়োগমূলক [৩], ঘ. উচ্চতর দক্ষতামূলক [৪]) এবং answer-এ মূল উত্তর সংকেত দিন।`
+            `সৃজনশীল বিভাগ: ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন (type: "creative", marks: ${cqMarks}, sectionNumber: ১ থেকে ${cqQ})। প্রতিটি প্রশ্নে সংক্ষিপ্ত বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions যেখানে প্রতিটি লাইনের শেষে ট্যাব (\\t) দিয়ে কোনো ব্র্যাকেট ছাড়াই শুধু নম্বর থাকবে (যেমন: "ক. জ্ঞানমূলক প্রশ্ন?\\t১", "খ. ...\\t২", "গ. ...\\t৩", "ঘ. ...\\t৪") — কোনো [] বা () ব্র্যাকেট ব্যবহার করবেন না।`
           );
         }
         if (sec === 'short' && shortQ > 0) {
           parts.push(
-            `সংক্ষিপ্ত বিভাগ: ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: 2, sectionNumber: ১ থেকে শুরু করে ${shortQ} পর্যন্ত, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)।`
+            `সংক্ষিপ্ত বিভাগ: ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: ${shortMarks}, sectionNumber: ১ থেকে ${shortQ}, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)।`
+          );
+        }
+        if (sec === 'descriptive' && descQ > 0) {
+          parts.push(
+            `বর্ণনামূলক বিভাগ: ঠিক ${descQ}টি বর্ণনামূলক প্রশ্ন (type: "descriptive", marks: ${descriptiveMarks}, sectionNumber: ১ থেকে ${descQ}; প্রবন্ধ/অনুচ্ছেদ/সারাংশ/ভাবসম্প্রসারণ/পত্র/আবেদনপত্র/অনুবাদ/বিস্তারিত আলোচনা/ব্যাখ্যা। উপ-প্রশ্ন থাকলে শেষে ট্যাব দিয়ে ব্র্যাকেটবিহীন নম্বর দিন)। শূন্যস্থান পূরণের ক্লু-বক্স প্রশ্ন হলে কেবল wordBox অ্যারেতে শব্দ দিন।`
           );
         }
         if (sec === 'diagram' && diagramQ > 0) {
           parts.push(
-            `চিত্রভিত্তিক বিভাগ: ঠিক ${diagramQ}টি চিত্রভিত্তিক প্রশ্ন (type: "diagram", marks: 5, sectionNumber: ১ থেকে শুরু করে ${diagramQ} পর্যন্ত)। বিষয়ের সাথে মানানসই একটি diagramTemplate বেছে নিন (right_triangle, circle_chord, electric_circuit, rectangle_diagonal, bar_chart, ray_diagram, plant_cell, equilateral_triangle, coordinate_graph), একটি স্পষ্ট diagramCaption (যেমন: "চিত্র-১: ..."), ২টি subQuestions (ক. [১/২], খ. [৩/৪]) ও answer দিন।`
+            `চিত্রভিত্তিক বিভাগ: ঠিক ${diagramQ}টি চিত্রভিত্তিক প্রশ্ন (type: "diagram", marks: ${diagramMarks}, sectionNumber: ১ থেকে ${diagramQ})। মানানসই diagramTemplate, diagramCaption ও ব্র্যাকেটবিহীন ট্যাব-নম্বরসহ subQuestions দিন।`
           );
         }
         if (sec === 'mcq' && totalMcq > 0) {
           const mcqDetails: string[] = [];
           if (simpleMcq > 0) {
             mcqDetails.push(
-              `${simpleMcq}টি সাধারণ MCQ (mcqSubType: "simple", marks: 1, ৪টি options ক/খ/গ/ঘ ছাড়া শুধু উত্তর)`
+              `${simpleMcq}টি সাধারণ MCQ (mcqSubType: "simple", marks: ${mcqMarks}, ৪টি options ক/খ/গ/ঘ ছাড়া শুধু উত্তর)`
             );
           }
           if (multiMcq > 0) {
             mcqDetails.push(
-              `${multiMcq}টি বহুপদী সমাপ্তিসূচক MCQ (mcqSubType: "multi", marks: 1; নতুন লাইনে i. ..., ii. ..., iii. ... ও শেষ লাইনে "নিচের কোনটি সঠিক?"; options: ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"])`
+              `${multiMcq}টি বহুপদী সমাপ্তিসূচক MCQ (mcqSubType: "multi", marks: ${mcqMarks}; নতুন লাইনে i. ..., ii. ..., iii. ... ও শেষ লাইনে "নিচের কোনটি সঠিক?"; options: ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"])`
             );
           }
           if (contextMcq > 0) {
             mcqDetails.push(
-              `${contextMcq}টি অভিন্ন তথ্যভিত্তিক MCQ (mcqSubType: "context", marks: 1; ২টি করে groupId যেমন "ctx-1" দিন, প্রথমটির stem-এ "নিচের উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<উদ্দীপক>" যেখানে X ও Y হবে MCQ বিভাগের নিজস্ব sectionNumber!)`
+              `${contextMcq}টি অভিন্ন তথ্যভিত্তিক MCQ (mcqSubType: "context", marks: ${mcqMarks}; ২টি করে groupId যেমন "ctx-1" দিন, প্রথমটির stem-এ "উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<উদ্দীপক>" যেখানে X ও Y হবে MCQ বিভাগের নিজস্ব sectionNumber)`
             );
           }
           parts.push(
-            `বহুনির্বাচনী বিভাগ (sectionNumber আলাদাভাবে ১ থেকে ${totalMcq} পর্যন্ত শুরু হবে): ${mcqDetails.join('; ')}।`
+            `বহুনির্বাচনি বিভাগ (sectionNumber আলাদাভাবে ১ থেকে ${totalMcq} পর্যন্ত শুরু হবে): ${mcqDetails.join('; ')}।`
           );
         }
       }
-      typeInstruction = `অত্যন্ত গুরুত্বপূর্ণ: প্রতিটি বিভাগের প্রশ্নের sectionNumber আলাদাভাবে ১ থেকে শুরু করতে হবে (যেমন সৃজনশীল ১,২... তারপর MCQ আবার ১,২,৩...)। ক্রম অনুসারে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
+      typeInstruction = `অত্যন্ত গুরুত্বপূর্ণ: প্রতিটি বিভাগের প্রশ্নের sectionNumber আলাদাভাবে ১ থেকে শুরু করতে হবে। ক্রম অনুসারে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
     } else {
-      const count = Math.min(Math.max(Number(body.questionCount) || 10, 3), 40);
+      const count = Math.min(Math.max(Number(body.questionCount) || 10, 3), 100);
       typeInstruction =
         paperType === 'mcq'
-          ? `ঠিক ${count}টি বহুনির্বাচনী প্রশ্ন (type: "mcq", mcqSubType: "simple") তৈরি করুন। প্রতিটি প্রশ্নে ৪টি options (ক, খ, গ, ঘ ছাড়াই) থাকবে এবং answer-এ সঠিক option-টির হুবহু টেক্সট থাকবে। প্রতিটি প্রশ্নের নম্বর 1।`
+          ? `ঠিক ${count}টি বহুনির্বাচনি প্রশ্ন (type: "mcq", mcqSubType: "simple", marks: ${mcqMarks}) তৈরি করুন। প্রতিটি প্রশ্নে ৪টি options (ক, খ, গ, ঘ ছাড়াই) থাকবে এবং answer-এ সঠিক option-টির হুবহু টেক্সট থাকবে।`
           : paperType === 'short'
-          ? `ঠিক ${count}টি সংক্ষিপ্ত প্রশ্ন (type: "short") তৈরি করুন। প্রতিটি প্রশ্নের নম্বর 2 এবং answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর দিন।`
+          ? `ঠিক ${count}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: ${shortMarks}) তৈরি করুন।`
+          : paperType === 'descriptive'
+          ? `ঠিক ${Math.min(count, 15)}টি বর্ণনামূলক প্রশ্ন (type: "descriptive", marks: ${descriptiveMarks}) তৈরি করুন।`
           : paperType === 'creative'
-          ? `ঠিক ${Math.min(count, 8)}টি সৃজনশীল প্রশ্ন (type: "creative") তৈরি করুন। প্রতিটি প্রশ্নে বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions, মোট নম্বর 10 এবং answer দিন।`
-          : `একটি মিশ্র প্রশ্নপত্র তৈরি করুন যেখানে প্রতিটি বিভাগের sectionNumber আলাদাভাবে ১ থেকে শুরু হবে: ২টি সৃজনশীল প্রশ্ন (creative, 10), ৫টি সংক্ষিপ্ত প্রশ্ন (short, 2), ১টি চিত্রভিত্তিক প্রশ্ন (diagram, 5) এবং ১৫টি MCQ (mcq, 1)।`;
+          ? `ঠিক ${Math.min(count, 8)}টি সৃজনশীল প্রশ্ন (type: "creative", marks: ${cqMarks}) তৈরি করুন।`
+          : `একটি মিশ্র প্রশ্নপত্র তৈরি করুন যেখানে প্রতিটি বিভাগের sectionNumber আলাদাভাবে ১ থেকে শুরু হবে: ২টি সৃজনশীল প্রশ্ন (creative, ${cqMarks}), ১টি বর্ণনামূলক প্রশ্ন (descriptive, ${descriptiveMarks}), এবং ২০টি MCQ (mcq, ${mcqMarks})।`;
     }
 
-    const prompt = `বাংলাদেশের জাতীয় শিক্ষাক্রম ও পাঠ্যপুস্তক বোর্ড (NCTB) এবং "${boardName}"-এর বিগত বোর্ড পরীক্ষার প্রশ্নপত্রের আদলে সম্পূর্ণ শুদ্ধ বাংলা ভাষায় একটি মানসম্মত, ছাপার উপযোগী (A4 পেপারে সুসজ্জিত) পরীক্ষার প্রশ্নপত্র তৈরি করুন।
+    const layoutNote =
+      layoutMode === 'a3_booklet'
+        ? 'A3 বুকলেট প্রিন্ট (১০০ নম্বরের জন্য উপযোগী, ২ প্যানেল ল্যান্ডস্কেপ)'
+        : layoutMode === 'a4_1p_1col'
+        ? 'A4 এক পৃষ্ঠা সিঙ্গেল কলাম'
+        : layoutMode === 'a4_1p_2col'
+        ? 'A4 এক পৃষ্ঠা ডাবল কলাম'
+        : layoutMode === 'a4_2p_1col'
+        ? 'A4 দুই পৃষ্ঠা সিঙ্গেল কলাম'
+        : 'A4 দুই পৃষ্ঠা ডাবল কলাম';
+
+    const prompt = `বাংলাদেশের জাতীয় শিক্ষাক্রম ও পাঠ্যপুস্তক বোর্ড (NCTB) এবং "${boardName}"-এর বাস্তব বোর্ড/স্কুল/কলেজ পরীক্ষার প্রশ্নপত্রের আদলে সম্পূর্ণ শুদ্ধ বাংলা ভাষায় একটি ছাপার উপযোগী ও নির্ভুল প্রশ্নপত্র তৈরি করুন।
 
 বোর্ড মান: ${boardName}
 ${examName ? `পরীক্ষার নাম: ${examName}` : ''}
@@ -487,14 +521,16 @@ ${examYear ? `সাল: ${examYear}` : ''}
 বিষয়: ${subject}${subjectCode ? ` (কোড: ${subjectCode})` : ''}
 অধ্যায় / টপিক: ${topic}
 কাঠিন্যের মাত্রা: ${difficulty}
+কাগজের লেআউট: ${layoutNote}
 ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institutionHeader}` : ''}
 নির্দেশনা: ${typeInstruction}
 
 শর্তাবলী:
-- প্রশ্নপত্রের ভাষা হবে বোর্ড পরীক্ষার মতো প্রাঞ্জল, সংক্ষিপ্ত ও নির্ভুল, যাতে ৫০ মার্কের একটি প্রশ্নপত্র একটি A4 কাগজের দুই পৃষ্ঠায় (সামনে-পেছনে) সুন্দরভাবে সংকুলান হয়।
-- গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন ব্যবহার করুন (যেমন: x², H₂O, θ, √, ±, °, →, ⊥, Δ, ∠)।
-- answer এবং explanation অবশ্যই স্পষ্ট ও সংক্ষিপ্ত বাংলায় দিন।
-- সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে প্রয়োজনীয় ইংরেজি বাক্য ব্যবহার করুন)।`;
+- প্রশ্নপত্রের ভাষা হবে প্রাঞ্জল, একাডেমিক, সংক্ষিপ্ত ও নির্ভুল — অপ্রয়োজনীয় বাড়তি বাক্য বর্জনীয়।
+- কোনো প্রশ্নের বা উপ-প্রশ্নের নম্বরের চারপাশে [] বা () ব্র্যাকেট দেবেন না। উপ-প্রশ্নের শেষে ট্যাব (\\t) দিয়ে শুধু মান সংখ্যা লিখুন (যেমন: "ক. ...\\t১")।
+- গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন ব্যবহার করুন (x², H₂O, θ, √, ±, °, →, ⊥, Δ, ∠)।
+- answer এবং explanation স্পষ্ট ও সংক্ষিপ্ত বাংলায় দিন।
+- সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে ইংরেজি বাক্য ব্যবহার করুন)।`;
 
     let interaction;
     try {
@@ -555,10 +591,16 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
         })()
       : [];
 
-    const totalMarks = normalizedQuestions.reduce(
-      (acc: number, q: { marks?: unknown }) => acc + (Number(q.marks) || 1),
-      0
+    const totalMarks = Number(
+      normalizedQuestions
+        .reduce((acc: number, q: { marks?: unknown }) => acc + (Number(q.marks) || 1), 0)
+        .toFixed(2)
     );
+    const presentTypes = Array.from(
+      new Set(normalizedQuestions.map((q: { type?: unknown }) => String(q.type || 'mcq')))
+    );
+    const computedPaperType = presentTypes.length > 1 ? 'mixed' : presentTypes[0] || paperType;
+    const includeAnswerKey = body.includeAnswerKey !== false;
 
     return res.json({
       ...parsed,
@@ -568,6 +610,14 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
       subjectCode,
       topic,
       paperType: computedPaperType,
+      layoutMode,
+      marksPerSection: {
+        creative: cqMarks,
+        short: shortMarks,
+        descriptive: descriptiveMarks,
+        diagram: diagramMarks,
+        mcq: mcqMarks,
+      },
       difficulty,
       institutionHeader,
       boardName,
@@ -577,9 +627,11 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
       includeAnswerKey,
       duration: String(
         body.duration ||
-          (totalMarks >= 50
+          (totalMarks >= 80
+            ? '৩ ঘণ্টা'
+            : totalMarks >= 50
             ? '১ ঘণ্টা ৩০ মিনিট'
-            : computedPaperType === 'creative'
+            : computedPaperType === 'creative' || computedPaperType === 'descriptive'
             ? '২ ঘণ্টা ৩০ মিনিট'
             : '৩০ মিনিট')
       ),

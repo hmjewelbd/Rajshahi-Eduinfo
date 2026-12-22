@@ -23,6 +23,7 @@ import {
   type FoodSpot,
 } from '../types';
 import { SAMPLE_FOOD_SPOTS } from '../data/lifestyleData';
+import { AreaSelect } from './AreaSelect';
 
 const STORAGE_KEY = 'reh_custom_food_v1';
 
@@ -39,6 +40,7 @@ function loadCustomFood(): FoodSpot[] {
 
 interface Props {
   isAdmin?: boolean;
+  areas?: string[];
   hiddenSampleIds?: string[];
   editedSamples?: Record<string, Partial<FoodSpot>>;
   onEditSample?: (id: string, patch: Partial<FoodSpot>) => Promise<void>;
@@ -48,6 +50,7 @@ interface Props {
 
 export function FoodView({
   isAdmin = false,
+  areas = RAJSHAHI_AREAS,
   hiddenSampleIds = [],
   editedSamples = {},
   onEditSample,
@@ -88,7 +91,10 @@ export function FoodView({
     const q = query.trim().toLowerCase();
     return allSpots.filter((spot) => {
       if (catFilter !== 'all' && spot.category !== catFilter) return false;
-      if (areaFilter !== 'সকল এলাকা' && spot.area !== areaFilter) return false;
+      if (areaFilter !== 'সকল এলাকা') {
+        const needle = areaFilter.trim().toLowerCase();
+        if (!`${spot.area} ${spot.address}`.toLowerCase().includes(needle)) return false;
+      }
       if (!q) return true;
       const hay = [
         spot.name,
@@ -255,17 +261,17 @@ export function FoodView({
               className="w-full min-h-[42px] pl-10 pr-4 rounded-xl border border-orange-200 dark:border-orange-900/55 bg-orange-50/40 dark:bg-[#140D09] text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/45"
             />
           </div>
-          <select
+          <AreaSelect
             value={areaFilter}
-            onChange={(e) => setAreaFilter(e.target.value)}
+            onChange={setAreaFilter}
+            areas={areas}
+            includeAllOption
+            commitOnButton
+            ariaLabel="এলাকা নির্বাচন করুন"
             className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm"
-          >
-            {RAJSHAHI_AREAS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            inputClassName="w-full min-w-0 min-h-[42px] px-3 rounded-xl border border-orange-500 bg-white dark:bg-[#140D09] text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/45"
+            placeholder="যেকোনো এলাকা লিখুন..."
+          />
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -556,17 +562,15 @@ export function FoodView({
                   </option>
                 ))}
               </select>
-              <select
+              <AreaSelect
                 value={area}
-                onChange={(e) => setArea(e.target.value)}
+                onChange={setArea}
+                areas={areas}
+                ariaLabel="এলাকা নির্বাচন করুন"
                 className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-[#263936] bg-slate-50 dark:bg-[#0E1715] text-sm"
-              >
-                {RAJSHAHI_AREAS.slice(1).map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
+                inputClassName="w-full min-w-0 min-h-[42px] px-3 rounded-xl border border-orange-500 bg-white dark:bg-[#0E1715] text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/45"
+                placeholder="নতুন এলাকার নাম লিখুন..."
+              />
             </div>
             <input
               type="text"

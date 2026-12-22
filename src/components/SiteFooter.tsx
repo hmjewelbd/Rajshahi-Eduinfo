@@ -1,4 +1,7 @@
+import { useMemo, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crown,
   Edit3,
@@ -9,12 +12,14 @@ import {
   MessageSquareText,
   Phone,
   Plus,
+  Search,
   ShieldCheck,
 } from 'lucide-react';
 import {
   APP_BRAND_NAME,
   buildWhatsAppUrl,
   getMenuLabel,
+  RAJSHAHI_AREAS,
   toBengaliDigits,
   type AppTab,
   type SiteSettings,
@@ -23,6 +28,7 @@ import {
 interface Props {
   settings: SiteSettings;
   isAdmin: boolean;
+  areas?: string[];
   institutionCount: number;
   noteCount: number;
   reviewCount: number;
@@ -37,6 +43,7 @@ interface Props {
 export function SiteFooter({
   settings,
   isAdmin,
+  areas = RAJSHAHI_AREAS,
   institutionCount,
   noteCount,
   reviewCount,
@@ -52,13 +59,50 @@ export function SiteFooter({
     `আসসালামু আলাইকুম, ${APP_BRAND_NAME} সম্পর্কে আমার কিছু জানার আছে।`
   );
 
-  const popularAreas = ['সাহেব বাজার', 'তালাইমারী', 'লক্ষ্মীপুর', 'উপশহর', 'বিনোদপুর', 'কাজলা'];
-  const quickTopics = [
+  const [footerAreaQuery, setFooterAreaQuery] = useState('');
+  const [showAllAreas, setShowAllAreas] = useState(false);
+
+  const allAreas = useMemo(
+    () => areas.filter((a) => a && a !== 'সকল এলাকা'),
+    [areas]
+  );
+
+  const customAddedSet = useMemo(
+    () => new Set((settings.customAreas || []).map((a) => a.trim().toLowerCase())),
+    [settings.customAreas]
+  );
+
+  const filteredAreas = useMemo(() => {
+    const q = footerAreaQuery.trim().toLowerCase();
+    if (!q) return allAreas;
+    return allAreas.filter((a) => a.toLowerCase().includes(q));
+  }, [allAreas, footerAreaQuery]);
+
+  const visibleAreas = useMemo(() => {
+    if (footerAreaQuery.trim() || showAllAreas) return filteredAreas;
+    return filteredAreas.slice(0, 8);
+  }, [filteredAreas, footerAreaQuery, showAllAreas]);
+
+  const quickTopics: Array<{ label: string; q?: string; tab?: AppTab }> = [
     { label: 'গণিত সেরা কোচিং/স্যার', q: 'গণিত কোথায় ভালো পড়ানো হয়?' },
     { label: 'কম রেটে প্রাইভেট স্যার', q: 'কোন স্যারের রেট কম?' },
     { label: 'কম খরচে পড়াশোনা', q: 'কোথায় পড়লে খরচ কম?' },
     { label: 'ইংরেজি ও ICT ব্যাচ', q: 'ইংরেজি ICT' },
+    { label: 'ভর্তি বিজ্ঞপ্তি ও ফরম পূরণ', tab: 'admission' },
+    { label: 'ছাত্র/ছাত্রী মেস ও বাসা ভাড়া', tab: 'house' },
   ];
+
+  function handleFooterAreaSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = footerAreaQuery.trim().replace(/\s+/g, ' ');
+    if (!clean) {
+      onQuickSearch('সকল এলাকা', '');
+      return;
+    }
+    const exact = allAreas.find((a) => a.toLowerCase() === clean.toLowerCase());
+    onQuickSearch(exact || clean, '');
+    setFooterAreaQuery('');
+  }
 
   return (
     <footer
@@ -245,28 +289,99 @@ export function SiteFooter({
 
           {/* Col 3: Popular Areas & Smart Queries */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-amber-300">
-              জনপ্রিয় এলাকা ও স্মার্ট খোঁজ
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {popularAreas.map((area) => (
-                <button
-                  key={area}
-                  type="button"
-                  onClick={() => onQuickSearch(area, '')}
-                  className="px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/16 border border-white/10 text-[11px] text-slate-100"
-                >
-                  {area}
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-amber-300">
+                জনপ্রিয় এলাকা ও স্মার্ট খোঁজ
+              </h3>
+              <span className="text-[10px] font-semibold text-teal-300 tabular-nums">
+                {toBengaliDigits(allAreas.length)}টি এলাকা
+              </span>
             </div>
-            <ul className="space-y-1.5 pt-1 text-xs text-slate-300">
+
+            {/* Smart Inline Area Search (supports any custom area too) */}
+            <form onSubmit={handleFooterAreaSubmit} className="relative flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-teal-300 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={footerAreaQuery}
+                  onChange={(e) => setFooterAreaQuery(e.target.value)}
+                  placeholder="যেকোনো এলাকা লিখে খুঁজুন..."
+                  aria-label="যেকোনো এলাকা লিখে খুঁজুন"
+                  className="w-full min-h-[34px] pl-8 pr-2.5 rounded-lg bg-white/10 hover:bg-white/14 focus:bg-white/15 border border-white/15 focus:border-teal-400 text-[11px] text-white placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="min-h-[34px] px-2.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-semibold shrink-0"
+              >
+                খুঁজুন
+              </button>
+            </form>
+
+            <div className="flex flex-wrap gap-1.5">
+              {visibleAreas.map((area) => {
+                const isCustom = customAddedSet.has(area.trim().toLowerCase());
+                return (
+                  <button
+                    key={area}
+                    type="button"
+                    onClick={() => onQuickSearch(area, '')}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
+                      isCustom
+                        ? 'bg-teal-500/20 hover:bg-teal-500/35 border-teal-400/45 text-teal-100'
+                        : 'bg-white/8 hover:bg-white/16 border-white/10 text-slate-100'
+                    }`}
+                  >
+                    {area}
+                  </button>
+                );
+              })}
+              {footerAreaQuery.trim() && filteredAreas.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQuickSearch(footerAreaQuery.trim(), '');
+                    setFooterAreaQuery('');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] text-amber-200 font-semibold"
+                >
+                  “{footerAreaQuery.trim()}” এলাকায় খুঁজুন →
+                </button>
+              )}
+            </div>
+
+            {!footerAreaQuery.trim() && filteredAreas.length > 8 && (
+              <button
+                type="button"
+                onClick={() => setShowAllAreas((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-300 hover:text-amber-300 transition-colors"
+              >
+                {showAllAreas ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    কম এলাকা দেখান
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    আরো {toBengaliDigits(filteredAreas.length - 8)}টি এলাকা দেখুন
+                  </>
+                )}
+              </button>
+            )}
+
+            <ul className="space-y-1.5 pt-1 border-t border-white/10 text-xs text-slate-300">
               {quickTopics.map((item) => (
                 <li key={item.label}>
                   <button
                     type="button"
-                    onClick={() => onQuickSearch('সকল এলাকা', item.q)}
-                    className="hover:text-teal-300 transition-colors"
+                    onClick={() => {
+                      if (item.tab) onNavigateTab(item.tab);
+                      else onQuickSearch('সকল এলাকা', item.q || '');
+                    }}
+                    className="hover:text-teal-300 transition-colors text-left"
                   >
                     → {item.label}
                   </button>
