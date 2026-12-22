@@ -100,7 +100,14 @@ function defaultSectionCols(sec: QuestionSectionType, fallback: 1 | 2): 1 | 2 {
   return fallback;
 }
 
-function defaultSectionInstruction(sec: QuestionSectionType, count: number): string {
+function defaultSectionInstruction(
+  sec: QuestionSectionType,
+  count: number,
+  answerCount?: number
+): string {
+  if (typeof answerCount === 'number' && answerCount > 0 && answerCount < count) {
+    return `মোট ${toBengaliDigits(count)}টি প্রশ্ন থেকে যেকোনো ${toBengaliDigits(answerCount)}টির উত্তর দাও।`;
+  }
   if (sec === 'creative') return `সকল প্রশ্নের উত্তর দাও (মোট ${toBengaliDigits(count)}টি প্রশ্ন)।`;
   if (sec === 'short') return 'প্রতিটি প্রশ্নের উত্তর সংক্ষেপে লেখো।';
   if (sec === 'descriptive') return 'নির্দেশনা অনুযায়ী যথাযথভাবে উত্তর দাও।';
@@ -110,7 +117,7 @@ function defaultSectionInstruction(sec: QuestionSectionType, count: number): str
 
 /**
  * Renders a plain, borderless 2-cell row with right-aligned bracketless mark
- * (matching authentic Bangladeshi board/school PDFs — zero visible boxes or brackets).
+ * and optional hanging indent so wrapped text aligns neatly under the first word.
  */
 function buildRightMarkRow(
   leftChildren: TextRun[],
@@ -118,9 +125,16 @@ function buildRightMarkRow(
   font: ReturnType<typeof runFont>,
   halfPt: number,
   indentLeftTwip = 0,
-  keepNext = false
+  keepNext = false,
+  hangingTwip = 0
 ): Table {
   const cleanMark = formatCleanMark(markText);
+  const paraIndent =
+    hangingTwip > 0
+      ? { left: indentLeftTwip + hangingTwip, hanging: hangingTwip }
+      : indentLeftTwip > 0
+      ? { left: indentLeftTwip }
+      : undefined;
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: NO_BORDER,
@@ -130,10 +144,11 @@ function buildRightMarkRow(
           new TableCell({
             width: { size: cleanMark ? 90 : 100, type: WidthType.PERCENTAGE },
             borders: NO_BORDER,
-            margins: { top: 0, bottom: 0, left: indentLeftTwip, right: 60 },
+            margins: { top: 0, bottom: 0, left: 0, right: 60 },
             children: [
               new Paragraph({
                 keepNext,
+                indent: paraIndent,
                 spacing: singleLineGap(halfPt),
                 children: leftChildren,
               }),
@@ -178,9 +193,11 @@ function buildSectionHeading(
   instruction: string,
   marksList: number[],
   font: ReturnType<typeof runFont>,
-  halfPt: number
+  halfPt: number,
+  answerCount?: number,
+  sectionMarks?: number
 ): Paragraph[] {
-  const marksExpr = formatSectionMarksExpression(marksList);
+  const marksExpr = formatSectionMarksExpression(marksList, answerCount, sectionMarks);
   const out: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -283,24 +300,34 @@ async function buildQuestionNodes(
   const hasSubs = Array.isArray(q.subQuestions) && q.subQuestions.length > 0;
   const lineGap = singleLineGap(halfPt);
 
-  // Plain borderless stem (উদ্দীপক) — zero box or background fill!
+  // Plain borderless stem (উদ্দীপক) — hanging indent keeps serial clearly separated
   if (q.stem && q.stem.trim()) {
     q.stem
       .trim()
       .split('\n')
       .filter(Boolean)
       .forEach((line, idx) => {
+        const stemHasSerial = idx === 0 && q.type !== 'mcq';
         nodes.push(
           new Paragraph({
             keepNext: true,
+            indent: stemHasSerial
+              ? { left: 320, hanging: 320 }
+              : q.type !== 'mcq'
+              ? { left: 320 }
+              : undefined,
             spacing: lineGap,
             children: [
-              new TextRun({
-                text: idx === 0 && q.type !== 'mcq' ? `${toBengaliDigits(displayNumber)}। ` : '',
-                bold: true,
-                font,
-                size: halfPt,
-              }),
+              ...(stemHasSerial
+                ? [
+                    new TextRun({
+                      text: `${toBengaliDigits(displayNumber)}। `,
+                      bold: true,
+                      font,
+                      size: halfPt,
+                    }),
+                  ]
+                : []),
               new TextRun({
                 text: line,
                 bold: isMcq && idx === 0 && line.includes('প্রশ্নের উত্তর দাও'),
@@ -384,11 +411,22 @@ async function buildQuestionNodes(
     ];
 
     if (showMainRightMark) {
-      nodes.push(buildRightMarkRow(leftRuns, String(q.marks), font, halfPt, 0, hasSubs));
+      nodes.push(
+        buildRightMarkRow(
+          leftRuns,
+          String(q.marks),
+          font,
+          halfPt,
+          serialOnStem ? 320 : 0,
+          hasSubs,
+          serialOnStem ? 0 : 320
+        )
+      );
     } else {
       nodes.push(
         new Paragraph({
           keepNext: isMcq || hasSubs,
+          indent: serialOnStem ? { left: 320 } : { left: 320, hanging: 320 },
           spacing: lineGap,
           children: leftRuns,
         })
@@ -400,7 +438,7 @@ async function buildQuestionNodes(
     nodes.push(
       new Paragraph({
         keepNext: isMcq,
-        indent: { left: 220 },
+        indent: { left: 320 },
         spacing: lineGap,
         children: [
           new TextRun({
@@ -518,7 +556,7 @@ async function buildQuestionNodes(
     }
   }
 
-  // Creative / Descriptive / Diagram sub-questions with right-aligned bracketless marks
+  // Creative / Descriptive / Diagram sub-questions with clean hanging indent & right-aligned bracketless marks
   if (hasSubs && q.subQuestions) {
     q.subQuestions.forEach((rawSq) => {
       const { text, mark } = extractTrailingMark(rawSq);
@@ -534,7 +572,9 @@ async function buildQuestionNodes(
           mark,
           font,
           halfPt,
-          180
+          320,
+          false,
+          240
         )
       );
     });
@@ -683,20 +723,22 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
   // Minimal Authentic Exam Masthead (NO decorative double-border boxes)
   const headerChildren: (Paragraph | Table)[] = [];
   const totalPaperMarks =
-    paper.totalMarks || paper.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
+    paper.fullMarksOverride ||
+    paper.totalMarks ||
+    paper.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
   const codeDigits = splitSubjectCodeDigits(subjectCode);
 
   if (paper.institutionHeader?.trim()) {
     headerChildren.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: singleLineGap(halfPt + 4),
+        spacing: singleLineGap(halfPt + 8),
         children: [
           new TextRun({
             text: paper.institutionHeader.trim(),
             bold: true,
             font,
-            size: halfPt + 6,
+            size: halfPt + 10,
           }),
         ],
       })
@@ -928,7 +970,9 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
       const sec = activeSections[sIdx];
       const meta = paper.sectionMeta?.[sec.type];
       const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
-      const secInst = meta?.instruction ?? defaultSectionInstruction(sec.type, sec.questions.length);
+      const secInst =
+        meta?.instruction ??
+        defaultSectionInstruction(sec.type, sec.questions.length, meta?.answerCount);
       const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
       if (isMultiSection) {
         allBookletChildren.push(
@@ -938,7 +982,9 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
             secInst,
             sec.questions.map((q) => q.marks || 1),
             font,
-            halfPt
+            halfPt,
+            meta?.answerCount,
+            meta?.sectionMarks
           )
         );
       }
@@ -995,7 +1041,9 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
       const meta = paper.sectionMeta?.[sec.type];
       const secCols: 1 | 2 = meta?.columns || defaultSectionCols(sec.type, defaultCols);
       const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
-      const secInst = meta?.instruction ?? defaultSectionInstruction(sec.type, sec.questions.length);
+      const secInst =
+        meta?.instruction ??
+        defaultSectionInstruction(sec.type, sec.questions.length, meta?.answerCount);
       const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
       const shouldPageBreak =
         effectiveLayout.includes('2p') &&
@@ -1019,7 +1067,9 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
             secInst,
             sec.questions.map((q) => q.marks || 1),
             font,
-            halfPt
+            halfPt,
+            meta?.answerCount,
+            meta?.sectionMarks
           ),
         });
       }

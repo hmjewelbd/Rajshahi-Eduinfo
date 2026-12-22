@@ -35,6 +35,9 @@ export interface OfflinePaperParams {
   duration?: string;
   includeAnswerKey?: boolean;
   sectionOrder?: QuestionSectionType[];
+  customPrompt?: string;
+  fullMarksOverride?: number;
+  answerCounts?: Partial<Record<QuestionSectionType, number>>;
 }
 
 export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionPaper {
@@ -55,11 +58,11 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     layoutMode = 'a4_2p_2col',
   } = params;
 
-  const cqMarks = Math.max(1, Math.min(Number(params.cqMarks) || 10, 50));
-  const shortMarks = Math.max(0.5, Math.min(Number(params.shortMarks) || 2, 20));
-  const descriptiveMarks = Math.max(1, Math.min(Number(params.descriptiveMarks) || 10, 50));
-  const diagramMarks = Math.max(1, Math.min(Number(params.diagramMarks) || 5, 20));
-  const mcqMarks = Math.max(0.5, Math.min(Number(params.mcqMarks) || 1, 10));
+  const cqMarks = Math.max(0.5, Math.min(Number(params.cqMarks) || 10, 100));
+  const shortMarks = Math.max(0.5, Math.min(Number(params.shortMarks) || 2, 50));
+  const descriptiveMarks = Math.max(0.5, Math.min(Number(params.descriptiveMarks) || 10, 100));
+  const diagramMarks = Math.max(0.5, Math.min(Number(params.diagramMarks) || 5, 50));
+  const mcqMarks = Math.max(0.25, Math.min(Number(params.mcqMarks) || 1, 20));
 
   const hasGranular =
     params.simpleMcqCount !== undefined ||
@@ -493,7 +496,30 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     }
   }
 
-  const totalMarks = Number(questions.reduce((sum, q) => sum + (q.marks || 1), 0).toFixed(2));
+  const sectionMarksMap: Record<string, number[]> = {};
+  for (const q of questions) {
+    if (!sectionMarksMap[q.type]) sectionMarksMap[q.type] = [];
+    sectionMarksMap[q.type].push(q.marks || 1);
+  }
+  const sectionMeta: QuestionPaper['sectionMeta'] = {};
+  let computedTotal = 0;
+  for (const [secKey, arr] of Object.entries(sectionMarksMap)) {
+    const rawAns = params.answerCounts?.[secKey as QuestionSectionType];
+    if (typeof rawAns === 'number' && rawAns > 0 && rawAns < arr.length) {
+      sectionMeta[secKey as QuestionSectionType] = {
+        answerCount: rawAns,
+        instruction: `মোট ${toBengaliDigits(arr.length)}টি প্রশ্ন থেকে যেকোনো ${toBengaliDigits(rawAns)}টির উত্তর দাও।`,
+      };
+      computedTotal += arr.slice(0, rawAns).reduce((s, m) => s + m, 0);
+    } else {
+      computedTotal += arr.reduce((s, m) => s + m, 0);
+    }
+  }
+  const overrideNum =
+    typeof params.fullMarksOverride === 'number' && params.fullMarksOverride > 0
+      ? Number(params.fullMarksOverride.toFixed(2))
+      : undefined;
+  const totalMarks = overrideNum ?? Number(computedTotal.toFixed(2));
   const totalMcq = simpleCount + multiCount + contextCount;
   const activeKinds = [
     cqCount > 0,
@@ -550,6 +576,9 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
       diagram: diagramMarks,
       mcq: mcqMarks,
     },
+    sectionMeta: Object.keys(sectionMeta).length > 0 ? sectionMeta : undefined,
+    fullMarksOverride: overrideNum,
+    customPrompt: params.customPrompt?.trim() || undefined,
     duration:
       duration ||
       (totalMarks >= 80

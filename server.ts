@@ -302,6 +302,9 @@ interface GenerateQuestionRequest {
   sectionOrder?: string[];
   duration?: string;
   totalMarks?: number;
+  customPrompt?: string;
+  fullMarksOverride?: number;
+  answerCounts?: Partial<Record<'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq', number>>;
 }
 
 const QUESTION_PAPER_SCHEMA = {
@@ -408,11 +411,26 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
       ? body.sectionOrder.filter((s) => ['creative', 'short', 'descriptive', 'diagram', 'mcq'].includes(s))
       : ['creative', 'short', 'descriptive', 'mcq'];
 
-    const cqMarks = Math.max(1, Math.min(Number(body.cqMarks) || 10, 50));
-    const shortMarks = Math.max(0.5, Math.min(Number(body.shortMarks) || 2, 20));
-    const descriptiveMarks = Math.max(1, Math.min(Number(body.descriptiveMarks) || 10, 50));
-    const diagramMarks = Math.max(1, Math.min(Number(body.diagramMarks) || 5, 20));
-    const mcqMarks = Math.max(0.5, Math.min(Number(body.mcqMarks) || 1, 10));
+    const customPrompt = cleanText(body.customPrompt, '', 1500);
+    const rawFullOverride = Number(body.fullMarksOverride);
+    const fullMarksOverride =
+      Number.isFinite(rawFullOverride) && rawFullOverride > 0 && rawFullOverride <= 500
+        ? Number(rawFullOverride.toFixed(2))
+        : undefined;
+    const rawAnswerCounts =
+      body.answerCounts && typeof body.answerCounts === 'object' ? body.answerCounts : {};
+    const sanitizeAnswerCount = (key: 'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq', maxPrinted: number) => {
+      const n = Number(rawAnswerCounts[key]);
+      if (!Number.isFinite(n) || n <= 0) return undefined;
+      const floored = Math.floor(n);
+      return floored < maxPrinted ? floored : undefined;
+    };
+
+    const cqMarks = Math.max(0.5, Math.min(Number(body.cqMarks) || 10, 100));
+    const shortMarks = Math.max(0.5, Math.min(Number(body.shortMarks) || 2, 50));
+    const descriptiveMarks = Math.max(0.5, Math.min(Number(body.descriptiveMarks) || 10, 100));
+    const diagramMarks = Math.max(0.5, Math.min(Number(body.diagramMarks) || 5, 50));
+    const mcqMarks = Math.max(0.25, Math.min(Number(body.mcqMarks) || 1, 20));
 
     const hasGranular =
       body.simpleMcqCount !== undefined ||
@@ -424,69 +442,92 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
       body.diagramCount !== undefined;
 
     let typeInstruction = '';
+    const effectiveAnswerCounts: Partial<Record<'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq', number>> = {};
 
     if (hasGranular) {
       const simpleMcq = Math.max(0, Math.min(Number(body.simpleMcqCount) || 0, 100));
       const multiMcq = Math.max(0, Math.min(Number(body.multiMcqCount) || 0, 30));
       const contextMcq = Math.max(0, Math.min(Number(body.contextMcqCount) || 0, 20));
       const shortQ = Math.max(0, Math.min(Number(body.shortCount) || 0, 30));
-      const cqQ = Math.max(0, Math.min(Number(body.cqCount) || 0, 12));
+      const cqQ = Math.max(0, Math.min(Number(body.cqCount) || 0, 15));
       const descQ = Math.max(0, Math.min(Number(body.descriptiveCount) || 0, 20));
-      const diagramQ = Math.max(0, Math.min(Number(body.diagramCount) || 0, 8));
+      const diagramQ = Math.max(0, Math.min(Number(body.diagramCount) || 0, 10));
       const totalMcq = simpleMcq + multiMcq + contextMcq;
+      const totalPrinted = totalMcq + shortQ + cqQ + descQ + diagramQ;
 
-      if (totalMcq + shortQ + cqQ + descQ + diagramQ === 0) {
-        return res.status(400).json({ error: 'কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।' });
+      if (totalPrinted === 0 && !customPrompt) {
+        return res.status(400).json({ error: 'কমপক্ষে ১টি প্রশ্ন সংখ্যা অথবা কাস্টম চাহিদা লিখুন।' });
       }
-      if (totalMcq + shortQ + cqQ + descQ + diagramQ > 105) {
+      if (totalPrinted > 105) {
         return res.status(400).json({ error: 'একটি প্রশ্নপত্রে সর্বোচ্চ ১০৫টি প্রশ্ন তৈরি করা যায়।' });
       }
 
-      const parts: string[] = [];
-      for (const sec of sectionOrder) {
-        if (sec === 'creative' && cqQ > 0) {
-          parts.push(
-            `সৃজনশীল বিভাগ: ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন (type: "creative", marks: ${cqMarks}, sectionNumber: ১ থেকে ${cqQ})। প্রতিটি প্রশ্নে সংক্ষিপ্ত বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions যেখানে প্রতিটি লাইনের শেষে ট্যাব (\\t) দিয়ে কোনো ব্র্যাকেট ছাড়াই শুধু নম্বর থাকবে (যেমন: "ক. জ্ঞানমূলক প্রশ্ন?\\t১", "খ. ...\\t২", "গ. ...\\t৩", "ঘ. ...\\t৪") — কোনো [] বা () ব্র্যাকেট ব্যবহার করবেন না।`
-          );
-        }
-        if (sec === 'short' && shortQ > 0) {
-          parts.push(
-            `সংক্ষিপ্ত বিভাগ: ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন (type: "short", marks: ${shortMarks}, sectionNumber: ১ থেকে ${shortQ}, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)।`
-          );
-        }
-        if (sec === 'descriptive' && descQ > 0) {
-          parts.push(
-            `বর্ণনামূলক বিভাগ: ঠিক ${descQ}টি বর্ণনামূলক প্রশ্ন (type: "descriptive", marks: ${descriptiveMarks}, sectionNumber: ১ থেকে ${descQ}; প্রবন্ধ/অনুচ্ছেদ/সারাংশ/ভাবসম্প্রসারণ/পত্র/আবেদনপত্র/অনুবাদ/বিস্তারিত আলোচনা/ব্যাখ্যা। উপ-প্রশ্ন থাকলে শেষে ট্যাব দিয়ে ব্র্যাকেটবিহীন নম্বর দিন)। শূন্যস্থান পূরণের ক্লু-বক্স প্রশ্ন হলে কেবল wordBox অ্যারেতে শব্দ দিন।`
-          );
-        }
-        if (sec === 'diagram' && diagramQ > 0) {
-          parts.push(
-            `চিত্রভিত্তিক বিভাগ: ঠিক ${diagramQ}টি চিত্রভিত্তিক প্রশ্ন (type: "diagram", marks: ${diagramMarks}, sectionNumber: ১ থেকে ${diagramQ})। মানানসই diagramTemplate, diagramCaption ও ব্র্যাকেটবিহীন ট্যাব-নম্বরসহ subQuestions দিন।`
-          );
-        }
-        if (sec === 'mcq' && totalMcq > 0) {
-          const mcqDetails: string[] = [];
-          if (simpleMcq > 0) {
-            mcqDetails.push(
-              `${simpleMcq}টি সাধারণ MCQ (mcqSubType: "simple", marks: ${mcqMarks}, ৪টি options ক/খ/গ/ঘ ছাড়া শুধু উত্তর)`
+      if (totalPrinted === 0 && customPrompt) {
+        typeInstruction =
+          'ব্যবহারকারীর কাস্টম চাহিদা অনুযায়ী উপযুক্ত বিভাগ (creative / short / descriptive / diagram / mcq), প্রশ্ন সংখ্যা, প্রতি প্রশ্নের মান (marks), উদ্দীপক/wordBox/options/subQuestions এবং sectionNumber (প্রতিটি বিভাগে আলাদাভাবে ১ থেকে শুরু) নির্ধারণ করে সম্পূর্ণ প্রশ্নপত্র তৈরি করুন।';
+      } else {
+        const parts: string[] = [];
+        const cqAns = sanitizeAnswerCount('creative', cqQ);
+        const shortAns = sanitizeAnswerCount('short', shortQ);
+        const descAns = sanitizeAnswerCount('descriptive', descQ);
+        const diagAns = sanitizeAnswerCount('diagram', diagramQ);
+        const mcqAns = sanitizeAnswerCount('mcq', totalMcq);
+        if (cqAns) effectiveAnswerCounts.creative = cqAns;
+        if (shortAns) effectiveAnswerCounts.short = shortAns;
+        if (descAns) effectiveAnswerCounts.descriptive = descAns;
+        if (diagAns) effectiveAnswerCounts.diagram = diagAns;
+        if (mcqAns) effectiveAnswerCounts.mcq = mcqAns;
+
+        for (const sec of sectionOrder) {
+          if (sec === 'creative' && cqQ > 0) {
+            const pickNote = cqAns ? ` (মোট ${cqQ}টি প্রশ্ন থাকবে, যেকোনো ${cqAns}টির উত্তর দিতে হবে)` : '';
+            parts.push(
+              `সৃজনশীল বিভাগ: ঠিক ${cqQ}টি সৃজনশীল প্রশ্ন${pickNote} (type: "creative", marks: ${cqMarks}, sectionNumber: ১ থেকে ${cqQ})। প্রতিটি প্রশ্নে সংক্ষিপ্ত বাস্তবভিত্তিক উদ্দীপক (stem), ৪টি subQuestions যেখানে প্রতিটি লাইনের শেষে ট্যাব (\\t) দিয়ে কোনো ব্র্যাকেট ছাড়াই শুধু নম্বর থাকবে (যেমন: "ক. জ্ঞানমূলক প্রশ্ন?\\t১", "খ. ...\\t২", "গ. ...\\t৩", "ঘ. ...\\t৪") — কোনো [] বা () ব্র্যাকেট ব্যবহার করবেন না।`
             );
           }
-          if (multiMcq > 0) {
-            mcqDetails.push(
-              `${multiMcq}টি বহুপদী সমাপ্তিসূচক MCQ (mcqSubType: "multi", marks: ${mcqMarks}; নতুন লাইনে i. ..., ii. ..., iii. ... ও শেষ লাইনে "নিচের কোনটি সঠিক?"; options: ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"])`
+          if (sec === 'short' && shortQ > 0) {
+            const pickNote = shortAns ? ` (মোট ${shortQ}টি প্রশ্ন থেকে যেকোনো ${shortAns}টির উত্তর দিতে হবে)` : '';
+            parts.push(
+              `সংক্ষিপ্ত বিভাগ: ঠিক ${shortQ}টি সংক্ষিপ্ত প্রশ্ন${pickNote} (type: "short", marks: ${shortMarks}, sectionNumber: ১ থেকে ${shortQ}, answer-এ স্পষ্ট সংক্ষিপ্ত উত্তর)।`
             );
           }
-          if (contextMcq > 0) {
-            mcqDetails.push(
-              `${contextMcq}টি অভিন্ন তথ্যভিত্তিক MCQ (mcqSubType: "context", marks: ${mcqMarks}; ২টি করে groupId যেমন "ctx-1" দিন, প্রথমটির stem-এ "উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<উদ্দীপক>" যেখানে X ও Y হবে MCQ বিভাগের নিজস্ব sectionNumber)`
+          if (sec === 'descriptive' && descQ > 0) {
+            const pickNote = descAns ? ` (মোট ${descQ}টি প্রশ্ন থেকে যেকোনো ${descAns}টির উত্তর দিতে হবে)` : '';
+            parts.push(
+              `বর্ণনামূলক বিভাগ: ঠিক ${descQ}টি বর্ণনামূলক প্রশ্ন${pickNote} (type: "descriptive", marks: ${descriptiveMarks}, sectionNumber: ১ থেকে ${descQ}; প্রবন্ধ/অনুচ্ছেদ/সারাংশ/ভাবসম্প্রসারণ/পত্র/আবেদনপত্র/অনুবাদ/বিস্তারিত আলোচনা/ব্যাখ্যা। উপ-প্রশ্ন থাকলে শেষে ট্যাব দিয়ে ব্র্যাকেটবিহীন নম্বর দিন)। শূন্যস্থান পূরণের ক্লু-বক্স প্রশ্ন হলে কেবল wordBox অ্যারেতে শব্দ দিন।`
             );
           }
-          parts.push(
-            `বহুনির্বাচনি বিভাগ (sectionNumber আলাদাভাবে ১ থেকে ${totalMcq} পর্যন্ত শুরু হবে): ${mcqDetails.join('; ')}।`
-          );
+          if (sec === 'diagram' && diagramQ > 0) {
+            const pickNote = diagAns ? ` (মোট ${diagramQ}টি প্রশ্ন থেকে যেকোনো ${diagAns}টির উত্তর দিতে হবে)` : '';
+            parts.push(
+              `চিত্রভিত্তিক বিভাগ: ঠিক ${diagramQ}টি চিত্রভিত্তিক প্রশ্ন${pickNote} (type: "diagram", marks: ${diagramMarks}, sectionNumber: ১ থেকে ${diagramQ})। মানানসই diagramTemplate, diagramCaption ও ব্র্যাকেটবিহীন ট্যাব-নম্বরসহ subQuestions দিন।`
+            );
+          }
+          if (sec === 'mcq' && totalMcq > 0) {
+            const mcqDetails: string[] = [];
+            if (simpleMcq > 0) {
+              mcqDetails.push(
+                `${simpleMcq}টি সাধারণ MCQ (mcqSubType: "simple", marks: ${mcqMarks}, ৪টি options ক/খ/গ/ঘ ছাড়া শুধু উত্তর)`
+              );
+            }
+            if (multiMcq > 0) {
+              mcqDetails.push(
+                `${multiMcq}টি বহুপদী সমাপ্তিসূচক MCQ (mcqSubType: "multi", marks: ${mcqMarks}; নতুন লাইনে i. ..., ii. ..., iii. ... ও শেষ লাইনে "নিচের কোনটি সঠিক?"; options: ["i ও ii", "ii ও iii", "i ও iii", "i, ii ও iii"])`
+              );
+            }
+            if (contextMcq > 0) {
+              mcqDetails.push(
+                `${contextMcq}টি অভিন্ন তথ্যভিত্তিক MCQ (mcqSubType: "context", marks: ${mcqMarks}; ২টি করে groupId যেমন "ctx-1" দিন, প্রথমটির stem-এ "উদ্দীপকটি পড়ে X ও Y নং প্রশ্নের উত্তর দাও:\\n<উদ্দীপক>" যেখানে X ও Y হবে MCQ বিভাগের নিজস্ব sectionNumber)`
+              );
+            }
+            const pickNote = mcqAns ? ` (মোট ${totalMcq}টি থেকে যেকোনো ${mcqAns}টির উত্তর দিতে হবে)` : '';
+            parts.push(
+              `বহুনির্বাচনি বিভাগ (sectionNumber আলাদাভাবে ১ থেকে ${totalMcq} পর্যন্ত শুরু হবে)${pickNote}: ${mcqDetails.join('; ')}।`
+            );
+          }
         }
+        typeInstruction = `অত্যন্ত গুরুত্বপূর্ণ: প্রতিটি বিভাগের প্রশ্নের sectionNumber আলাদাভাবে ১ থেকে শুরু করতে হবে। ক্রম অনুসারে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
       }
-      typeInstruction = `অত্যন্ত গুরুত্বপূর্ণ: প্রতিটি বিভাগের প্রশ্নের sectionNumber আলাদাভাবে ১ থেকে শুরু করতে হবে। ক্রম অনুসারে তৈরি করুন:\n- ${parts.join('\n- ')}\nপ্রতিটি MCQ-এর answer-এ অবশ্যই সঠিক option-টির হুবহু টেক্সট থাকবে।`;
     } else {
       const count = Math.min(Math.max(Number(body.questionCount) || 10, 3), 100);
       typeInstruction =
@@ -523,6 +564,8 @@ ${examYear ? `সাল: ${examYear}` : ''}
 কাঠিন্যের মাত্রা: ${difficulty}
 কাগজের লেআউট: ${layoutNote}
 ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institutionHeader}` : ''}
+${fullMarksOverride ? `নির্ধারিত পূর্ণমান: ${fullMarksOverride}` : ''}
+${customPrompt ? `\nব্যবহারকারীর বিশেষ/কাস্টম চাহিদা (সর্বোচ্চ অগ্রাধিকার দিয়ে হুবহু পূরণ করুন):\n"""\n${customPrompt}\n"""\n` : ''}
 নির্দেশনা: ${typeInstruction}
 
 শর্তাবলী:
@@ -530,7 +573,7 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
 - কোনো প্রশ্নের বা উপ-প্রশ্নের নম্বরের চারপাশে [] বা () ব্র্যাকেট দেবেন না। উপ-প্রশ্নের শেষে ট্যাব (\\t) দিয়ে শুধু মান সংখ্যা লিখুন (যেমন: "ক. ...\\t১")।
 - গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন ব্যবহার করুন (x², H₂O, θ, √, ±, °, →, ⊥, Δ, ∠)।
 - answer এবং explanation স্পষ্ট ও সংক্ষিপ্ত বাংলায় দিন।
-- সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে ইংরেজি বাক্য ব্যবহার করুন)।`;
+- সব লেখা বাংলায় রাখুন (শুধু ইংরেজি বিষয়ের ক্ষেত্রে বা ব্যবহারকারী ইংরেজিতে চাহিদা দিলে ইংরেজি বাক্য ব্যবহার করুন)।`;
 
     let interaction;
     try {
@@ -591,11 +634,33 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
         })()
       : [];
 
-    const totalMarks = Number(
-      normalizedQuestions
-        .reduce((acc: number, q: { marks?: unknown }) => acc + (Number(q.marks) || 1), 0)
-        .toFixed(2)
-    );
+    const sectionCounts: Record<string, number> = {};
+    const sectionMarksByType: Record<string, number[]> = {};
+    for (const q of normalizedQuestions) {
+      const t = String(q.type || 'mcq');
+      sectionCounts[t] = (sectionCounts[t] || 0) + 1;
+      if (!sectionMarksByType[t]) sectionMarksByType[t] = [];
+      sectionMarksByType[t].push(Number(q.marks) || 1);
+    }
+
+    const sectionMeta: Record<string, { answerCount?: number; instruction?: string }> = {};
+    const bnDigits = (n: number) =>
+      String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+    let computedTotal = 0;
+    for (const [secKey, marksArr] of Object.entries(sectionMarksByType)) {
+      const ans = effectiveAnswerCounts[secKey as 'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq'];
+      if (ans && ans > 0 && ans < marksArr.length) {
+        sectionMeta[secKey] = {
+          answerCount: ans,
+          instruction: `মোট ${bnDigits(marksArr.length)}টি প্রশ্ন থেকে যেকোনো ${bnDigits(ans)}টির উত্তর দাও।`,
+        };
+        computedTotal += marksArr.slice(0, ans).reduce((a, b) => a + b, 0);
+      } else {
+        computedTotal += marksArr.reduce((a, b) => a + b, 0);
+      }
+    }
+
+    const totalMarks = fullMarksOverride ?? Number(computedTotal.toFixed(2));
     const presentTypes = Array.from(
       new Set(normalizedQuestions.map((q: { type?: unknown }) => String(q.type || 'mcq')))
     );
@@ -618,6 +683,9 @@ ${institutionHeader ? `প্রতিষ্ঠানের নাম: ${institu
         diagram: diagramMarks,
         mcq: mcqMarks,
       },
+      sectionMeta: Object.keys(sectionMeta).length > 0 ? sectionMeta : undefined,
+      fullMarksOverride,
+      customPrompt: customPrompt || undefined,
       difficulty,
       institutionHeader,
       boardName,

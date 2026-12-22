@@ -330,6 +330,8 @@ export interface SectionMetaConfig {
   title?: string;
   instruction?: string;
   columns?: 1 | 2;
+  answerCount?: number;
+  sectionMarks?: number;
 }
 
 export interface GeneratedQuestion {
@@ -368,6 +370,8 @@ export interface QuestionPaper {
   paperType?: string;
   duration?: string;
   totalMarks?: number;
+  fullMarksOverride?: number;
+  customPrompt?: string;
   difficulty?: string;
   includeAnswerKey?: boolean;
   layoutMode?: PaperLayoutMode;
@@ -676,28 +680,49 @@ export const CATEGORY_LIST: { id: 'all' | InstitutionCategory; label: string }[]
   { id: 'other', label: 'অন্যান্য' },
 ];
 
+const RAW_RAJSHAHI_AREAS = [
+  'আমচত্বর',
+  'আলুপট্টি',
+  'উপশহর',
+  'কাজলা',
+  'কাজীহাটা',
+  'কাটাখালী',
+  'কাদিরগঞ্জ',
+  'ক্যান্টনমেন্ট',
+  'কোর্ট',
+  'গ্রেটার রোড',
+  'ঘোড়ামারা',
+  'জিরো পয়েন্ট',
+  'ডাবতলা',
+  'তালাইমারী',
+  'তেরখাদিয়া',
+  'দরগাপাড়া',
+  'নওদাপাড়া',
+  'নওহাটা',
+  'নিউ মার্কেট',
+  'পদ্মা আবাসিক',
+  'বর্ণালী মোড়',
+  'বসুয়া',
+  'বিনোদপুর',
+  'বোয়ালিয়া',
+  'ভদ্রা',
+  'মতিহার',
+  'রাজপাড়া',
+  'লক্ষ্মীপুর',
+  'শালবাগান',
+  'শাহমখদুম',
+  'শিরোইল',
+  'সপুরা',
+  'সাগরপাড়া',
+  'সাহেব বাজার',
+  'সোনাদীঘি',
+  'হড়গ্রাম',
+  'হেতমখাঁ',
+];
+
 export const RAJSHAHI_AREAS = [
   'সকল এলাকা',
-  'কাদিরগঞ্জ',
-  'বোয়ালিয়া',
-  'সাহেব বাজার',
-  'লক্ষ্মীপুর',
-  'উপশহর',
-  'তালাইমারী',
-  'বিনোদপুর',
-  'কাজলা',
-  'মতিহার',
-  'বর্ণালী মোড়',
-  'সোনাদীঘি',
-  'আলুপট্টি',
-  'নিউ মার্কেট',
-  'শালবাগান',
-  'ভদ্রা',
-  'রাজপাড়া',
-  'সপুরা',
-  'নওদাপাড়া',
-  'শিরোইল',
-  'ক্যান্টনমেন্ট',
+  ...Array.from(new Set(RAW_RAJSHAHI_AREAS)).sort((a, b) => a.localeCompare(b, 'bn')),
 ];
 
 export const SUBJECT_FILTERS = [
@@ -864,7 +889,8 @@ export function normalizeCustomAreas(raw?: unknown): string[] {
 
 export function getMergedAreas(settings?: Partial<SiteSettings> | null): string[] {
   const custom = normalizeCustomAreas(settings?.customAreas);
-  return [...RAJSHAHI_AREAS, ...custom];
+  const rest = [...RAJSHAHI_AREAS.filter((a) => a !== 'সকল এলাকা'), ...custom];
+  return ['সকল এলাকা', ...rest.sort((a, b) => a.localeCompare(b, 'bn'))];
 }
 
 export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteSettings {

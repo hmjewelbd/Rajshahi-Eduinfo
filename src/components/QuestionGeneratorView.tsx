@@ -5,6 +5,7 @@ import {
   BookmarkCheck,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   Columns2,
   Copy,
   Crown,
@@ -50,6 +51,7 @@ import {
   extractTrailingMark,
   formatCleanMark,
   formatSectionMarksExpression,
+  splitLeadingSerial,
   splitSubjectCodeDigits,
 } from '../utils/questionFormat';
 import { DIAGRAM_TEMPLATE_OPTIONS, DiagramArtwork } from './DiagramArtwork';
@@ -68,7 +70,6 @@ interface Props {
 const BANG_OPT = ['ক', 'খ', 'গ', 'ঘ'];
 const SET_OPTIONS = ['ক', 'খ', 'গ', 'ঘ', ''] as const;
 const DEFAULT_SECTION_ORDER: QuestionSectionType[] = ['creative', 'short', 'descriptive', 'mcq', 'diagram'];
-const DURATION_CHIPS = ['২০ মিনিট', '৩০ মিনিট', '৪০ মিনিট', '১ ঘণ্টা', '১ ঘণ্টা ৩০ মিনিট', '২ ঘণ্টা ৩০ মিনিট', '৩ ঘণ্টা'];
 const FOLDERS_KEY = 'rajshahi_paper_folders_v1';
 const LOCAL_PAPERS_ARCHIVE_KEY = 'rajshahi_local_papers_meta_v1';
 const IMPORTED_PAPERS_KEY = 'rajshahi_imported_papers_v1';
@@ -162,7 +163,23 @@ function defaultColsForSection(sec: QuestionSectionType, fallback: 1 | 2): 1 | 2
   return fallback;
 }
 
-function defaultInstructionForSection(sec: QuestionSectionType, count: number): string {
+function formatDurationBn(hoursRaw: string, minsRaw: string): string {
+  const h = Math.max(0, Math.floor(Number(hoursRaw) || 0));
+  const m = Math.max(0, Math.floor(Number(minsRaw) || 0));
+  if (h > 0 && m > 0) return `${toBengaliDigits(h)} ঘণ্টা ${toBengaliDigits(m)} মিনিট`;
+  if (h > 0) return `${toBengaliDigits(h)} ঘণ্টা`;
+  if (m > 0) return `${toBengaliDigits(m)} মিনিট`;
+  return '';
+}
+
+function defaultInstructionForSection(
+  sec: QuestionSectionType,
+  count: number,
+  answerCount?: number
+): string {
+  if (typeof answerCount === 'number' && answerCount > 0 && answerCount < count) {
+    return `মোট ${toBengaliDigits(count)}টি প্রশ্ন থেকে যেকোনো ${toBengaliDigits(answerCount)}টির উত্তর দাও।`;
+  }
   if (sec === 'creative') return `সকল প্রশ্নের উত্তর দাও (মোট ${toBengaliDigits(count)}টি প্রশ্ন)।`;
   if (sec === 'short') return 'প্রতিটি প্রশ্নের উত্তর সংক্ষেপে লেখো।';
   if (sec === 'descriptive') return 'নির্দেশনা অনুযায়ী যথাযথভাবে উত্তর দাও।';
@@ -361,21 +378,32 @@ export function QuestionGeneratorView({
   const [subjectCode, setSubjectCode] = useState('১০৯');
   const [topic, setTopic] = useState('ত্রিকোণমিতি ও জ্যামিতি');
   const [difficulty, setDifficulty] = useState('মাঝারি');
-  const [duration, setDuration] = useState('১ ঘণ্টা ৩০ মিনিট');
+  // Duration = strictly 2 user-editable fields: ঘণ্টা & মিনিট
+  const [durationHours, setDurationHours] = useState('1');
+  const [durationMinutes, setDurationMinutes] = useState('30');
+  const [customPrompt, setCustomPrompt] = useState('');
+  // Compact single-line collapsible dropdown panel state
+  const [openPanel, setOpenPanel] = useState<'meta' | 'layout' | 'marks' | 'order' | null>(null);
 
-  // Flexible Smart Question Breakdown (supports Creative, Short, Descriptive, MCQ, optional Diagram)
+  // Flexible Smart Question Breakdown (supports Creative, Short, Descriptive, MCQ, optional Diagram + "answer X of Y")
   const [cqCount, setCqCount] = useState(2);
+  const [cqAnswerCount, setCqAnswerCount] = useState('');
   const [cqMarks, setCqMarks] = useState(10);
   const [shortCount, setShortCount] = useState(0);
+  const [shortAnswerCount, setShortAnswerCount] = useState('');
   const [shortMarks, setShortMarks] = useState(2);
   const [descriptiveCount, setDescriptiveCount] = useState(1);
+  const [descriptiveAnswerCount, setDescriptiveAnswerCount] = useState('');
   const [descriptiveMarks, setDescriptiveMarks] = useState(10);
   const [diagramCount, setDiagramCount] = useState(0);
+  const [diagramAnswerCount, setDiagramAnswerCount] = useState('');
   const [diagramMarks, setDiagramMarks] = useState(5);
   const [simpleMcqCount, setSimpleMcqCount] = useState(14);
   const [multiMcqCount, setMultiMcqCount] = useState(4);
   const [contextMcqCount, setContextMcqCount] = useState(2);
+  const [mcqAnswerCount, setMcqAnswerCount] = useState('');
   const [mcqMarks, setMcqMarks] = useState(1);
+  const [fullMarksOverride, setFullMarksOverride] = useState('');
   const [sectionOrder, setSectionOrder] = useState<QuestionSectionType[]>(DEFAULT_SECTION_ORDER);
   const [includeAnswerKey, setIncludeAnswerKey] = useState(true);
   const [answerKeyNewPage, setAnswerKeyNewPage] = useState(false);
@@ -444,17 +472,66 @@ export function QuestionGeneratorView({
     return () => clearTimeout(t);
   }, [statusMsg]);
 
+  const duration = useMemo(
+    () => formatDurationBn(durationHours, durationMinutes),
+    [durationHours, durationMinutes]
+  );
+
+  const parseAnswerCount = (raw: string, printed: number): number | undefined => {
+    const n = Math.floor(Number(raw));
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    return n < printed ? n : undefined;
+  };
+
   const totalMcqPlanned = simpleMcqCount + multiMcqCount + contextMcqCount;
   const totalQuestionsPlanned = cqCount + shortCount + descriptiveCount + diagramCount + totalMcqPlanned;
-  const totalMarksPlanned = Number(
+
+  const plannedAnswerCounts = useMemo(() => {
+    const map: Partial<Record<QuestionSectionType, number>> = {};
+    const cqA = parseAnswerCount(cqAnswerCount, cqCount);
+    const shA = parseAnswerCount(shortAnswerCount, shortCount);
+    const deA = parseAnswerCount(descriptiveAnswerCount, descriptiveCount);
+    const diA = parseAnswerCount(diagramAnswerCount, diagramCount);
+    const mcqA = parseAnswerCount(mcqAnswerCount, totalMcqPlanned);
+    if (cqA) map.creative = cqA;
+    if (shA) map.short = shA;
+    if (deA) map.descriptive = deA;
+    if (diA) map.diagram = diA;
+    if (mcqA) map.mcq = mcqA;
+    return map;
+  }, [
+    cqAnswerCount,
+    cqCount,
+    shortAnswerCount,
+    shortCount,
+    descriptiveAnswerCount,
+    descriptiveCount,
+    diagramAnswerCount,
+    diagramCount,
+    mcqAnswerCount,
+    totalMcqPlanned,
+  ]);
+
+  const effectiveCqMarks = (plannedAnswerCounts.creative ?? cqCount) * cqMarks;
+  const effectiveShortMarks = (plannedAnswerCounts.short ?? shortCount) * shortMarks;
+  const effectiveDescMarks = (plannedAnswerCounts.descriptive ?? descriptiveCount) * descriptiveMarks;
+  const effectiveDiagMarks = (plannedAnswerCounts.diagram ?? diagramCount) * diagramMarks;
+  const effectiveMcqMarks = (plannedAnswerCounts.mcq ?? totalMcqPlanned) * mcqMarks;
+
+  const computedTotalMarksPlanned = Number(
     (
-      cqCount * cqMarks +
-      shortCount * shortMarks +
-      descriptiveCount * descriptiveMarks +
-      diagramCount * diagramMarks +
-      totalMcqPlanned * mcqMarks
+      effectiveCqMarks +
+      effectiveShortMarks +
+      effectiveDescMarks +
+      effectiveDiagMarks +
+      effectiveMcqMarks
     ).toFixed(2)
   );
+  const fullMarksOverrideNum = useMemo(() => {
+    const n = Number(fullMarksOverride);
+    return Number.isFinite(n) && n > 0 ? Number(n.toFixed(2)) : undefined;
+  }, [fullMarksOverride]);
+  const totalMarksPlanned = fullMarksOverrideNum ?? computedTotalMarksPlanned;
 
   function commitPaperUpdate(next: QuestionPaper) {
     setPaper((prev) => {
@@ -515,6 +592,12 @@ export function QuestionGeneratorView({
       | 'marks_100_desc'
       | 'marks_100_mcq'
   ) {
+    setCqAnswerCount('');
+    setShortAnswerCount('');
+    setDescriptiveAnswerCount('');
+    setDiagramAnswerCount('');
+    setMcqAnswerCount('');
+    setFullMarksOverride('');
     if (preset === 'marks_20') {
       setCqCount(0);
       setShortCount(5);
@@ -526,7 +609,8 @@ export function QuestionGeneratorView({
       setContextMcqCount(0);
       setMcqMarks(1);
       setSectionOrder(['short', 'mcq', 'creative', 'descriptive', 'diagram']);
-      setDuration('৩০ মিনিট');
+      setDurationHours('0');
+      setDurationMinutes('30');
       handleSelectLayoutMode('a4_1p_2col');
     } else if (preset === 'marks_30_mcq') {
       setCqCount(0);
@@ -537,7 +621,8 @@ export function QuestionGeneratorView({
       setMultiMcqCount(6);
       setContextMcqCount(4);
       setMcqMarks(1);
-      setDuration('৩০ মিনিট');
+      setDurationHours('0');
+      setDurationMinutes('30');
       handleSelectLayoutMode('a4_1p_2col');
     } else if (preset === 'marks_50') {
       setCqCount(2);
@@ -551,7 +636,8 @@ export function QuestionGeneratorView({
       setContextMcqCount(2);
       setMcqMarks(1);
       setSectionOrder(['creative', 'descriptive', 'mcq', 'short', 'diagram']);
-      setDuration('১ ঘণ্টা ৩০ মিনিট');
+      setDurationHours('1');
+      setDurationMinutes('30');
       handleSelectLayoutMode('a4_2p_2col');
     } else if (preset === 'marks_100_mixed') {
       setCqCount(4);
@@ -565,7 +651,8 @@ export function QuestionGeneratorView({
       setContextMcqCount(4);
       setMcqMarks(1);
       setSectionOrder(['creative', 'descriptive', 'mcq', 'short', 'diagram']);
-      setDuration('৩ ঘণ্টা');
+      setDurationHours('3');
+      setDurationMinutes('0');
       handleSelectLayoutMode('a3_booklet');
     } else if (preset === 'marks_100_desc') {
       setCqCount(0);
@@ -578,7 +665,8 @@ export function QuestionGeneratorView({
       setMultiMcqCount(0);
       setContextMcqCount(0);
       setSectionOrder(['short', 'descriptive', 'creative', 'mcq', 'diagram']);
-      setDuration('৩ ঘণ্টা');
+      setDurationHours('3');
+      setDurationMinutes('0');
       handleSelectLayoutMode('a4_1p_1col');
     } else if (preset === 'marks_100_mcq') {
       setCqCount(0);
@@ -589,7 +677,8 @@ export function QuestionGeneratorView({
       setMultiMcqCount(14);
       setContextMcqCount(6);
       setMcqMarks(1);
-      setDuration('১ ঘণ্টা');
+      setDurationHours('1');
+      setDurationMinutes('0');
       handleSelectLayoutMode('a3_booklet');
     }
   }
@@ -828,17 +917,18 @@ export function QuestionGeneratorView({
   }
 
   function buildAndApplyLocalPaper(customMessage?: string) {
+    const useFallbackDefault = totalQuestionsPlanned === 0;
     const offline = buildOfflineQuestionPaper({
       classLevel,
       subject: subject.trim() || 'গণিত',
       topic: topic.trim() || 'সাধারণ অধ্যায়',
-      simpleMcqCount,
-      multiMcqCount,
-      contextMcqCount,
-      shortCount,
-      cqCount,
-      descriptiveCount,
-      diagramCount,
+      simpleMcqCount: useFallbackDefault ? 10 : simpleMcqCount,
+      multiMcqCount: useFallbackDefault ? 0 : multiMcqCount,
+      contextMcqCount: useFallbackDefault ? 0 : contextMcqCount,
+      shortCount: useFallbackDefault ? 0 : shortCount,
+      cqCount: useFallbackDefault ? 2 : cqCount,
+      descriptiveCount: useFallbackDefault ? 0 : descriptiveCount,
+      diagramCount: useFallbackDefault ? 0 : diagramCount,
       cqMarks,
       shortMarks,
       descriptiveMarks,
@@ -854,6 +944,9 @@ export function QuestionGeneratorView({
       duration: duration.trim(),
       includeAnswerKey,
       sectionOrder,
+      customPrompt: customPrompt.trim() || undefined,
+      fullMarksOverride: fullMarksOverrideNum,
+      answerCounts: useFallbackDefault ? undefined : plannedAnswerCounts,
     });
     setPaper({ ...offline, layoutMode, setCode: setCode || undefined, footerNote: footerNote.trim() });
     applySmartLayoutDefaults(offline);
@@ -864,8 +957,8 @@ export function QuestionGeneratorView({
 
   function handleGenerateOffline() {
     if (!requireProForGeneration()) return;
-    if (totalQuestionsPlanned === 0) {
-      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।');
+    if (totalQuestionsPlanned === 0 && !customPrompt.trim()) {
+      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা অথবা কাস্টম চাহিদা লিখুন।');
       return;
     }
     setError('');
@@ -903,8 +996,8 @@ export function QuestionGeneratorView({
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
     if (!requireProForGeneration()) return;
-    if (totalQuestionsPlanned === 0) {
-      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা নির্ধারণ করুন।');
+    if (totalQuestionsPlanned === 0 && !customPrompt.trim()) {
+      setError('কমপক্ষে ১টি প্রশ্ন সংখ্যা অথবা কাস্টম চাহিদা লিখুন।');
       return;
     }
     if (totalQuestionsPlanned > 105) {
@@ -924,7 +1017,7 @@ export function QuestionGeneratorView({
 
     const apiBase = resolveQuestionApiBase();
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 35000);
 
     try {
       const res = await fetch(`${apiBase}/api/generate-questions`, {
@@ -957,11 +1050,13 @@ export function QuestionGeneratorView({
           includeAnswerKey,
           difficulty,
           duration: duration.trim(),
+          customPrompt: customPrompt.trim() || undefined,
+          fullMarksOverride: fullMarksOverrideNum,
+          answerCounts: Object.keys(plannedAnswerCounts).length > 0 ? plannedAnswerCounts : undefined,
         }),
       });
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json') || !res.ok) {
-        // Seamlessly generate complete board-standard question paper locally without blocking errors
         buildAndApplyLocalPaper(
           'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
         );
@@ -991,14 +1086,14 @@ export function QuestionGeneratorView({
         includeAnswerKey,
         layoutMode,
         sectionOrder: ord,
+        fullMarksOverride: fullMarksOverrideNum ?? rawPaper.fullMarksOverride,
         pageBreakBeforeSection:
           layoutMode.includes('2p') && hasWritten && hasMcq ? 'mcq' : '',
       };
       setPaper(nextPaper);
       applySmartLayoutDefaults(nextPaper);
-      setStatusMsg('AI প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক ক্রমিকে সাজানো হয়েছে!');
+      setStatusMsg('Google Gemini দিয়ে আপনার চাহিদা অনুযায়ী প্রশ্নপত্র তৈরি হয়েছে!');
     } catch {
-      // Seamless automatic generation for offline/mobile/static/timeout environments
       buildAndApplyLocalPaper(
         'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
       );
@@ -1037,7 +1132,7 @@ export function QuestionGeneratorView({
         subjectCode: subjectCode.trim() || undefined,
         footerNote: footerNote.trim() || undefined,
         includeAnswerKey,
-        totalMarks: paper.questions.reduce((s, q) => s + (q.marks || 1), 0),
+        totalMarks: paperTotalMarks,
         savedAt: new Date().toISOString(),
       };
       const savedId = (await onSavePaper(enriched)) || enriched.id;
@@ -1073,7 +1168,7 @@ export function QuestionGeneratorView({
         paper: {
           ...paper,
           layoutMode,
-          totalMarks: paper.questions.reduce((s, q) => s + (q.marks || 1), 0),
+          totalMarks: paperTotalMarks,
         },
         layoutMode,
         columnLayout,
@@ -1248,7 +1343,7 @@ export function QuestionGeneratorView({
 
   function updateSectionMeta(
     sec: QuestionSectionType,
-    patch: { title?: string; instruction?: string; columns?: 1 | 2 }
+    patch: { title?: string; instruction?: string; columns?: 1 | 2; answerCount?: number; sectionMarks?: number }
   ) {
     if (!paper) return;
     commitPaperUpdate({
@@ -1289,10 +1384,24 @@ export function QuestionGeneratorView({
     [paper]
   );
 
-  const paperTotalMarks = useMemo(
-    () => paper?.questions.reduce((s, q) => s + (q.marks || 1), 0) || 0,
-    [paper]
-  );
+  const paperTotalMarks = useMemo(() => {
+    if (!paper) return 0;
+    if (typeof paper.fullMarksOverride === 'number' && paper.fullMarksOverride > 0) {
+      return paper.fullMarksOverride;
+    }
+    const sum = activeSections.reduce((acc, sec) => {
+      const meta = paper.sectionMeta?.[sec.type];
+      if (typeof meta?.sectionMarks === 'number' && meta.sectionMarks > 0) {
+        return acc + meta.sectionMarks;
+      }
+      const ans = meta?.answerCount;
+      if (typeof ans === 'number' && ans > 0 && ans < sec.questions.length) {
+        return acc + sec.questions.slice(0, ans).reduce((s, q) => s + (q.marks || 1), 0);
+      }
+      return acc + sec.questions.reduce((s, q) => s + (q.marks || 1), 0);
+    }, 0);
+    return Number(sum.toFixed(2));
+  }, [paper, activeSections]);
 
   const estimatedPages = useMemo(
     () => (paper ? estimateA4Pages(paper, fontSizePt, marginMm, layoutMode) : 0),
@@ -1329,7 +1438,7 @@ export function QuestionGeneratorView({
     'w-full min-h-[40px] rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600';
 
   const miniNumCls =
-    'w-full min-h-[36px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-2 text-sm font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-blue-600';
+    'w-full min-h-[34px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-0.5 text-xs font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-blue-600';
 
   function renderBoardQuestion(
     q: GeneratedQuestion,
@@ -1415,7 +1524,7 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Plain unboxed উদ্দীপক (stem) — zero border, zero shaded background! */}
+        {/* Plain unboxed উদ্দীপক (stem) — refined hanging indent separates serial cleanly */}
         {(hasStem || (editMode && (q.type === 'creative' || q.mcqSubType === 'context'))) && (
           <div className="whitespace-pre-line text-black">
             {editMode ? (
@@ -1426,15 +1535,15 @@ export function QuestionGeneratorView({
                 onChange={(e) => updateQuestionByGlobalNum(q.number, { stem: e.target.value })}
                 className="w-full bg-white border border-dashed border-amber-600 p-1 text-inherit rounded-sm mb-1"
               />
+            ) : serialOnStem ? (
+              <div className="flex items-start">
+                <span className="font-bold tabular-nums shrink-0 min-w-[1.85em] text-right mr-1.5">
+                  {toBengaliDigits(displayNum)}।
+                </span>
+                <p className="min-w-0 flex-1 font-normal break-words">{q.stem}</p>
+              </div>
             ) : (
-              <p className={isMcq ? 'font-bold' : 'font-normal'}>
-                {serialOnStem && (
-                  <span className="font-bold tabular-nums mr-1">
-                    {toBengaliDigits(displayNum)}।
-                  </span>
-                )}
-                {q.stem}
-              </p>
+              <p className={isMcq ? 'font-bold pl-[2.1em]' : 'font-normal'}>{q.stem}</p>
             )}
           </div>
         )}
@@ -1498,11 +1607,11 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Question Header Row — right-aligned bracketless mark */}
+        {/* Question Header Row — refined hanging indent + right-aligned bracketless mark */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-1 min-w-0 flex-1">
+          <div className={`flex items-start min-w-0 flex-1 ${serialOnStem && !editMode ? 'pl-[calc(1.85em+0.375rem)]' : ''}`}>
             {!serialOnStem && (
-              <span className="font-bold tabular-nums shrink-0">
+              <span className="font-bold tabular-nums shrink-0 min-w-[1.85em] text-right mr-1.5">
                 {toBengaliDigits(displayNum)}।
               </span>
             )}
@@ -1519,7 +1628,7 @@ export function QuestionGeneratorView({
                   {qLines[0] || q.question}
                 </p>
                 {qLines.slice(1).map((line, i) => (
-                  <p key={i} className="pl-2 text-black break-words">
+                  <p key={i} className="text-black break-words">
                     {line}
                   </p>
                 ))}
@@ -1559,7 +1668,7 @@ export function QuestionGeneratorView({
 
         {/* Compact borderless MCQ Options */}
         {isMcq && q.options && (
-          <div className={`grid ${optGrid} gap-x-2 pl-3 text-[0.95em]`}>
+          <div className={`grid ${optGrid} gap-x-2 pl-[calc(1.85em+0.375rem)] text-[0.95em]`}>
             {q.options.map((opt, idx) => {
               const isCorrect = opt.trim() === q.answer.trim();
               return (
@@ -1579,7 +1688,7 @@ export function QuestionGeneratorView({
                       className="mt-0.5 accent-blue-700 shrink-0"
                     />
                   )}
-                  <span className="font-semibold shrink-0">{BANG_OPT[idx] || idx + 1}.</span>
+                  <span className="font-semibold shrink-0 min-w-[1.2em]">{BANG_OPT[idx] || idx + 1}.</span>
                   {editMode ? (
                     <input
                       type="text"
@@ -1596,7 +1705,7 @@ export function QuestionGeneratorView({
                       className="w-full bg-white border border-dashed border-amber-600 px-1 text-inherit rounded-sm"
                     />
                   ) : (
-                    <span className="break-words">
+                    <span className="min-w-0 flex-1 break-words">
                       {opt}
                       {showAnswers && isCorrect ? ' ✓' : ''}
                     </span>
@@ -1607,9 +1716,9 @@ export function QuestionGeneratorView({
           </div>
         )}
 
-        {/* Creative / Descriptive / Diagram Sub-Questions with pure right-aligned bracketless marks */}
+        {/* Creative / Descriptive / Diagram Sub-Questions with hanging indent & right-aligned bracketless marks */}
         {hasSubs && q.subQuestions && (
-          <div className="pl-3 text-black">
+          <div className="pl-[calc(1.85em+0.375rem)] text-black">
             {q.subQuestions.map((rawSq, idx) => {
               if (editMode) {
                 return (
@@ -1639,9 +1748,15 @@ export function QuestionGeneratorView({
                 );
               }
               const { text, mark } = extractTrailingMark(rawSq);
+              const { serial, rest } = splitLeadingSerial(text);
               return (
                 <div key={idx} className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 flex-1 break-words">{text}</p>
+                  <div className="flex items-start min-w-0 flex-1">
+                    {serial && (
+                      <span className="font-semibold shrink-0 min-w-[1.35em] mr-1">{serial}</span>
+                    )}
+                    <p className="min-w-0 flex-1 break-words">{rest}</p>
+                  </div>
                   {mark && (
                     <span className="font-bold tabular-nums text-black shrink-0 text-right min-w-[18px]">
                       {formatCleanMark(mark)}
@@ -1704,65 +1819,12 @@ export function QuestionGeneratorView({
         <div className="no-print lg:col-span-4 space-y-4">
           <form
             onSubmit={handleGenerate}
-            className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4 sm:p-5 space-y-3"
+            className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-3.5 sm:p-4 space-y-2.5"
           >
-            {/* Institution / Board / Exam */}
-            <div>
-              <label className="block text-xs font-semibold mb-1">
-                প্রতিষ্ঠানের নাম (ঐচ্ছিক শিরোনাম ও ফোল্ডার)
-              </label>
-              <input
-                type="text"
-                value={institutionHeader}
-                onChange={(e) => setInstitutionHeader(e.target.value)}
-                list="saved-folder-names"
-                placeholder="যেমন: রাজশাহী কলেজিয়েট স্কুল / পদ্মা কোচিং"
-                maxLength={160}
-                className={inputCls}
-              />
-              <datalist id="saved-folder-names">
-                {folders.map((f) => (
-                  <option key={f.id} value={f.name} />
-                ))}
-              </datalist>
-            </div>
-
+            {/* Always-visible core compact inputs */}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-semibold mb-1">শিক্ষা বোর্ড মান</label>
-                <select
-                  value={boardName}
-                  onChange={(e) => setBoardName(e.target.value)}
-                  className={inputCls}
-                >
-                  {BOARD_NAMES.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">পরীক্ষার নাম</label>
-                <input
-                  type="text"
-                  value={examName}
-                  onChange={(e) => setExamName(e.target.value)}
-                  list="exam-type-options"
-                  placeholder="মডেল টেস্ট"
-                  className={inputCls}
-                />
-                <datalist id="exam-type-options">
-                  {EXAM_TYPES.map((t) => (
-                    <option key={t} value={t} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2">
-                <label className="block text-xs font-semibold mb-1">শ্রেণি</label>
+                <label className="block text-[11px] font-semibold mb-1">শ্রেণি</label>
                 <select
                   value={classLevel}
                   onChange={(e) => setClassLevel(e.target.value)}
@@ -1776,57 +1838,32 @@ export function QuestionGeneratorView({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">সাল</label>
-                <input
-                  type="text"
-                  value={examYear}
-                  onChange={(e) => setExamYear(e.target.value)}
-                  placeholder="২০২৬"
-                  maxLength={10}
-                  className={`${inputCls} tabular-nums text-center`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2">
-                <label className="block text-xs font-semibold mb-1">বিষয় *</label>
+                <label className="block text-[11px] font-semibold mb-1">বিষয় *</label>
                 <input
                   type="text"
                   required
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="গণিত, পদার্থবিজ্ঞান, বাংলা..."
+                  placeholder="গণিত, বাংলা, ইংরেজি..."
                   className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">কোড</label>
-                <input
-                  type="text"
-                  value={subjectCode}
-                  onChange={(e) => setSubjectCode(e.target.value)}
-                  placeholder="১০৯"
-                  maxLength={12}
-                  className={`${inputCls} tabular-nums text-center`}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2">
-                <label className="block text-xs font-semibold mb-1">অধ্যায় / টপিক *</label>
+                <label className="block text-[11px] font-semibold mb-1">অধ্যায় / টপিক *</label>
                 <input
                   type="text"
                   required
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  placeholder="ত্রিকোণমিতি, গতিবিদ্যা, সমাস"
+                  placeholder="ত্রিকোণমিতি, সমাস, Tense"
                   className={inputCls}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">কাঠিন্য</label>
+                <label className="block text-[11px] font-semibold mb-1">কাঠিন্য</label>
                 <select
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value)}
@@ -1839,323 +1876,538 @@ export function QuestionGeneratorView({
               </div>
             </div>
 
-            {/* Paper Size & Column Layout Selector (5 Modes incl. A3 Booklet) */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold">কাগজের সাইজ ও কলাম লেআউট</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {PAPER_LAYOUT_OPTIONS.map((opt) => {
-                  const active = layoutMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSelectLayoutMode(opt.id)}
-                      className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
-                        opt.isA3 ? 'col-span-2' : ''
-                      } ${
-                        active
-                          ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100'
-                          : 'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0D1626] hover:border-blue-400'
-                      }`}
-                    >
-                      <span className="block text-[11px] font-bold leading-tight">{opt.label}</span>
-                      <span className="block text-[9.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
-                        {opt.desc}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Flexible Duration Input + Quick Chips */}
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold">সময়</label>
-              <input
-                type="text"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                placeholder="যেমন: ৪০ মিনিট, ১ ঘণ্টা ৩০ মিনিট, ৩ ঘণ্টা"
-                className={inputCls}
+            {/* Freeform Custom Requirement → Google Gemini Server */}
+            <div>
+              <label className="block text-[11px] font-semibold mb-1">
+                কাস্টম প্রশ্নের চাহিদা (ঐচ্ছিক · Google Gemini)
+              </label>
+              <textarea
+                rows={2}
+                value={customPrompt}
+                onChange={(e) => setCustomPrompt(e.target.value)}
+                maxLength={1500}
+                placeholder="যেকোনো নির্দেশনা লিখুন — যেমন: ৩টি সৃজনশীল থেকে ২টির উত্তর (২০), ১০টি শূন্যস্থান ক্লু-বক্সসহ, বা English Grammar টেস্ট..."
+                className="w-full rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-3 py-2 text-xs leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
-              <div className="flex flex-wrap gap-1 pt-0.5">
-                {DURATION_CHIPS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setDuration(d)}
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
-                      duration === d
-                        ? 'border-blue-700 bg-blue-600 text-white'
-                        : 'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0D1626] text-slate-600 dark:text-slate-300 hover:border-blue-500'
-                    }`}
-                  >
-                    {d}
-                  </button>
-                ))}
+            </div>
+
+            {/* Duration = ONLY 2 fields: ঘণ্টা & মিনিট */}
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">সময় · ঘণ্টা</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={durationHours}
+                  onChange={(e) => setDurationHours(e.target.value)}
+                  placeholder="0"
+                  className={`${inputCls} tabular-nums text-center`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">সময় · মিনিট</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(e.target.value)}
+                  placeholder="30"
+                  className={`${inputCls} tabular-nums text-center`}
+                />
               </div>
             </div>
 
-            {/* Smart Flexible Question Breakdown & Marks Builder */}
-            <div className="rounded-xl bg-slate-50 dark:bg-[#0F1817] border border-slate-200 dark:border-[#223330] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            {/* Collapsible 1: Institution / Board / Exam Info */}
+            <div className="rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenPanel(openPanel === 'meta' ? null : 'meta')}
+                className="w-full min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-[#0F1817] flex items-center justify-between gap-2 text-left"
+              >
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  প্রতিষ্ঠান, বোর্ড ও পরীক্ষার তথ্য
+                </span>
+                <span className="inline-flex items-center gap-1.5 shrink-0 text-[10.5px] font-semibold text-blue-700 dark:text-blue-300">
+                  <span className="max-w-[115px] truncate">
+                    {institutionHeader.trim() || examName.trim() || boardName}
+                  </span>
+                  {openPanel === 'meta' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </button>
+              {openPanel === 'meta' && (
+                <div className="p-3 space-y-2 border-t border-slate-200 dark:border-[#223330]">
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-1">
+                      প্রতিষ্ঠানের নাম (শিরোনাম ও ফোল্ডার)
+                    </label>
+                    <input
+                      type="text"
+                      value={institutionHeader}
+                      onChange={(e) => setInstitutionHeader(e.target.value)}
+                      list="saved-folder-names"
+                      placeholder="যেমন: রাজশাহী কলেজিয়েট স্কুল"
+                      maxLength={160}
+                      className={inputCls}
+                    />
+                    <datalist id="saved-folder-names">
+                      {folders.map((f) => (
+                        <option key={f.id} value={f.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">শিক্ষা বোর্ড মান</label>
+                      <select
+                        value={boardName}
+                        onChange={(e) => setBoardName(e.target.value)}
+                        className={inputCls}
+                      >
+                        {BOARD_NAMES.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">পরীক্ষার নাম</label>
+                      <input
+                        type="text"
+                        value={examName}
+                        onChange={(e) => setExamName(e.target.value)}
+                        list="exam-type-options"
+                        placeholder="মডেল টেস্ট"
+                        className={inputCls}
+                      />
+                      <datalist id="exam-type-options">
+                        {EXAM_TYPES.map((t) => (
+                          <option key={t} value={t} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">সাল</label>
+                      <input
+                        type="text"
+                        value={examYear}
+                        onChange={(e) => setExamYear(e.target.value)}
+                        placeholder="২০২৬"
+                        maxLength={10}
+                        className={`${inputCls} tabular-nums text-center`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold mb-1">বিষয় কোড</label>
+                      <input
+                        type="text"
+                        value={subjectCode}
+                        onChange={(e) => setSubjectCode(e.target.value)}
+                        placeholder="১০৯"
+                        maxLength={12}
+                        className={`${inputCls} tabular-nums text-center`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Collapsible 2: Paper Size & Column Layout (Single Line Dropdown) */}
+            <div className="rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenPanel(openPanel === 'layout' ? null : 'layout')}
+                className="w-full min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-[#0F1817] flex items-center justify-between gap-2 text-left"
+              >
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  কাগজের সাইজ ও কলাম লেআউট
+                </span>
+                <span className="inline-flex items-center gap-1.5 shrink-0 text-[10.5px] font-bold text-blue-700 dark:text-blue-300">
+                  <span>{activeLayoutMeta.shortLabel}</span>
+                  {openPanel === 'layout' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </button>
+              {openPanel === 'layout' && (
+                <div className="p-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200 dark:border-[#223330]">
+                  {PAPER_LAYOUT_OPTIONS.map((opt) => {
+                    const active = layoutMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          handleSelectLayoutMode(opt.id);
+                          setOpenPanel(null);
+                        }}
+                        className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
+                          opt.isA3 ? 'col-span-2' : ''
+                        } ${
+                          active
+                            ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100'
+                            : 'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0D1626] hover:border-blue-400'
+                        }`}
+                      >
+                        <span className="block text-[11px] font-bold leading-tight">{opt.label}</span>
+                        <span className="block text-[9.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Collapsible 3: Flexible Question Breakdown & Marks ("answer X of Y", custom full marks) */}
+            <div className="rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenPanel(openPanel === 'marks' ? null : 'marks')}
+                className="w-full min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-[#0F1817] flex items-center justify-between gap-2 text-left"
+              >
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                   বিভাগ ও মান বিন্যাস
                 </span>
-                <span className="text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
-                  {toBengaliDigits(totalQuestionsPlanned)} প্রশ্ন · পূর্ণমান {toBengaliDigits(totalMarksPlanned)}
+                <span className="inline-flex items-center gap-1.5 shrink-0 text-[10.5px] font-bold tabular-nums text-blue-700 dark:text-blue-300">
+                  <span>
+                    {toBengaliDigits(totalQuestionsPlanned)} প্রশ্ন · মান {toBengaliDigits(totalMarksPlanned)}
+                  </span>
+                  {openPanel === 'marks' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </span>
-              </div>
+              </button>
+              {openPanel === 'marks' && (
+                <div className="p-3 space-y-2.5 border-t border-slate-200 dark:border-[#223330]">
+                  {/* Quick Mark Presets */}
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { id: 'marks_20', label: '২০' },
+                        { id: 'marks_30_mcq', label: '৩০ MCQ' },
+                        { id: 'marks_50', label: '৫০' },
+                        { id: 'marks_100_mixed', label: '১০০ (A3)' },
+                        { id: 'marks_100_desc', label: '১০০ বর্ণনা' },
+                        { id: 'marks_100_mcq', label: '১০০ MCQ' },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyPreset(p.id)}
+                        className="px-2 py-1 rounded-md border border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#0D1626] hover:border-blue-600 text-[10.5px] font-semibold transition-colors"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
 
-              {/* Quick Mark Presets */}
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    { id: 'marks_20', label: '২০ মার্ক' },
-                    { id: 'marks_30_mcq', label: '৩০ MCQ' },
-                    { id: 'marks_50', label: '৫০ মার্ক' },
-                    { id: 'marks_100_mixed', label: '১০০ মিশ্র (A3)' },
-                    { id: 'marks_100_desc', label: '১০০ বর্ণনামূলক' },
-                    { id: 'marks_100_mcq', label: '১০০ MCQ' },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPreset(p.id)}
-                    className={`px-2 py-1 rounded-md border text-[10.5px] font-semibold transition-colors ${
-                      (p.id === 'marks_50' && totalMarksPlanned === 50) ||
-                      (p.id === 'marks_100_mixed' && totalMarksPlanned === 100 && cqCount > 0)
-                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200'
-                        : 'border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#0D1626] hover:border-blue-600'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+                  {/* Per-type Printed / Answer-Any / Per-Mark / Effective Total */}
+                  <div className="space-y-1.5 text-[10.5px]">
+                    <div className="grid grid-cols-[1fr_42px_42px_44px_34px] gap-1 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                      <span>ধরন</span>
+                      <span className="text-center">প্রশ্ন</span>
+                      <span className="text-center">উত্তর</span>
+                      <span className="text-center">মান</span>
+                      <span className="text-right">মোট</span>
+                    </div>
 
-              {/* Per-type Count × Marks Rows */}
-              <div className="space-y-1.5 text-[11px]">
-                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">
-                  <span>প্রশ্নের ধরন</span>
-                  <span className="text-center">সংখ্যা</span>
-                  <span className="text-center">× মান</span>
-                  <span className="text-right">মোট</span>
-                </div>
-
-                {/* Creative */}
-                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
-                  <span className="font-semibold">সৃজনশীল</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={12}
-                    value={cqCount}
-                    onChange={(e) => setCqCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={cqMarks}
-                    onChange={(e) => setCqMarks(Math.max(1, Number(e.target.value) || 10))}
-                    className={miniNumCls}
-                  />
-                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(cqCount * cqMarks)}</span>
-                </div>
-
-                {/* Short */}
-                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
-                  <span className="font-semibold">সংক্ষিপ্ত</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={shortCount}
-                    onChange={(e) => setShortCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                  <input
-                    type="number"
-                    step="0.5"
-                    min={0.5}
-                    max={20}
-                    value={shortMarks}
-                    onChange={(e) => setShortMarks(Math.max(0.5, Number(e.target.value) || 2))}
-                    className={miniNumCls}
-                  />
-                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(shortCount * shortMarks)}</span>
-                </div>
-
-                {/* Descriptive */}
-                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
-                  <span className="font-semibold">বর্ণনামূলক</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={20}
-                    value={descriptiveCount}
-                    onChange={(e) => setDescriptiveCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={descriptiveMarks}
-                    onChange={(e) => setDescriptiveMarks(Math.max(1, Number(e.target.value) || 10))}
-                    className={miniNumCls}
-                  />
-                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(descriptiveCount * descriptiveMarks)}</span>
-                </div>
-
-                {/* Diagram (optional) */}
-                <div className="grid grid-cols-[1fr_54px_54px_42px] gap-1.5 items-center">
-                  <span className="font-semibold text-slate-600 dark:text-slate-300">চিত্রভিত্তিক</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={8}
-                    value={diagramCount}
-                    onChange={(e) => setDiagramCount(Math.max(0, Number(e.target.value) || 0))}
-                    className={miniNumCls}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={diagramMarks}
-                    onChange={(e) => setDiagramMarks(Math.max(1, Number(e.target.value) || 5))}
-                    className={miniNumCls}
-                  />
-                  <span className="text-right font-bold tabular-nums">{toBengaliDigits(diagramCount * diagramMarks)}</span>
-                </div>
-
-                {/* MCQ marks row */}
-                <div className="pt-1 border-t border-slate-200/80 dark:border-[#223330] space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold">বহুনির্বাচনি (MCQ) · প্রতি মান:</span>
-                    <div className="flex items-center gap-1.5">
+                    {/* Creative */}
+                    <div className="grid grid-cols-[1fr_42px_42px_44px_34px] gap-1 items-center">
+                      <span className="font-semibold truncate">সৃজনশীল</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={15}
+                        value={cqCount}
+                        onChange={(e) => setCqCount(Math.max(0, Number(e.target.value) || 0))}
+                        className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={cqCount || 15}
+                        value={cqAnswerCount}
+                        placeholder="সব"
+                        onChange={(e) => setCqAnswerCount(e.target.value)}
+                        className={miniNumCls}
+                      />
                       <input
                         type="number"
                         step="0.5"
                         min={0.5}
-                        max={10}
-                        value={mcqMarks}
-                        onChange={(e) => setMcqMarks(Math.max(0.5, Number(e.target.value) || 1))}
-                        className="w-12 min-h-[30px] rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-1 text-xs font-bold tabular-nums text-center"
-                      />
-                      <span className="text-right font-bold tabular-nums min-w-[34px]">
-                        = {toBengaliDigits(Number((totalMcqPlanned * mcqMarks).toFixed(2)))}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <div>
-                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">সাধারণ</label>
-                      <input
-                        type="number"
-                        min={0}
                         max={100}
-                        value={simpleMcqCount}
-                        onChange={(e) => setSimpleMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        value={cqMarks}
+                        onChange={(e) => setCqMarks(Math.max(0.5, Number(e.target.value) || 1))}
                         className={miniNumCls}
                       />
+                      <span className="text-right font-bold tabular-nums">{toBengaliDigits(effectiveCqMarks)}</span>
                     </div>
-                    <div>
-                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">বহুপদী</label>
+
+                    {/* Short */}
+                    <div className="grid grid-cols-[1fr_42px_42px_44px_34px] gap-1 items-center">
+                      <span className="font-semibold truncate">সংক্ষিপ্ত</span>
                       <input
                         type="number"
                         min={0}
                         max={30}
-                        value={multiMcqCount}
-                        onChange={(e) => setMultiMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        value={shortCount}
+                        onChange={(e) => setShortCount(Math.max(0, Number(e.target.value) || 0))}
                         className={miniNumCls}
                       />
+                      <input
+                        type="number"
+                        min={0}
+                        max={shortCount || 30}
+                        value={shortAnswerCount}
+                        placeholder="সব"
+                        onChange={(e) => setShortAnswerCount(e.target.value)}
+                        className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0.5}
+                        max={50}
+                        value={shortMarks}
+                        onChange={(e) => setShortMarks(Math.max(0.5, Number(e.target.value) || 1))}
+                        className={miniNumCls}
+                      />
+                      <span className="text-right font-bold tabular-nums">{toBengaliDigits(effectiveShortMarks)}</span>
                     </div>
-                    <div>
-                      <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">অভিন্ন তথ্য</label>
+
+                    {/* Descriptive */}
+                    <div className="grid grid-cols-[1fr_42px_42px_44px_34px] gap-1 items-center">
+                      <span className="font-semibold truncate">বর্ণনামূলক</span>
                       <input
                         type="number"
                         min={0}
                         max={20}
-                        value={contextMcqCount}
-                        onChange={(e) => setContextMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                        value={descriptiveCount}
+                        onChange={(e) => setDescriptiveCount(Math.max(0, Number(e.target.value) || 0))}
                         className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={descriptiveCount || 20}
+                        value={descriptiveAnswerCount}
+                        placeholder="সব"
+                        onChange={(e) => setDescriptiveAnswerCount(e.target.value)}
+                        className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0.5}
+                        max={100}
+                        value={descriptiveMarks}
+                        onChange={(e) => setDescriptiveMarks(Math.max(0.5, Number(e.target.value) || 1))}
+                        className={miniNumCls}
+                      />
+                      <span className="text-right font-bold tabular-nums">{toBengaliDigits(effectiveDescMarks)}</span>
+                    </div>
+
+                    {/* Diagram */}
+                    <div className="grid grid-cols-[1fr_42px_42px_44px_34px] gap-1 items-center">
+                      <span className="font-semibold text-slate-600 dark:text-slate-300 truncate">চিত্র</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        value={diagramCount}
+                        onChange={(e) => setDiagramCount(Math.max(0, Number(e.target.value) || 0))}
+                        className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={diagramCount || 10}
+                        value={diagramAnswerCount}
+                        placeholder="সব"
+                        onChange={(e) => setDiagramAnswerCount(e.target.value)}
+                        className={miniNumCls}
+                      />
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0.5}
+                        max={50}
+                        value={diagramMarks}
+                        onChange={(e) => setDiagramMarks(Math.max(0.5, Number(e.target.value) || 1))}
+                        className={miniNumCls}
+                      />
+                      <span className="text-right font-bold tabular-nums">{toBengaliDigits(effectiveDiagMarks)}</span>
+                    </div>
+
+                    {/* MCQ marks row */}
+                    <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#223330] space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className="font-semibold">MCQ (উত্তর/মান):</span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            max={totalMcqPlanned || 100}
+                            value={mcqAnswerCount}
+                            placeholder="সব"
+                            onChange={(e) => setMcqAnswerCount(e.target.value)}
+                            className="w-11 min-h-[28px] rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-1 text-xs font-bold tabular-nums text-center"
+                          />
+                          <span>×</span>
+                          <input
+                            type="number"
+                            step="0.25"
+                            min={0.25}
+                            max={20}
+                            value={mcqMarks}
+                            onChange={(e) => setMcqMarks(Math.max(0.25, Number(e.target.value) || 1))}
+                            className="w-12 min-h-[28px] rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-1 text-xs font-bold tabular-nums text-center"
+                          />
+                          <span className="font-bold tabular-nums min-w-[28px] text-right">
+                            ={toBengaliDigits(Number(effectiveMcqMarks.toFixed(2)))}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div>
+                          <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">সাধারণ</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={simpleMcqCount}
+                            onChange={(e) => setSimpleMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                            className={miniNumCls}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">বহুপদী</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={30}
+                            value={multiMcqCount}
+                            onChange={(e) => setMultiMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                            className={miniNumCls}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9.5px] font-semibold text-slate-500 mb-0.5">অভিন্ন তথ্য</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            value={contextMcqCount}
+                            onChange={(e) => setContextMcqCount(Math.max(0, Number(e.target.value) || 0))}
+                            className={miniNumCls}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Optional Custom Full Marks Override */}
+                    <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#223330] flex items-center justify-between gap-2">
+                      <label className="text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">
+                        পূর্ণমান (ইচ্ছেমতো)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={1}
+                        max={500}
+                        value={fullMarksOverride}
+                        onChange={(e) => setFullMarksOverride(e.target.value)}
+                        placeholder={`${computedTotalMarksPlanned}`}
+                        className="w-20 min-h-[30px] rounded-lg border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0D1626] px-2 text-xs font-bold tabular-nums text-center"
                       />
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
+            </div>
 
-              {/* Section Order Control */}
-              <div className="pt-1 border-t border-slate-200/80 dark:border-[#223330] space-y-1">
-                <p className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400">
-                  বিভাগের ক্রম (প্রতিটির ক্রমিক ১ থেকে শুরু):
-                </p>
-                <div className="grid grid-cols-2 gap-1">
-                  {sectionOrder.map((sec, idx) => (
-                    <div
-                      key={sec}
-                      className="flex items-center justify-between gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#131E1C] text-[10.5px] font-semibold"
-                    >
-                      <span className="truncate">
-                        {toBengaliDigits(idx + 1)}.{' '}
-                        {sec === 'mcq'
-                          ? 'বহুনির্বাচনি'
-                          : sec === 'creative'
-                          ? 'সৃজনশীল'
-                          : sec === 'short'
-                          ? 'সংক্ষিপ্ত'
-                          : sec === 'descriptive'
-                          ? 'বর্ণনামূলক'
-                          : 'চিত্রভিত্তিক'}
-                      </span>
-                      <span className="inline-flex shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveSectionInOrder(sec, -1, false)}
-                          className="p-0.5 hover:bg-slate-100 dark:hover:bg-[#1D2D2A] rounded disabled:opacity-30"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === sectionOrder.length - 1}
-                          onClick={() => moveSectionInOrder(sec, 1, false)}
-                          className="p-0.5 hover:bg-slate-100 dark:hover:bg-[#1D2D2A] rounded disabled:opacity-30"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                      </span>
-                    </div>
-                  ))}
+            {/* Collapsible 4: Section Order & Answer Key */}
+            <div className="rounded-xl border border-slate-200 dark:border-[#223330] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setOpenPanel(openPanel === 'order' ? null : 'order')}
+                className="w-full min-h-[42px] px-3 py-2 bg-slate-50 dark:bg-[#0F1817] flex items-center justify-between gap-2 text-left"
+              >
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  বিভাগের ক্রম ও উত্তরমালা
+                </span>
+                <span className="inline-flex items-center gap-1.5 shrink-0 text-[10.5px] font-semibold text-blue-700 dark:text-blue-300">
+                  <span>{includeAnswerKey ? 'উত্তরসহ' : 'শুধু প্রশ্ন'}</span>
+                  {openPanel === 'order' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </span>
+              </button>
+              {openPanel === 'order' && (
+                <div className="p-3 space-y-2 border-t border-slate-200 dark:border-[#223330]">
+                  <div className="grid grid-cols-2 gap-1">
+                    {sectionOrder.map((sec, idx) => (
+                      <div
+                        key={sec}
+                        className="flex items-center justify-between gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-[#263A36] bg-white dark:bg-[#131E1C] text-[10.5px] font-semibold"
+                      >
+                        <span className="truncate">
+                          {toBengaliDigits(idx + 1)}.{' '}
+                          {sec === 'mcq'
+                            ? 'বহুনির্বাচনি'
+                            : sec === 'creative'
+                            ? 'সৃজনশীল'
+                            : sec === 'short'
+                            ? 'সংক্ষিপ্ত'
+                            : sec === 'descriptive'
+                            ? 'বর্ণনামূলক'
+                            : 'চিত্রভিত্তিক'}
+                        </span>
+                        <span className="inline-flex shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveSectionInOrder(sec, -1, false)}
+                            className="p-0.5 hover:bg-slate-100 dark:hover:bg-[#1D2D2A] rounded disabled:opacity-30"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === sectionOrder.length - 1}
+                            onClick={() => moveSectionInOrder(sec, 1, false)}
+                            className="p-0.5 hover:bg-slate-100 dark:hover:bg-[#1D2D2A] rounded disabled:opacity-30"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includeAnswerKey}
+                        onChange={(e) => setIncludeAnswerKey(e.target.checked)}
+                        className="rounded accent-blue-700"
+                      />
+                      উত্তরমালা সংযুক্ত
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={answerKeyNewPage}
+                        onChange={(e) => setAnswerKeyNewPage(e.target.checked)}
+                        className="rounded accent-blue-700"
+                      />
+                      উত্তর আলাদা পৃষ্ঠায়
+                    </label>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeAnswerKey}
-                    onChange={(e) => setIncludeAnswerKey(e.target.checked)}
-                    className="rounded accent-blue-700"
-                  />
-                  উত্তরমালা সংযুক্ত
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={answerKeyNewPage}
-                    onChange={(e) => setAnswerKeyNewPage(e.target.checked)}
-                    className="rounded accent-blue-700"
-                  />
-                  উত্তর আলাদা পৃষ্ঠায়
-                </label>
-              </div>
+              )}
             </div>
 
             {!hasProAccess && (
@@ -2732,7 +2984,7 @@ export function QuestionGeneratorView({
                                 setPaper({ ...paper, institutionHeader: e.target.value })
                               }
                               placeholder="প্রতিষ্ঠানের নাম"
-                              className="w-full text-center font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2"
+                              className="w-full text-center text-[1.45em] font-bold bg-amber-50/70 border border-dashed border-amber-600 px-2"
                             />
                             <input
                               type="text"
@@ -2744,7 +2996,7 @@ export function QuestionGeneratorView({
                         ) : (
                           <>
                             {paper.institutionHeader?.trim() && (
-                              <p className="text-[1.24em] font-bold tracking-tight text-black">
+                              <p className="text-[1.52em] sm:text-[1.68em] leading-tight font-bold tracking-tight text-black">
                                 {paper.institutionHeader.trim()}
                               </p>
                             )}
@@ -2802,7 +3054,31 @@ export function QuestionGeneratorView({
                         {paper.classLevel} · {paper.subject}
                         {paper.topic ? ` (${paper.topic})` : ''}
                       </span>
-                      <span>পূর্ণমান: {toBengaliDigits(paperTotalMarks)}</span>
+                      {editMode ? (
+                        <label className="inline-flex items-center gap-1">
+                          <span>পূর্ণমান:</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={1}
+                            max={500}
+                            value={paper.fullMarksOverride ?? ''}
+                            placeholder={String(paperTotalMarks)}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const num = Number(raw);
+                              setPaper({
+                                ...paper,
+                                fullMarksOverride:
+                                  raw && Number.isFinite(num) && num > 0 ? num : undefined,
+                              });
+                            }}
+                            className="w-16 bg-amber-50/70 border border-dashed border-amber-600 px-1 text-center tabular-nums"
+                          />
+                        </label>
+                      ) : (
+                        <span>পূর্ণমান: {toBengaliDigits(paperTotalMarks)}</span>
+                      )}
                     </div>
                   </div>
 
@@ -2840,9 +3116,12 @@ export function QuestionGeneratorView({
                       : meta?.columns || defaultColsForSection(sec.type, columnLayout);
                     const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
                     const secInst =
-                      meta?.instruction ?? defaultInstructionForSection(sec.type, sec.questions.length);
+                      meta?.instruction ??
+                      defaultInstructionForSection(sec.type, sec.questions.length, meta?.answerCount);
                     const marksExpr = formatSectionMarksExpression(
-                      sec.questions.map((q) => q.marks || 1)
+                      sec.questions.map((q) => q.marks || 1),
+                      meta?.answerCount,
+                      meta?.sectionMarks
                     );
                     const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
                     const hasPageBreak =
@@ -2869,7 +3148,7 @@ export function QuestionGeneratorView({
                             {editMode ? (
                               <div className="space-y-1 text-[11px] p-1.5 rounded border border-dashed border-amber-500 bg-amber-50/40 text-left">
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                  <div className="flex items-center gap-1 flex-1 min-w-[180px]">
+                                  <div className="flex flex-wrap items-center gap-1 flex-1 min-w-[200px]">
                                     <span className="font-bold shrink-0">{deptLabel} :</span>
                                     <input
                                       type="text"
@@ -2877,11 +3156,45 @@ export function QuestionGeneratorView({
                                       onChange={(e) =>
                                         updateSectionMeta(sec.type, { title: e.target.value })
                                       }
-                                      className="flex-1 bg-white border border-amber-500 rounded px-1.5 py-0.5 font-bold"
+                                      className="flex-1 min-w-[110px] bg-white border border-amber-500 rounded px-1.5 py-0.5 font-bold"
                                     />
-                                    <span className="font-bold tabular-nums shrink-0">
-                                      মান: {marksExpr}
-                                    </span>
+                                    <label className="inline-flex items-center gap-0.5 text-[10px] font-bold shrink-0">
+                                      উত্তর:
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={sec.questions.length}
+                                        value={meta?.answerCount ?? ''}
+                                        placeholder="সব"
+                                        onChange={(e) => {
+                                          const v = Math.floor(Number(e.target.value));
+                                          updateSectionMeta(sec.type, {
+                                            answerCount:
+                                              e.target.value && v > 0 && v < sec.questions.length
+                                                ? v
+                                                : undefined,
+                                          });
+                                        }}
+                                        className="w-10 bg-white border border-amber-500 rounded px-1 py-0.5 text-center tabular-nums"
+                                      />
+                                    </label>
+                                    <label className="inline-flex items-center gap-0.5 text-[10px] font-bold shrink-0">
+                                      মান:
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        min={0}
+                                        value={meta?.sectionMarks ?? ''}
+                                        placeholder={marksExpr}
+                                        onChange={(e) => {
+                                          const v = Number(e.target.value);
+                                          updateSectionMeta(sec.type, {
+                                            sectionMarks: e.target.value && v > 0 ? v : undefined,
+                                          });
+                                        }}
+                                        className="w-12 bg-white border border-amber-500 rounded px-1 py-0.5 text-center tabular-nums"
+                                      />
+                                    </label>
                                   </div>
                                   <div className="no-print flex flex-wrap items-center gap-1">
                                     <button
