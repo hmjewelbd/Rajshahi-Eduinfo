@@ -6,11 +6,9 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
-  Globe,
   GraduationCap,
   LayoutGrid,
   List,
-  RefreshCw,
   Search,
   ShieldCheck,
   X,
@@ -74,18 +72,6 @@ function loadLiveCache(): LiveCachePayload | null {
   }
 }
 
-function formatSyncTimeBn(iso: string): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  const diffMin = Math.max(0, Math.floor((Date.now() - ms) / 60000));
-  if (diffMin < 1) return 'এইমাত্র আপডেট';
-  if (diffMin < 60) return `${toBengaliDigits(diffMin)} মিনিট আগে`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${toBengaliDigits(diffHr)} ঘণ্টা আগে`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${toBengaliDigits(diffDay)} দিন আগে`;
-}
-
 function mergeCirculars(base: AdmissionCircular[], patches: LiveAdmissionPatch[]): AdmissionCircular[] {
   if (!patches.length) return base;
   const byId = new Map<string, AdmissionCircular>();
@@ -143,6 +129,10 @@ function mergeCirculars(base: AdmissionCircular[], patches: LiveAdmissionPatch[]
           ? 'from-slate-800 to-cyan-800'
           : p.category === 'medical'
           ? 'from-rose-800 to-teal-800'
+          : p.category === 'rajshahi_school'
+          ? 'from-emerald-900 to-teal-700'
+          : p.category === 'madrasa'
+          ? 'from-green-900 to-emerald-700'
           : p.category === 'rajshahi_board'
           ? 'from-amber-700 to-orange-700'
           : 'from-[#0F3D5E] to-[#136F8A]',
@@ -292,66 +282,49 @@ export function AdmissionView({ onNotify }: Props) {
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedIds());
   const [selected, setSelected] = useState<EnrichedCircular | null>(null);
   const [liveData, setLiveData] = useState<LiveCachePayload | null>(() => loadLiveCache());
-  const [syncing, setSyncing] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const syncingRef = useRef(false);
   const lastCheckMsRef = useRef<number>(0);
 
-  const syncFromLiveWeb = useCallback(
-    async (force = false) => {
-      if (syncing) return;
-      setSyncing(true);
-      setSyncError(null);
-      lastCheckMsRef.current = Date.now();
+  // Silent background auto-update service (stays fully active with zero visible loading badges)
+  const syncFromLiveWeb = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    lastCheckMsRef.current = Date.now();
+    try {
+      const res = await fetch('/api/admissions/live', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        items?: LiveAdmissionPatch[];
+        sources?: LiveSourceLink[];
+        syncedAt?: string;
+      };
+      if (!data.ok) return;
+      const payload: LiveCachePayload = {
+        items: Array.isArray(data.items) ? data.items : [],
+        sources: Array.isArray(data.sources) ? data.sources : [],
+        syncedAt: data.syncedAt || new Date().toISOString(),
+      };
+      setLiveData(payload);
       try {
-        const res = await fetch(force ? '/api/admissions/live?force=1' : '/api/admissions/live', {
-          headers: { Accept: 'application/json' },
-        });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          items?: LiveAdmissionPatch[];
-          sources?: LiveSourceLink[];
-          syncedAt?: string;
-          error?: string;
-          throttled?: boolean;
-        };
-        if (!res.ok || !data.ok) {
-          setSyncError(data.error || 'লাইভ আপডেট এখন পাওয়া যায়নি।');
-          if (force) onNotify(data.error || 'লাইভ আপডেট এখন পাওয়া যায়নি।');
-          return;
-        }
-        const payload: LiveCachePayload = {
-          items: Array.isArray(data.items) ? data.items : [],
-          sources: Array.isArray(data.sources) ? data.sources : [],
-          syncedAt: data.syncedAt || new Date().toISOString(),
-        };
-        setLiveData(payload);
-        try {
-          localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify(payload));
-        } catch {
-          // ignore storage quota errors
-        }
-        if (force) {
-          onNotify(
-            data.throttled
-              ? 'সর্বশেষ যাচাইকৃত তথ্যই দেখানো হচ্ছে।'
-              : 'গুগল ও অফিসিয়াল ওয়েবসাইট থেকে ভর্তি তথ্য আপডেট হয়েছে!'
-          );
-        }
+        localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify(payload));
       } catch {
-        setSyncError('ইন্টারনেট বা সার্ভার সংযোগে সমস্যা — স্থানীয় তালিকা দেখানো হচ্ছে।');
-        if (force) onNotify('লাইভ আপডেট আনা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
-      } finally {
-        setSyncing(false);
+        // ignore storage quota errors
       }
-    },
-    [onNotify, syncing]
-  );
+    } catch {
+      // Silently keep verified local data active offline
+    } finally {
+      syncingRef.current = false;
+    }
+  }, []);
 
   // Automatic silent sync on mount + visibility return (after 30m) + hourly timer
   useEffect(() => {
     const cachedMs = liveData?.syncedAt ? Date.parse(liveData.syncedAt) : 0;
     if (!cachedMs || Date.now() - cachedMs > AUTO_RESYNC_MS) {
-      void syncFromLiveWeb(false);
+      void syncFromLiveWeb();
     }
 
     const onVisible = () => {
@@ -359,13 +332,13 @@ export function AdmissionView({ onNotify }: Props) {
         document.visibilityState === 'visible' &&
         Date.now() - lastCheckMsRef.current > AUTO_RESYNC_MS
       ) {
-        void syncFromLiveWeb(false);
+        void syncFromLiveWeb();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void syncFromLiveWeb(false);
+        void syncFromLiveWeb();
       }
     }, 60 * 60 * 1000);
 
@@ -439,32 +412,11 @@ export function AdmissionView({ onNotify }: Props) {
       <section className="rounded-3xl bg-gradient-to-br from-[#0F3D5E] via-[#135A7A] to-[#0B2A42] text-white p-5 sm:p-7 shadow-lg border border-cyan-500/20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
           <div className="space-y-1.5 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/12 border border-white/15 text-[11px] font-semibold text-cyan-100">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                অফিসিয়াল .ac.bd / .edu.bd / .gov.bd পোর্টাল
-              </div>
-              <button
-                type="button"
-                onClick={() => void syncFromLiveWeb(true)}
-                disabled={syncing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-300/35 text-[11px] font-semibold text-emerald-100 disabled:opacity-65"
-              >
-                <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
-                <span>
-                  {syncing
-                    ? 'গুগল থেকে আপডেট হচ্ছে...'
-                    : liveData?.syncedAt
-                    ? `লাইভ সিঙ্ক · ${formatSyncTimeBn(liveData.syncedAt)}`
-                    : 'লাইভ আপডেট করুন'}
-                </span>
-              </button>
-            </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-snug">
               ভর্তি ক্যালেন্ডার ও ফরম পূরণ ২০২৬–২৭
             </h1>
             <p className="text-xs sm:text-sm text-cyan-50/85 leading-relaxed">
-              সকল সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল ও রাজশাহীর শীর্ষ প্রতিষ্ঠানের এক-ক্লিক আবেদন, ফি ও পরীক্ষার তারিখ — গুগল ও অফিসিয়াল ওয়েবসাইট থেকে স্বয়ংক্রিয়ভাবে আপডেটেড।
+              সকল সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল ও রাজশাহীর সরকারি-বেসরকারি স্কুল, কলেজ ও মাদ্রাসার এক-ক্লিক আবেদন, ফি ও পরীক্ষার তারিখ।
             </p>
           </div>
 
@@ -774,47 +726,7 @@ export function AdmissionView({ onNotify }: Props) {
         </div>
       )}
 
-      {/* Live Grounded Web Sources & Subtle Authenticity Footnote */}
-      {liveData?.sources && liveData.sources.length > 0 && (
-        <div className="rounded-2xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-emerald-600" />
-              গুগল ও অফিসিয়াল ওয়েবসাইট সূত্র (সর্বশেষ যাচাইকৃত)
-            </p>
-            {liveData.syncedAt && (
-              <span className="text-[10px] text-slate-400">
-                {formatSyncTimeBn(liveData.syncedAt)}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {liveData.sources.map((src) => {
-              const safe = sanitizeExternalUrl(src.url);
-              if (!safe) return null;
-              return (
-                <a
-                  key={safe}
-                  href={safe}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] text-[10px] font-semibold text-[#0F3D5E] dark:text-cyan-300 hover:border-cyan-600/50 max-w-full truncate"
-                >
-                  <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                  <span className="truncate max-w-[200px]">{src.title || safe}</span>
-                </a>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {syncError && !liveData?.syncedAt && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300 text-center px-2">
-          {syncError}
-        </p>
-      )}
-
+      {/* Clean minimal authenticity footnote */}
       <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-relaxed px-2">
         সকল লিংক সরাসরি সংশ্লিষ্ট প্রতিষ্ঠানের অফিসিয়াল ওয়েবসাইটে নিয়ে যায়। চূড়ান্ত আবেদন বা পেমেন্টের আগে অবশ্যই মূল সার্কুলারের তারিখ ও ফি যাচাই করুন।
       </p>

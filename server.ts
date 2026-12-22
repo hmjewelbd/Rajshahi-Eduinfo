@@ -626,7 +626,7 @@ interface LiveAdmissionItemPayload {
   shortCode: string;
   name: string;
   nameEn?: string;
-  category: 'university' | 'engineering' | 'medical' | 'rajshahi_board';
+  category: 'university' | 'engineering' | 'medical' | 'rajshahi_board' | 'rajshahi_school' | 'madrasa';
   session?: string;
   applyStart?: string;
   applyEnd?: string;
@@ -651,7 +651,7 @@ interface LiveAdmissionCache {
 
 const ADMISSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours automatic SWR refresh
 const ADMISSION_FORCE_COOLDOWN_MS = 10 * 60 * 1000; // 10 min global cooldown for forced refreshes
-const OFFICIAL_BD_DOMAIN_RE = /\.(ac|edu|gov|org|com)\.bd$/i;
+const OFFICIAL_BD_DOMAIN_RE = /\.(ac|edu|gov|org|com|mil)\.bd$/i;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SAFE_ADM_ID_RE = /^[a-z0-9-]{3,48}$/;
 
@@ -669,7 +669,7 @@ const ADMISSION_LIVE_SCHEMA = {
           nameEn: { type: 'string' },
           category: {
             type: 'string',
-            enum: ['university', 'engineering', 'medical', 'rajshahi_board'],
+            enum: ['university', 'engineering', 'medical', 'rajshahi_board', 'rajshahi_school', 'madrasa'],
           },
           session: { type: 'string' },
           applyStart: { type: 'string' },
@@ -741,7 +741,9 @@ function normalizeLiveAdmissionItem(raw: unknown): LiveAdmissionItemPayload | nu
     catRaw === 'university' ||
     catRaw === 'engineering' ||
     catRaw === 'medical' ||
-    catRaw === 'rajshahi_board'
+    catRaw === 'rajshahi_board' ||
+    catRaw === 'rajshahi_school' ||
+    catRaw === 'madrasa'
       ? catRaw
       : 'university';
 
@@ -796,15 +798,17 @@ async function fetchLiveAdmissionsFromGoogle(): Promise<LiveAdmissionCache> {
   }
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে বাংলাদেশের ২০২৬–২৭ শিক্ষাবর্ষের সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল/নার্সিং এবং রাজশাহী বোর্ড ও শীর্ষ প্রতিষ্ঠানের সর্বশেষ ভর্তির সময়সূচি, আবেদনের শুরু ও শেষ তারিখ, পরীক্ষার তারিখ, আবেদন ফি এবং অফিসিয়াল .ac.bd/.edu.bd/.gov.bd/.com.bd (teletalk) ওয়েবসাইট যাচাই করে নিচের JSON কাঠামোতে ফিরিয়ে দিন।
+  const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে বাংলাদেশের ২০২৬–২৭ শিক্ষাবর্ষের সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল/নার্সিং, রাজশাহী বোর্ডের ফরম পূরণ এবং রাজশাহী শহরের সকল সরকারি ও বেসরকারি স্কুল, কলেজ, ক্যাডেট কলেজ, বেসরকারি বিশ্ববিদ্যালয় ও মাদ্রাসা যাদের ওয়েবভিত্তিক অনলাইন আবেদন/ফরম পূরণ সুবিধা আছে তাদের সর্বশেষ ভর্তির সময়সূচি, আবেদনের শুরু ও শেষ তারিখ, পরীক্ষার তারিখ, আবেদন ফি এবং অফিসিয়াল .ac.bd/.edu.bd/.gov.bd/.mil.bd/.com.bd (teletalk) ওয়েবসাইট যাচাই করে নিচের JSON কাঠামোতে ফিরিয়ে দিন।
 
 অবশ্যই এই id গুলোর যেগুলোর সাম্প্রতিক তথ্য পাওয়া গেছে সেগুলো আপডেট করুন:
-adm-du, adm-ru, adm-ju, adm-cu, adm-ku, adm-jnu, adm-sust, adm-gst, adm-agri, adm-bup, adm-nu, adm-buet, adm-ruet, adm-kuet, adm-cuet, adm-butex, adm-mist, adm-iut, adm-mbbs, adm-afmc, adm-dgnm, adm-raj-hsc, adm-raj-ssc, adm-xi, adm-rc, adm-ngdc, adm-gsa, adm-bteb
+adm-du, adm-ru, adm-ju, adm-cu, adm-ku, adm-jnu, adm-sust, adm-gst, adm-agri, adm-bup, adm-nu, adm-buet, adm-ruet, adm-kuet, adm-cuet, adm-butex, adm-mist, adm-iut, adm-mbbs, adm-afmc, adm-dgnm, adm-hsc-ff, adm-ssc-ff, adm-xi, adm-rc, adm-ngdc, adm-gsa, adm-bteb, adm-rajcpsc, adm-rmsc, adm-rebmsc, adm-rcs, adm-pn, adm-sghs, adm-rus, adm-agrani, adm-cadet, adm-rgcc, adm-rgwc, adm-skcr, adm-rcc, adm-vu, adm-rdskm, adm-mukm, adm-bmeb, adm-iau
+
+এছাড়া রাজশাহী শহরের অন্য কোনো সরকারি/বেসরকারি স্কুল, কলেজ বা মাদ্রাসার নতুন সক্রিয় অনলাইন ভর্তি বা ফরম পূরণের অফিসিয়াল পোর্টাল পাওয়া গেলে তা নতুন id দিয়ে যুক্ত করুন।
 
 নিয়ম:
 - সকল লেখা (name, applyWindowLabel, examDateLabel, feeLabel, portalNote, highlights, session) শুদ্ধ বাংলায় দিন।
 - applyStart, applyEnd, examDate অবশ্যই YYYY-MM-DD ফরম্যাটে দিন (নিশ্চিত না হলে ফাঁকা রাখুন)।
-- officialUrl অবশ্যই শুধুমাত্র অফিসিয়াল .ac.bd, .edu.bd, .gov.bd, .org.bd বা teletalk.com.bd HTTPS লিংক হতে হবে।
+- officialUrl অবশ্যই শুধুমাত্র অফিসিয়াল .ac.bd, .edu.bd, .gov.bd, .mil.bd, .org.bd বা teletalk.com.bd HTTPS লিংক হতে হবে।
 - অনুমান করে কোনো ভুল তারিখ দেবেন না; শুধুমাত্র সার্চে যাচাইকৃত সাম্প্রতিক তথ্য দিন।`;
 
   const interaction = await ai.interactions.create({

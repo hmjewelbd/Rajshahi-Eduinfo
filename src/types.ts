@@ -519,7 +519,13 @@ export type AppTab =
   | 'news'
   | 'admission';
 
-export type AdmissionCategory = 'university' | 'engineering' | 'medical' | 'rajshahi_board';
+export type AdmissionCategory =
+  | 'university'
+  | 'engineering'
+  | 'medical'
+  | 'rajshahi_board'
+  | 'rajshahi_school'
+  | 'madrasa';
 
 export interface AdmissionCircular {
   id: string;
