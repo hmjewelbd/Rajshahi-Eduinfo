@@ -76,6 +76,7 @@ import {
   STUDY_TYPE_FILTERS,
   SUBJECT_FILTERS,
   toBengaliDigits,
+  type AdmissionOverrideDoc,
   type AppTab,
   type EditRequest,
   type Institution,
@@ -185,6 +186,7 @@ const LOCAL_KEYS = {
   papers: 'rajshahi_local_papers',
   catalogCache: 'rajshahi_catalog_cache_v1',
   sampleOverrides: 'reh_sample_overrides_v1',
+  admissionOverrides: 'reh_admission_overrides_v1',
 } as const;
 
 interface CatalogCacheSnapshot {
@@ -195,6 +197,7 @@ interface CatalogCacheSnapshot {
   paymentSettings?: PaymentSettings;
   siteSettings?: SiteSettings;
   sampleOverrides?: SampleOverrides;
+  admissionOverrides?: Record<string, AdmissionOverrideDoc>;
 }
 
 function normalizeSampleOverrides(raw: unknown): SampleOverrides {
@@ -243,6 +246,10 @@ function readCatalogCache(): CatalogCacheSnapshot | null {
       sampleOverrides: parsed.sampleOverrides
         ? normalizeSampleOverrides(parsed.sampleOverrides)
         : undefined,
+      admissionOverrides:
+        parsed.admissionOverrides && typeof parsed.admissionOverrides === 'object'
+          ? parsed.admissionOverrides
+          : undefined,
     };
   } catch {
     return null;
@@ -551,6 +558,23 @@ export default function App() {
       // ignore
     }
     return EMPTY_SAMPLE_OVERRIDES;
+  });
+  const [admissionOverrides, setAdmissionOverrides] = useState<
+    Record<string, AdmissionOverrideDoc>
+  >(() => {
+    if (initialCache?.admissionOverrides) return initialCache.admissionOverrides;
+    try {
+      const raw = localStorage.getItem(LOCAL_KEYS.admissionOverrides);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, AdmissionOverrideDoc>;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {};
   });
   const [loadingCatalog, setLoadingCatalog] = useState(!initialCache);
   const [hasMoreRemoteInstitutions, setHasMoreRemoteInstitutions] = useState(false);
@@ -949,6 +973,7 @@ export default function App() {
           paySettingsSnap,
           siteSettingsSnap,
           sampleOverridesSnap,
+          admissionsSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
@@ -958,6 +983,7 @@ export default function App() {
           getDoc(doc(db, 'settings', 'payment')).catch(() => null),
           getDoc(doc(db, 'settings', 'site')).catch(() => null),
           getDoc(doc(db, 'settings', 'sampleOverrides')).catch(() => null),
+          getDocs(query(collection(db, 'admissions'), limit(150))).catch(() => null),
         ]);
 
         if (!active) return;
@@ -1025,6 +1051,20 @@ export default function App() {
           // ignore
         }
 
+        const nextAdmissionOverrides: Record<string, AdmissionOverrideDoc> = {};
+        if (admissionsSnap) {
+          for (const d of admissionsSnap.docs) {
+            const data = d.data() as Omit<AdmissionOverrideDoc, 'id'>;
+            nextAdmissionOverrides[d.id] = { id: d.id, ...data };
+          }
+        }
+        setAdmissionOverrides(nextAdmissionOverrides);
+        try {
+          localStorage.setItem(LOCAL_KEYS.admissionOverrides, JSON.stringify(nextAdmissionOverrides));
+        } catch {
+          // ignore
+        }
+
         writeCatalogCache({
           institutions: nextInst,
           reviews: nextRev,
@@ -1033,6 +1073,7 @@ export default function App() {
           paymentSettings: nextPaySettings,
           siteSettings: nextSiteSettings,
           sampleOverrides: nextSampleOverrides,
+          admissionOverrides: nextAdmissionOverrides,
         });
       } catch (err) {
         console.error('Public catalog load error:', err);
@@ -1483,6 +1524,110 @@ export default function App() {
       ...sampleOverrides,
       edited: nextEdited,
     });
+  }
+
+  async function saveAdmissionOverride(
+    id: string,
+    payload: Omit<AdmissionOverrideDoc, 'id' | 'createdAt' | 'updatedAt'>
+  ) {
+    if (!isAdmin) return;
+    const prev = admissionOverrides[id];
+    const cleanDoc: AdmissionOverrideDoc = {
+      id,
+      ...payload,
+      editedAtMs: Number.isFinite(payload.editedAtMs) ? Math.max(0, Math.round(payload.editedAtMs)) : 0,
+    };
+    const nextMap = { ...admissionOverrides, [id]: cleanDoc };
+    setAdmissionOverrides(nextMap);
+    try {
+      localStorage.setItem(LOCAL_KEYS.admissionOverrides, JSON.stringify(nextMap));
+    } catch {
+      // ignore
+    }
+    const firestorePayload = {
+      isCustom: Boolean(cleanDoc.isCustom),
+      isHidden: Boolean(cleanDoc.isHidden),
+      shortCode: cleanDoc.shortCode.slice(0, 16),
+      name: cleanDoc.name.slice(0, 180),
+      nameEn: (cleanDoc.nameEn || '').slice(0, 180),
+      category: cleanDoc.category,
+      session: (cleanDoc.session || '২০২৬–২৭').slice(0, 40),
+      applyStart: (cleanDoc.applyStart || '').slice(0, 10),
+      applyEnd: (cleanDoc.applyEnd || '').slice(0, 10),
+      applyWindowLabel: cleanDoc.applyWindowLabel.slice(0, 140),
+      examDate: (cleanDoc.examDate || '').slice(0, 10),
+      examDateLabel: cleanDoc.examDateLabel.slice(0, 140),
+      feeLabel: cleanDoc.feeLabel.slice(0, 120),
+      officialUrl: cleanDoc.officialUrl.slice(0, 500),
+      officialDomain: cleanDoc.officialDomain.slice(0, 140),
+      portalNote: (cleanDoc.portalNote || '').slice(0, 500),
+      admitCardNote: (cleanDoc.admitCardNote || '').slice(0, 220),
+      highlights: (cleanDoc.highlights || []).map((h) => h.slice(0, 95)).slice(0, 8),
+      isRajshahi: Boolean(cleanDoc.isRajshahi),
+      accentColor: (cleanDoc.accentColor || '').slice(0, 80),
+      editedAtMs: cleanDoc.editedAtMs,
+    };
+    const ref = doc(db, 'admissions', id);
+    try {
+      if (prev) {
+        try {
+          await updateDoc(ref, { ...firestorePayload, updatedAt: serverTimestamp() });
+        } catch (updateErr) {
+          const code = (updateErr as { code?: string })?.code;
+          if (code === 'not-found') {
+            await setDoc(ref, {
+              ...firestorePayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw updateErr;
+          }
+        }
+      } else {
+        await setDoc(ref, {
+          ...firestorePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (prev && prev.isHidden !== cleanDoc.isHidden && prev.editedAtMs === cleanDoc.editedAtMs) {
+        showToast(
+          cleanDoc.isHidden
+            ? 'প্রতিষ্ঠানটি লুকানো হয়েছে — হাইড অবস্থাতেই অটো-আপডেট চালু থাকবে।'
+            : 'প্রতিষ্ঠানটি সবার জন্য দৃশ্যমান করা হয়েছে!'
+        );
+      } else {
+        showToast('ভর্তি তথ্য সংরক্ষিত হয়েছে! পরবর্তী অটো-আপডেটে নতুন তথ্য অ্যাপ্লাই হবে।');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `admissions/${id}`);
+      throw err;
+    }
+  }
+
+  async function deleteAdmissionOverride(id: string) {
+    if (!isAdmin) return;
+    const prev = admissionOverrides[id];
+    const nextMap = { ...admissionOverrides };
+    delete nextMap[id];
+    setAdmissionOverrides(nextMap);
+    try {
+      localStorage.setItem(LOCAL_KEYS.admissionOverrides, JSON.stringify(nextMap));
+    } catch {
+      // ignore
+    }
+    try {
+      await deleteDoc(doc(db, 'admissions', id));
+      showToast(
+        prev?.isCustom
+          ? 'কাস্টম ভর্তি প্রতিষ্ঠান মুছে ফেলা হয়েছে।'
+          : 'এডিট রিসেট করে মূল ও অটো-আপডেট তথ্য ফিরিয়ে আনা হয়েছে।'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `admissions/${id}`);
+      throw err;
+    }
   }
 
   async function handleLogout() {
@@ -3385,7 +3530,15 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'admission' && <AdmissionView onNotify={showToast} />}
+          {activeTab === 'admission' && (
+            <AdmissionView
+              isAdmin={isAdmin}
+              admissionOverrides={admissionOverrides}
+              onSaveAdmissionOverride={saveAdmissionOverride}
+              onDeleteAdmissionOverride={deleteAdmissionOverride}
+              onNotify={showToast}
+            />
+          )}
         </Suspense>
       </main>
       </div>
@@ -3635,6 +3788,13 @@ export default function App() {
             onSaveSiteSettings={handleSaveSiteSettings}
             sampleOverrides={sampleOverrides}
             onUpdateSampleOverrides={saveSampleOverrides}
+            admissionOverrides={admissionOverrides}
+            onSaveAdmissionOverride={saveAdmissionOverride}
+            onDeleteAdmissionOverride={deleteAdmissionOverride}
+            onOpenAdmissionTab={() => {
+              setShowAdminPanel(false);
+              setActiveTab('admission');
+            }}
             onDownloadBackup={handleDownloadFullBackup}
             supportUnreadCount={unreadSupportCount}
             onOpenSupportChat={() => setShowSupportChat(true)}

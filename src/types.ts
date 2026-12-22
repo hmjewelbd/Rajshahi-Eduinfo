@@ -552,6 +552,45 @@ export interface AdmissionCircular {
   verifiedYear: string;
 }
 
+export interface AdmissionOverrideDoc {
+  id: string;
+  isCustom: boolean;
+  isHidden: boolean;
+  shortCode: string;
+  name: string;
+  nameEn?: string;
+  category: AdmissionCategory;
+  session?: string;
+  applyStart?: string;
+  applyEnd?: string;
+  applyWindowLabel: string;
+  examDate?: string;
+  examDateLabel: string;
+  feeLabel: string;
+  officialUrl: string;
+  officialDomain: string;
+  portalNote?: string;
+  admitCardNote?: string;
+  highlights?: string[];
+  isRajshahi?: boolean;
+  accentColor?: string;
+  /** Client ms timestamp when Super Admin edited content fields; 0 means only visibility toggled (never blocks auto-update). */
+  editedAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const ADMISSION_ACCENT_OPTIONS: { value: string; label: string }[] = [
+  { value: 'from-[#0F3D5E] to-[#136F8A]', label: 'ওশান টিল' },
+  { value: 'from-emerald-900 to-teal-700', label: 'পান্না সবুজ' },
+  { value: 'from-rose-800 to-red-700', label: 'রুবী লাল' },
+  { value: 'from-indigo-800 to-blue-800', label: 'রয়্যাল নীল' },
+  { value: 'from-amber-700 to-orange-700', label: 'অ্যাম্বার কমলা' },
+  { value: 'from-violet-800 to-purple-700', label: 'বেগুনি' },
+  { value: 'from-slate-800 to-cyan-800', label: 'স্লেট সায়ান' },
+  { value: 'from-green-900 to-emerald-700', label: 'ডিপ গ্রিন' },
+];
+
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
   coaching: 'কোচিং সেন্টার',
   tutor: 'ব্যক্তিগত শিক্ষক / স্যার',

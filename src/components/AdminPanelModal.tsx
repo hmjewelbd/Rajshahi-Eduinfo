@@ -7,7 +7,10 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Globe,
+  GraduationCap,
   MessageCircle,
   MessageSquareText,
   RotateCcw,
@@ -30,6 +33,7 @@ import {
   SAMPLE_CATEGORY_LABELS,
   STATUS_LABELS,
   toBengaliDigits,
+  type AdmissionOverrideDoc,
   type AppTab,
   type EditRequest,
   type Institution,
@@ -45,10 +49,17 @@ import {
   SAMPLE_NOTES,
   SAMPLE_OFFERS,
 } from '../data/seedData';
+import { ADMISSION_CIRCULARS } from '../data/admissionData';
 import { SAMPLE_FOOD_SPOTS, SAMPLE_HOUSES, SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
+import {
+  extractSafeDomain,
+  getAccentForCategory,
+  loadAdmissionLiveCache,
+  mergeAdmissionCirculars,
+} from '../utils/admissionMerge';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 
-export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'samples' | 'settings' | 'site';
+export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'samples' | 'settings' | 'site';
 
 interface Props {
   initialTab?: AdminTab;
@@ -71,6 +82,13 @@ interface Props {
   onSaveSiteSettings: (settings: SiteSettings) => Promise<void>;
   sampleOverrides?: SampleOverrides;
   onUpdateSampleOverrides?: (next: SampleOverrides) => Promise<void>;
+  admissionOverrides?: Record<string, AdmissionOverrideDoc>;
+  onSaveAdmissionOverride?: (
+    id: string,
+    data: Omit<AdmissionOverrideDoc, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
+  onDeleteAdmissionOverride?: (id: string) => Promise<void>;
+  onOpenAdmissionTab?: () => void;
   onDownloadBackup?: () => void;
   supportUnreadCount?: number;
   onOpenSupportChat?: () => void;
@@ -97,6 +115,10 @@ export function AdminPanelModal({
   onSaveSiteSettings,
   sampleOverrides,
   onUpdateSampleOverrides,
+  admissionOverrides = {},
+  onSaveAdmissionOverride,
+  onDeleteAdmissionOverride,
+  onOpenAdmissionTab,
   onDownloadBackup,
   supportUnreadCount = 0,
   onOpenSupportChat,
@@ -189,11 +211,21 @@ export function AdminPanelModal({
     }
   }
 
+  const liveAdmCache = loadAdmissionLiveCache();
+  const mergedAdmissions = mergeAdmissionCirculars(
+    ADMISSION_CIRCULARS,
+    liveAdmCache?.items || [],
+    liveAdmCache?.syncedAt,
+    admissionOverrides
+  );
+  const hiddenAdmissionsCount = mergedAdmissions.filter((x) => x.isHidden).length;
+
   const tabs: { id: AdminTab; label: string; count?: number }[] = [
     { id: 'pending', label: 'আবেদন', count: pendingInstitutions.length },
     { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
     { id: 'payments', label: 'পেমেন্ট যাচাই', count: pendingPayments.length },
     { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
+    { id: 'admissions', label: 'ভর্তি তথ্য', count: mergedAdmissions.length },
     { id: 'samples', label: 'নমুনা তথ্য' },
     { id: 'settings', label: 'পেমেন্ট সেটিংস' },
     { id: 'site', label: 'সাইট ও ফুটার' },
@@ -246,6 +278,7 @@ export function AdminPanelModal({
                   : 'border border-slate-200 dark:border-[#243734] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
               }`}
             >
+              {t.id === 'admissions' && <GraduationCap className="w-3.5 h-3.5" />}
               {t.id === 'samples' && <Database className="w-3.5 h-3.5" />}
               {t.id === 'settings' && <Settings className="w-3.5 h-3.5" />}
               {t.id === 'site' && <Globe className="w-3.5 h-3.5" />}
@@ -893,6 +926,132 @@ export function AdminPanelModal({
                 )}
               </div>
             </form>
+          )}
+
+          {/* ADMISSION PORTALS MANAGER TAB */}
+          {tab === 'admissions' && onSaveAdmissionOverride && (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-cyan-50/80 dark:bg-cyan-950/25 border border-cyan-200 dark:border-cyan-800/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-cyan-100">
+                    ভর্তি মেনুর সকল প্রতিষ্ঠান ({toBengaliDigits(mergedAdmissions.length)}টি)
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-cyan-200/85">
+                    চালু: {toBengaliDigits(mergedAdmissions.length - hiddenAdmissionsCount)}টি · লুকানো:{' '}
+                    {toBengaliDigits(hiddenAdmissionsCount)}টি। হাইড করা প্রতিষ্ঠানের তথ্যও পেছনে স্বয়ংক্রিয়ভাবে আপডেট হতে থাকে।
+                  </p>
+                </div>
+                {onOpenAdmissionTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdmissionTab}
+                    className="min-h-[38px] px-4 rounded-xl bg-[#0F3D5E] hover:bg-[#135A7A] text-white text-xs font-bold shrink-0"
+                  >
+                    ভর্তি মেনুতে গিয়ে যোগ/এডিট করুন
+                  </button>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0F1817] divide-y divide-slate-100 dark:divide-[#1D2D2A] max-h-[55vh] overflow-y-auto">
+                {mergedAdmissions.map((adm) => {
+                  const existing = admissionOverrides[adm.id];
+                  const isBusy = busyId === `adm-${adm.id}`;
+                  return (
+                    <div
+                      key={adm.id}
+                      className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                        adm.isHidden ? 'bg-amber-50/45 dark:bg-amber-950/15' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5 flex-1">
+                        <div
+                          className={`w-9 h-9 rounded-lg bg-gradient-to-br ${adm.accentColor} text-white text-[10px] font-extrabold flex items-center justify-center shrink-0`}
+                        >
+                          {adm.shortCode}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className={`font-bold truncate ${adm.isHidden ? 'text-slate-500 line-through' : ''}`}>
+                              {adm.name}
+                            </p>
+                            {adm.isHidden && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 text-[9px] font-bold">
+                                লুকানো
+                              </span>
+                            )}
+                            {adm.isCustom && (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-100 dark:bg-cyan-950/70 text-cyan-900 dark:text-cyan-200 text-[9px] font-bold">
+                                কাস্টম
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {adm.applyWindowLabel} · {adm.feeLabel}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void runAction(`adm-${adm.id}`, async () => {
+                              const domObj = extractSafeDomain(existing?.officialUrl || adm.officialUrl);
+                              await onSaveAdmissionOverride(adm.id, {
+                                isCustom: Boolean(existing?.isCustom ?? adm.isCustom),
+                                isHidden: !adm.isHidden,
+                                shortCode: (existing?.shortCode || adm.shortCode).slice(0, 16),
+                                name: (existing?.name || adm.name).slice(0, 180),
+                                nameEn: (existing?.nameEn ?? adm.nameEn ?? '').slice(0, 180),
+                                category: existing?.category || adm.category,
+                                session: (existing?.session || adm.session || '২০২৬–২৭').slice(0, 40),
+                                applyStart: (existing?.applyStart ?? adm.applyStart ?? '').slice(0, 10),
+                                applyEnd: (existing?.applyEnd ?? adm.applyEnd ?? '').slice(0, 10),
+                                applyWindowLabel: (existing?.applyWindowLabel || adm.applyWindowLabel).slice(0, 140),
+                                examDate: (existing?.examDate ?? adm.examDate ?? '').slice(0, 10),
+                                examDateLabel: (existing?.examDateLabel || adm.examDateLabel).slice(0, 140),
+                                feeLabel: (existing?.feeLabel || adm.feeLabel).slice(0, 120),
+                                officialUrl: (domObj?.url || adm.officialUrl || 'https://educationboard.gov.bd').slice(0, 500),
+                                officialDomain: (domObj?.domain || adm.officialDomain || 'educationboard.gov.bd').slice(0, 140),
+                                portalNote: (existing?.portalNote ?? adm.portalNote ?? '').slice(0, 500),
+                                admitCardNote: (existing?.admitCardNote ?? adm.admitCardNote ?? '').slice(0, 220),
+                                highlights: (existing?.highlights || adm.highlights || [])
+                                  .map((h) => h.slice(0, 95))
+                                  .slice(0, 8),
+                                isRajshahi: Boolean(existing?.isRajshahi ?? adm.isRajshahi),
+                                accentColor: (existing?.accentColor || adm.accentColor || getAccentForCategory(adm.category)).slice(0, 80),
+                                editedAtMs: existing ? existing.editedAtMs : 0,
+                              });
+                            })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 ${
+                            adm.isHidden
+                              ? 'bg-emerald-700 text-white'
+                              : 'border border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-50'
+                          }`}
+                        >
+                          {adm.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          {adm.isHidden ? 'দৃশ্যমান' : 'হাইড'}
+                        </button>
+                        {existing && onDeleteAdmissionOverride && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void runAction(`adm-${adm.id}`, () => onDeleteAdmissionOverride(adm.id))
+                            }
+                            className="min-h-[32px] px-2.5 rounded-lg border border-rose-300 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            {adm.isCustom ? <Trash2 className="w-3 h-3" /> : <RotateCcw className="w-3 h-3" />}
+                            {adm.isCustom ? 'মুছুন' : 'রিসেট'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* SAMPLE DATA MANAGER TAB */}

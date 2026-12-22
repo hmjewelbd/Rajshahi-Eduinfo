@@ -362,6 +362,46 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: AdmissionOverride (Super Admin adds, edits, or hides admission portals)
+    function isValidAdmissionOverride(data) {
+      return data.keys().hasAll([
+          'isCustom', 'isHidden', 'shortCode', 'name', 'category',
+          'applyWindowLabel', 'examDateLabel', 'feeLabel',
+          'officialUrl', 'officialDomain', 'editedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'isCustom', 'isHidden', 'shortCode', 'name', 'nameEn', 'category',
+          'session', 'applyStart', 'applyEnd', 'applyWindowLabel',
+          'examDate', 'examDateLabel', 'feeLabel',
+          'officialUrl', 'officialDomain', 'portalNote', 'admitCardNote',
+          'highlights', 'isRajshahi', 'accentColor', 'editedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.isCustom is bool
+        && data.isHidden is bool
+        && data.shortCode is string && data.shortCode.size() >= 1 && data.shortCode.size() <= 16
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 180
+        && isOptionalString(data, 'nameEn', 180)
+        && data.category is string && data.category in ['university', 'engineering', 'medical', 'rajshahi_board', 'rajshahi_school', 'madrasa']
+        && isOptionalString(data, 'session', 40)
+        && isOptionalString(data, 'applyStart', 10)
+        && isOptionalString(data, 'applyEnd', 10)
+        && data.applyWindowLabel is string && data.applyWindowLabel.size() <= 140
+        && isOptionalString(data, 'examDate', 10)
+        && data.examDateLabel is string && data.examDateLabel.size() <= 140
+        && data.feeLabel is string && data.feeLabel.size() <= 120
+        && data.officialUrl is string && data.officialUrl.size() <= 500 && isSafeUrl(data.officialUrl)
+        && data.officialDomain is string && data.officialDomain.size() <= 140
+        && isOptionalString(data, 'portalNote', 500)
+        && isOptionalString(data, 'admitCardNote', 220)
+        && isOptionalStringList(data, 'highlights', 8)
+        && isOptionalBool(data, 'isRajshahi')
+        && isOptionalString(data, 'accentColor', 80)
+        && data.editedAtMs is number && data.editedAtMs >= 0 && data.editedAtMs <= 9999999999999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Admins collection (read-only self check; managed via Firebase console)
     match /admins/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -415,6 +455,23 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(offerId)
         && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Public admission calendar overrides & custom portals (Super Admin only writes)
+    match /admissions/{admissionId} {
+      allow get: if isValidId(admissionId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(admissionId)
+        && isValidAdmissionOverride(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(admissionId)
+        && isValidAdmissionOverride(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(admissionId);
     }
 
     // Edit requests submitted by signed-in users for Super Admin approval

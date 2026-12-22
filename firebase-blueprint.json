@@ -304,11 +304,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "badge", "institutionName", "summary", "details", "ownerId", "createdAt", "updatedAt"]
+    },
+    "AdmissionOverride": {
+      "title": "AdmissionOverride",
+      "description": "Super Admin custom admission portals, edits (yielding to subsequent live auto-updates), and visibility overrides (hidden items keep auto-updating silently).",
+      "type": "object",
+      "properties": {
+        "isCustom": { "type": "boolean" },
+        "isHidden": { "type": "boolean" },
+        "shortCode": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "nameEn": { "type": "string", "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": ["university", "engineering", "medical", "rajshahi_board", "rajshahi_school", "madrasa"]
+        },
+        "session": { "type": "string", "maxLength": 40 },
+        "applyStart": { "type": "string", "maxLength": 10 },
+        "applyEnd": { "type": "string", "maxLength": 10 },
+        "applyWindowLabel": { "type": "string", "maxLength": 140 },
+        "examDate": { "type": "string", "maxLength": 10 },
+        "examDateLabel": { "type": "string", "maxLength": 140 },
+        "feeLabel": { "type": "string", "maxLength": 120 },
+        "officialUrl": { "type": "string", "maxLength": 500 },
+        "officialDomain": { "type": "string", "maxLength": 140 },
+        "portalNote": { "type": "string", "maxLength": 500 },
+        "admitCardNote": { "type": "string", "maxLength": 220 },
+        "highlights": { "type": "array" },
+        "isRajshahi": { "type": "boolean" },
+        "accentColor": { "type": "string", "maxLength": 80 },
+        "editedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "isCustom",
+        "isHidden",
+        "shortCode",
+        "name",
+        "category",
+        "applyWindowLabel",
+        "examDateLabel",
+        "feeLabel",
+        "officialUrl",
+        "officialDomain",
+        "editedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/institutions/{institutionId}": { "schema": { "$ref": "#/entities/Institution" }, "description": "Directory of educational institutions and private tutors (approval-gated)." },
     "/offers/{offerId}": { "schema": { "$ref": "#/entities/OfferItem" }, "description": "Paid offers, hot packages, discounts, and notices (approval-gated)." },
+    "/admissions/{admissionId}": { "schema": { "$ref": "#/entities/AdmissionOverride" }, "description": "Publicly readable Super Admin custom admission portals, temporary edits, and hide/show flags." },
     "/editRequests/{requestId}": { "schema": { "$ref": "#/entities/EditRequest" }, "description": "Pending edit requests submitted by users for Super Admin review." },
     "/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Manual bKash/Nagad/Rocket payment submissions awaiting Super Admin verification." },
     "/subscriptions/{userId}": { "schema": { "$ref": "#/entities/UserSubscription" }, "description": "Active paid user subscriptions managed by Super Admin." },
