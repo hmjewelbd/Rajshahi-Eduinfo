@@ -14,6 +14,7 @@ import {
 import {
   APP_BRAND_NAME,
   buildWhatsAppUrl,
+  getMenuLabel,
   toBengaliDigits,
   type AppTab,
   type SiteSettings,
@@ -67,7 +68,7 @@ export function SiteFooter({
           : 'bg-[#0F2421] text-slate-100 border-teal-900/60'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 md:px-6 py-10 md:py-12 space-y-8">
+      <div className="max-w-7xl mx-auto px-4 md:px-6 pt-10 md:pt-12 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-8">
         {/* Top Notice Strip */}
         {(settings.noticeText || isAdmin) && (
           <div
@@ -137,7 +138,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('directory')}
                   className="hover:text-amber-300 transition-colors"
                 >
-                  • শিক্ষাপ্রতিষ্ঠান ও শিক্ষক ডিরেক্টরি
+                  • {getMenuLabel(settings, 'directory')} ডিরেক্টরি
                 </button>
               </li>
               <li>
@@ -146,7 +147,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('offers')}
                   className="hover:text-purple-300 transition-colors"
                 >
-                  • অফার, হট প্যাকেজ ও নোটিশ
+                  • {getMenuLabel(settings, 'offers')} ও নোটিশ
                 </button>
               </li>
               <li>
@@ -155,7 +156,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('compare')}
                   className="hover:text-indigo-300 transition-colors"
                 >
-                  • প্রতিষ্ঠান ও ফি তুলনা টুল
+                  • {getMenuLabel(settings, 'compare')} টুল
                 </button>
               </li>
               <li>
@@ -164,7 +165,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('notes')}
                   className="hover:text-emerald-300 transition-colors"
                 >
-                  • লেকচার শীট, বই ও নোটস
+                  • {getMenuLabel(settings, 'notes')} ও লেকচার শীট
                 </button>
               </li>
               <li>
@@ -173,7 +174,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('generator')}
                   className="hover:text-blue-300 transition-colors"
                 >
-                  • প্রশ্নপত্র জেনারেটর (A4 / DOCX)
+                  • {getMenuLabel(settings, 'generator')} জেনারেটর
                 </button>
               </li>
               <li>
@@ -182,7 +183,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('mess')}
                   className="hover:text-sky-300 transition-colors"
                 >
-                  • স্টুডেন্ট মেস ও হোস্টেল তথ্য
+                  • {getMenuLabel(settings, 'mess')} ও হোস্টেল তথ্য
                 </button>
               </li>
               <li>
@@ -191,7 +192,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('house')}
                   className="hover:text-amber-300 transition-colors"
                 >
-                  • বাসা ভাড়া ও ফ্ল্যাট (To-Let)
+                  • {getMenuLabel(settings, 'house')} ভাড়া ও ফ্ল্যাট
                 </button>
               </li>
               <li>
@@ -200,7 +201,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('food')}
                   className="hover:text-orange-300 transition-colors"
                 >
-                  • খাবার, ফাস্টফুড লোকেশন ও মেনু
+                  • {getMenuLabel(settings, 'food')} ও ফাস্টফুড
                 </button>
               </li>
               <li>
@@ -209,7 +210,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('news')}
                   className="hover:text-rose-300 transition-colors"
                 >
-                  • শিক্ষা নিউজ ও নোটিশ
+                  • {getMenuLabel(settings, 'news')} ও আপডেট
                 </button>
               </li>
               <li className="pt-1 flex flex-wrap gap-2">

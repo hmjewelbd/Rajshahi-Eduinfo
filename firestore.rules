@@ -157,13 +157,15 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation Blueprint: SiteSettings (footer & public contact info)
+    // Validation Blueprint: SiteSettings (footer, public contact info, cover banner & menu names)
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['tagline', 'aboutText', 'updatedAt'])
         && data.keys().hasOnly([
           'tagline', 'aboutText', 'supportPhone', 'supportWhatsapp', 'supportEmail',
           'officeAddress', 'officeHours', 'facebookUrl', 'youtubeUrl',
-          'noticeText', 'copyrightText', 'updatedAt'
+          'noticeText', 'copyrightText',
+          'heroTitle', 'heroSubtitle', 'heroImageUrl', 'menuLabels',
+          'updatedAt'
         ])
         && data.tagline is string && data.tagline.size() <= 160
         && data.aboutText is string && data.aboutText.size() <= 600
@@ -176,6 +178,30 @@ service cloud.firestore {
         && isOptionalString(data, 'youtubeUrl', 300) && (!('youtubeUrl' in data) || isSafeUrl(data.youtubeUrl))
         && isOptionalString(data, 'noticeText', 300)
         && isOptionalString(data, 'copyrightText', 160)
+        && isOptionalString(data, 'heroTitle', 160)
+        && isOptionalString(data, 'heroSubtitle', 360)
+        && (!('heroImageUrl' in data) || isSafeImage(data.heroImageUrl, 220000))
+        && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 9))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserProfile (optional personal info with strict time-based edit rate limit)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'editCount', 'windowStartAt', 'lastEditedAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'photoUrl', 'roleLabel', 'area', 'phone', 'bio',
+          'editCount', 'windowStartAt', 'lastEditedAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && (!('photoUrl' in data) || isSafeImage(data.photoUrl, 110000))
+        && isOptionalString(data, 'roleLabel', 40)
+        && isOptionalString(data, 'area', 80)
+        && isOptionalString(data, 'phone', 24)
+        && isOptionalString(data, 'bio', 200)
+        && data.editCount is number && data.editCount >= 0 && data.editCount <= 100000
+        && data.windowStartAt is timestamp
+        && data.lastEditedAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -440,6 +466,44 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidSubscription(incoming())
         && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Private editable user profiles with server-enforced time-based edit limit
+    // Non-admins: max 2 edits per 30-day rolling window, minimum 24h between edits.
+    match /userProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().editCount == 1
+        && incoming().windowStartAt == request.time
+        && incoming().lastEditedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin())
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().lastEditedAt == request.time &&
+            (
+              (request.time >= existing().windowStartAt + duration.value(30, 'd')
+                && incoming().editCount == 1
+                && incoming().windowStartAt == request.time) ||
+              (existing().editCount < 2
+                && request.time >= existing().lastEditedAt + duration.value(24, 'h')
+                && incoming().editCount == existing().editCount + 1
+                && incoming().windowStartAt == existing().windowStartAt)
+            )
+          )
+        );
       allow delete: if isAdmin() && isValidId(userId);
     }
 

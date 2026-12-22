@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   CreditCard,
   Database,
+  Download,
   Edit3,
   ExternalLink,
   Globe,
@@ -20,11 +22,15 @@ import {
   buildMapsUrl,
   buildWhatsAppUrl,
   CATEGORY_LABELS,
+  DEFAULT_HERO_SUBTITLE,
+  DEFAULT_HERO_TITLE,
+  DEFAULT_MENU_LABELS,
   PAYMENT_METHOD_LABELS,
   PLAN_LABELS,
   SAMPLE_CATEGORY_LABELS,
   STATUS_LABELS,
   toBengaliDigits,
+  type AppTab,
   type EditRequest,
   type Institution,
   type PaymentRequest,
@@ -40,6 +46,7 @@ import {
   SAMPLE_OFFERS,
 } from '../data/seedData';
 import { SAMPLE_FOOD_SPOTS, SAMPLE_HOUSES, SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
+import { compressImageToDataUrl } from '../utils/imageCompress';
 
 export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'samples' | 'settings' | 'site';
 
@@ -64,6 +71,7 @@ interface Props {
   onSaveSiteSettings: (settings: SiteSettings) => Promise<void>;
   sampleOverrides?: SampleOverrides;
   onUpdateSampleOverrides?: (next: SampleOverrides) => Promise<void>;
+  onDownloadBackup?: () => void;
   supportUnreadCount?: number;
   onOpenSupportChat?: () => void;
 }
@@ -89,6 +97,7 @@ export function AdminPanelModal({
   onSaveSiteSettings,
   sampleOverrides,
   onUpdateSampleOverrides,
+  onDownloadBackup,
   supportUnreadCount = 0,
   onOpenSupportChat,
 }: Props) {
@@ -102,11 +111,48 @@ export function AdminPanelModal({
       siteSettings.supportEmail.trim().toLowerCase() !== 'rajeduhub3821@gmail.com'
         ? siteSettings.supportEmail
         : 'hmjewelbd@gmail.com',
+    heroTitle: siteSettings.heroTitle || DEFAULT_HERO_TITLE,
+    heroSubtitle: siteSettings.heroSubtitle || DEFAULT_HERO_SUBTITLE,
+    heroImageUrl: siteSettings.heroImageUrl || '',
+    menuLabels: { ...(siteSettings.menuLabels || {}) },
   }));
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverErr, setCoverErr] = useState('');
+  const coverFileRef = useRef<HTMLInputElement | null>(null);
   const [expandedSampleCat, setExpandedSampleCat] = useState<SampleCategoryKey | null>(null);
   const [confirmHideAllCat, setConfirmHideAllCat] = useState<SampleCategoryKey | 'ALL' | null>(null);
+
+  const MENU_ORDER: AppTab[] = [
+    'directory',
+    'offers',
+    'compare',
+    'notes',
+    'generator',
+    'mess',
+    'house',
+    'food',
+    'news',
+  ];
+
+  async function handleCoverUpload(file?: File | null) {
+    if (!file) return;
+    setCoverBusy(true);
+    setCoverErr('');
+    try {
+      const compressed = await compressImageToDataUrl(file, {
+        maxSize: 1200,
+        quality: 0.75,
+        maxChars: 190000,
+      });
+      setDraftSite((prev) => ({ ...prev, heroImageUrl: compressed }));
+    } catch (err) {
+      setCoverErr(err instanceof Error ? err.message : 'কাভার ছবি প্রসেস করা যায়নি।');
+    } finally {
+      setCoverBusy(false);
+    }
+  }
 
   const pendingInstitutions = allInstitutions.filter((i) => !i.isSample && i.status === 'pending');
   const pendingEdits = editRequests.filter((r) => r.status === 'pending');
@@ -705,13 +751,146 @@ export function AdminPanelModal({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingSite}
-                className="min-h-[44px] px-6 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold"
-              >
-                {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'ফুটার ও সাইট তথ্য সেভ করুন'}
-              </button>
+              {/* Hero Cover Banner Customization */}
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/15 p-4 space-y-3">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-amber-100">
+                  কাভার ব্যানার ও ছবি পরিবর্তন (সুপার এডমিন)
+                </h4>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">কাভার শিরোনাম</label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={draftSite.heroTitle || ''}
+                    onChange={(e) => setDraftSite({ ...draftSite, heroTitle: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">কাভার বিবরণ (সাবটাইটেল)</label>
+                  <textarea
+                    rows={2}
+                    maxLength={360}
+                    value={draftSite.heroSubtitle || ''}
+                    onChange={(e) => setDraftSite({ ...draftSite, heroSubtitle: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] p-3 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold">কাভার ইমেজ (আপলোড বা HTTPS লিংক)</label>
+                  {draftSite.heroImageUrl && (
+                    <img
+                      src={draftSite.heroImageUrl}
+                      alt="কাভার প্রিভিউ"
+                      className="w-full h-32 object-cover rounded-xl border border-slate-200 dark:border-[#2B403C]"
+                    />
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      ref={coverFileRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleCoverUpload(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={coverBusy}
+                      onClick={() => coverFileRef.current?.click()}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      {coverBusy ? 'প্রসেস হচ্ছে...' : 'নতুন কাভার ছবি আপলোড'}
+                    </button>
+                    {draftSite.heroImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftSite({ ...draftSite, heroImageUrl: '' })}
+                        className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        ডিফল্ট ছবি ফিরিয়ে আনুন
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={draftSite.heroImageUrl?.startsWith('data:') ? '' : draftSite.heroImageUrl || ''}
+                    onChange={(e) => setDraftSite({ ...draftSite, heroImageUrl: e.target.value.trim() })}
+                    placeholder="অথবা https://... ছবির সরাসরি লিংক দিন"
+                    className={inputCls}
+                  />
+                  {coverErr && (
+                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{coverErr}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Custom Menu Names */}
+              <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-slate-50/70 dark:bg-[#0E1715] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    মেনুবারের নাম পরিবর্তন (৯টি মেনু)
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setDraftSite({ ...draftSite, menuLabels: {} })}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    ডিফল্ট নাম ফিরিয়ে আনুন
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {MENU_ORDER.map((mKey) => (
+                    <div key={mKey}>
+                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                        ডিফল্ট: {DEFAULT_MENU_LABELS[mKey]}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={draftSite.menuLabels?.[mKey] ?? ''}
+                        placeholder={DEFAULT_MENU_LABELS[mKey]}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftSite((prev) => ({
+                            ...prev,
+                            menuLabels: {
+                              ...(prev.menuLabels || {}),
+                              [mKey]: val,
+                            },
+                          }));
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="submit"
+                  disabled={savingSite || coverBusy}
+                  className="min-h-[44px] px-6 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold"
+                >
+                  {savingSite ? 'সংরক্ষণ হচ্ছে...' : 'সাইট, কাভার, মেনু ও ফুটার সেভ করুন'}
+                </button>
+                {onDownloadBackup && (
+                  <button
+                    type="button"
+                    onClick={onDownloadBackup}
+                    className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] hover:bg-slate-50 dark:hover:bg-[#1C2B28] text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                    পূর্ণাঙ্গ ডেটা ব্যাকআপ (.json)
+                  </button>
+                )}
+              </div>
             </form>
           )}
 

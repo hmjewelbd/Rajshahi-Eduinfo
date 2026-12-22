@@ -115,7 +115,38 @@ export interface SiteSettings {
   youtubeUrl: string;
   noticeText: string;
   copyrightText: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroImageUrl?: string;
+  menuLabels?: Partial<Record<AppTab, string>>;
 }
+
+export interface UserProfileData {
+  userId: string;
+  displayName: string;
+  photoUrl?: string;
+  roleLabel?: string;
+  area?: string;
+  phone?: string;
+  bio?: string;
+  editCount: number;
+  windowStartAt?: unknown;
+  lastEditedAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const PROFILE_MAX_EDITS_PER_WINDOW = 2;
+export const PROFILE_EDIT_WINDOW_DAYS = 30;
+export const PROFILE_EDIT_COOLDOWN_HOURS = 24;
+
+export const USER_PROFILE_ROLES = [
+  'শিক্ষার্থী',
+  'অভিভাবক',
+  'শিক্ষক',
+  'প্রতিষ্ঠান প্রতিনিধি',
+  'চাকরিপ্রার্থী',
+  'অন্যান্য',
+] as const;
 
 export type SupportChatRole =
   | 'teacher'
@@ -605,6 +636,22 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
     'Send Money করে নিচে আপনার পাঠানো নম্বর এবং Transaction ID (TrxID) লিখুন। সুপার এডমিন যাচাই করে অনুমোদন করলেই প্রো সুবিধা চালু হবে।',
 };
 
+export const DEFAULT_HERO_TITLE = 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই';
+export const DEFAULT_HERO_SUBTITLE =
+  '“গণিত কোথায় ভালো?”, “কোন স্যারের রেট কম?”, “কম খরচে পড়ুন”—লিখেই খুঁজে নিন WhatsApp, গুগল ম্যাপ, ফি ও অভিভাবকদের রিভিউসহ।';
+
+export const DEFAULT_MENU_LABELS: Record<AppTab, string> = {
+  directory: 'প্রতিষ্ঠান',
+  offers: 'অফার',
+  compare: 'তুলনা',
+  notes: 'নোটস',
+  generator: 'প্রশ্নপত্র',
+  mess: 'মেস',
+  house: 'বাসা',
+  food: 'খাবার',
+  news: 'নিউজ',
+};
+
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   tagline: 'রাজশাহীর স্মার্ট শিক্ষা ডিরেক্টরি ও প্রশ্নপত্র সহায়িকা',
   aboutText:
@@ -618,6 +665,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   youtubeUrl: '',
   noticeText: 'নতুন প্রতিষ্ঠান যুক্ত করতে বা তথ্য সংশোধনের জন্য সুপার এডমিন অনুমোদন প্রযোজ্য।',
   copyrightText: '© ২০২৬ Rajshahi Edu Hub। সর্বস্বত্ব সংরক্ষিত।',
+  heroTitle: DEFAULT_HERO_TITLE,
+  heroSubtitle: DEFAULT_HERO_SUBTITLE,
+  heroImageUrl: '',
+  menuLabels: {},
 };
 
 export const STATUS_LABELS: Record<ListingStatus, string> = {
@@ -657,12 +708,23 @@ export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteS
   const merged: SiteSettings = {
     ...DEFAULT_SITE_SETTINGS,
     ...(raw || {}),
+    menuLabels: raw?.menuLabels && typeof raw.menuLabels === 'object' ? { ...raw.menuLabels } : {},
   };
   const email = (merged.supportEmail || '').trim().toLowerCase();
   if (!email || email === ADMIN_EMAIL.toLowerCase()) {
     merged.supportEmail = FOOTER_SUPPORT_EMAIL;
   }
+  if (!merged.heroTitle?.trim()) merged.heroTitle = DEFAULT_HERO_TITLE;
+  if (!merged.heroSubtitle?.trim()) merged.heroSubtitle = DEFAULT_HERO_SUBTITLE;
   return merged;
+}
+
+export function getMenuLabel(settings: SiteSettings | undefined, tab: AppTab): string {
+  const custom = settings?.menuLabels?.[tab];
+  if (typeof custom === 'string' && custom.trim()) {
+    return custom.trim().slice(0, 32);
+  }
+  return DEFAULT_MENU_LABELS[tab];
 }
 
 export function toBengaliDigits(value: number | string): string {

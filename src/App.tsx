@@ -32,6 +32,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -62,11 +63,14 @@ import {
   buildWhatsAppUrl,
   CATEGORY_LABELS,
   CATEGORY_LIST,
+  DEFAULT_HERO_SUBTITLE,
+  DEFAULT_HERO_TITLE,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SITE_SETTINGS,
   EMPTY_SAMPLE_OVERRIDES,
   formatTaka,
   FOOTER_SUPPORT_EMAIL,
+  getMenuLabel,
   normalizeSiteSettings,
   RAJSHAHI_AREAS,
   STUDY_TYPE_FILTERS,
@@ -89,6 +93,7 @@ import {
   type SiteSettings,
   type StudyNote,
   type SupportChat,
+  type UserProfileData,
   type UserSubscription,
 } from './types';
 import {
@@ -108,6 +113,7 @@ import type { NewNoteInput } from './components/NotesView';
 import type { NewNewsInput } from './components/NewsView';
 import type { AdminTab } from './components/AdminPanelModal';
 import type { NewOfferInput } from './components/OffersView';
+import type { SaveProfileInput } from './components/UserProfileModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SiteFooter } from './components/SiteFooter';
 import { OffersTickerBar } from './components/OffersTickerBar';
@@ -502,7 +508,7 @@ export default function App() {
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [, setAuthRevision] = useState(0);
+  const [authRevision, setAuthRevision] = useState(0);
   const needsLegacyEmailHealRef = useRef(false);
   const legacyEmailHealedRef = useRef(false);
 
@@ -598,6 +604,8 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
+  const mobileNavScrollRef = useRef<HTMLDivElement | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const isAdmin = Boolean(
@@ -605,6 +613,9 @@ export default function App() {
       user.emailVerified &&
       (user.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
+
+  const effectiveDisplayName = (userProfile?.displayName || user?.displayName || 'ব্যবহারকারী').trim();
+  const effectivePhotoURL = userProfile?.photoUrl ?? user?.photoURL ?? '';
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -622,6 +633,100 @@ export default function App() {
       // ignore storage errors on restricted mobile WebViews
     }
   }, [darkMode]);
+
+  // Load private editable user profile (cached locally for instant paint)
+  useEffect(() => {
+    if (!user) {
+      setUserProfile(null);
+      return;
+    }
+    const cacheKey = `reh_profile_${user.uid}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        setUserProfile(JSON.parse(cached) as UserProfileData);
+      } else {
+        setUserProfile(null);
+      }
+    } catch {
+      setUserProfile(null);
+    }
+    let active = true;
+    getDoc(doc(db, 'userProfiles', user.uid))
+      .then((snap) => {
+        if (!active || !snap.exists()) return;
+        const data = snap.data() as UserProfileData;
+        setUserProfile(data);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(data));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {
+        // ignore if rules or network unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, authRevision]);
+
+  // Global copy/paste lock for regular users (allowed ONLY inside text fields/inputs)
+  useEffect(() => {
+    const body = document.body;
+    body.dataset.copyLocked = isAdmin ? 'false' : 'true';
+    body.dataset.adminCopy = isAdmin ? 'true' : 'false';
+    if (isAdmin) return;
+
+    const isEditable = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      const tag = target.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+      return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+    };
+
+    const blockIfNotEditable = (e: Event) => {
+      if (!isEditable(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isEditable(e.target)) return;
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (key === 'c' || key === 'x' || key === 'a' || key === 's' || key === 'u')) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('copy', blockIfNotEditable, true);
+    document.addEventListener('cut', blockIfNotEditable, true);
+    document.addEventListener('paste', blockIfNotEditable, true);
+    document.addEventListener('contextmenu', blockIfNotEditable, true);
+    document.addEventListener('dragstart', blockIfNotEditable, true);
+    document.addEventListener('selectstart', blockIfNotEditable, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+
+    return () => {
+      document.removeEventListener('copy', blockIfNotEditable, true);
+      document.removeEventListener('cut', blockIfNotEditable, true);
+      document.removeEventListener('paste', blockIfNotEditable, true);
+      document.removeEventListener('contextmenu', blockIfNotEditable, true);
+      document.removeEventListener('dragstart', blockIfNotEditable, true);
+      document.removeEventListener('selectstart', blockIfNotEditable, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isAdmin]);
+
+  // Auto-scroll active tab into view on the compact mobile/WebView menu ribbon
+  useEffect(() => {
+    const container = mobileNavScrollRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>('[data-active-tab="true"]');
+    if (activeEl) {
+      activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeTab]);
 
   // Auth listener + handle redirect sign-in completion on mobile browsers
   useEffect(() => {
@@ -1814,6 +1919,29 @@ export default function App() {
 
   async function handleSaveSiteSettings(nextSettings: SiteSettings) {
     if (!isAdmin) return;
+    const rawMenu = nextSettings.menuLabels || {};
+    const cleanMenu: Partial<Record<AppTab, string>> = {};
+    const allowedTabs: AppTab[] = [
+      'directory',
+      'offers',
+      'compare',
+      'notes',
+      'generator',
+      'mess',
+      'house',
+      'food',
+      'news',
+    ];
+    for (const k of allowedTabs) {
+      const val = typeof rawMenu[k] === 'string' ? rawMenu[k]!.trim().slice(0, 32) : '';
+      if (val) cleanMenu[k] = val;
+    }
+    const rawHeroImg = (nextSettings.heroImageUrl || '').trim();
+    const safeHeroImg =
+      /^https?:\/\//i.test(rawHeroImg) || /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawHeroImg)
+        ? rawHeroImg.slice(0, 220000)
+        : '';
+
     const cleanSettings: SiteSettings = normalizeSiteSettings({
       tagline: nextSettings.tagline.trim().slice(0, 160),
       aboutText: nextSettings.aboutText.trim().slice(0, 600),
@@ -1826,6 +1954,10 @@ export default function App() {
       youtubeUrl: normalizeHttpUrl(nextSettings.youtubeUrl).slice(0, 300),
       noticeText: nextSettings.noticeText.trim().slice(0, 300),
       copyrightText: nextSettings.copyrightText.trim().slice(0, 160),
+      heroTitle: (nextSettings.heroTitle || DEFAULT_HERO_TITLE).trim().slice(0, 160),
+      heroSubtitle: (nextSettings.heroSubtitle || DEFAULT_HERO_SUBTITLE).trim().slice(0, 360),
+      heroImageUrl: safeHeroImg,
+      menuLabels: cleanMenu,
     });
     try {
       await setDoc(doc(db, 'settings', 'site'), {
@@ -1833,9 +1965,141 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
       setSiteSettings(cleanSettings);
-      showToast('ফুটার ও সাইট তথ্য সফলভাবে সংরক্ষিত হয়েছে!');
+      showToast('সাইট, কাভার, মেনু ও ফুটার তথ্য সংরক্ষিত হয়েছে!');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'settings/site');
+    }
+  }
+
+  async function handleSaveUserProfile(input: SaveProfileInput) {
+    if (!user) throw new Error('লগইন করা নেই।');
+    if (!isAdmin && !user.emailVerified) {
+      throw new Error('প্রোফাইল আপডেট করতে আগে ইমেইল ভেরিফাই করুন।');
+    }
+    const cleanPhoto = (input.photoUrl || '').trim();
+    const safePhoto =
+      cleanPhoto === '' ||
+      /^https?:\/\//i.test(cleanPhoto) ||
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(cleanPhoto)
+        ? cleanPhoto.slice(0, 110000)
+        : '';
+    const ref = doc(db, 'userProfiles', user.uid);
+    const snap = await getDoc(ref);
+    const nowMs = Date.now();
+    const windowMs = 30 * 24 * 60 * 60 * 1000;
+
+    let editCount = 1;
+    let resetWindow = true;
+    if (snap.exists()) {
+      const existing = snap.data() as UserProfileData;
+      const ws = existing.windowStartAt as { toMillis?: () => number } | undefined;
+      const wsMs = typeof ws?.toMillis === 'function' ? ws.toMillis() : 0;
+      if (isAdmin) {
+        editCount = (existing.editCount || 0) + 1;
+        resetWindow = false;
+      } else if (!wsMs || nowMs >= wsMs + windowMs) {
+        editCount = 1;
+        resetWindow = true;
+      } else {
+        editCount = (existing.editCount || 0) + 1;
+        resetWindow = false;
+      }
+      await setDoc(
+        ref,
+        {
+          userId: user.uid,
+          displayName: input.displayName.trim().slice(0, 80),
+          photoUrl: safePhoto,
+          roleLabel: (input.roleLabel || '').trim().slice(0, 40),
+          area: (input.area || '').trim().slice(0, 80),
+          phone: (input.phone || '').trim().slice(0, 24),
+          bio: (input.bio || '').trim().slice(0, 200),
+          editCount,
+          windowStartAt: resetWindow ? serverTimestamp() : existing.windowStartAt || serverTimestamp(),
+          lastEditedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } else {
+      await setDoc(ref, {
+        userId: user.uid,
+        displayName: input.displayName.trim().slice(0, 80),
+        photoUrl: safePhoto,
+        roleLabel: (input.roleLabel || '').trim().slice(0, 40),
+        area: (input.area || '').trim().slice(0, 80),
+        phone: (input.phone || '').trim().slice(0, 24),
+        bio: (input.bio || '').trim().slice(0, 200),
+        editCount: 1,
+        windowStartAt: serverTimestamp(),
+        lastEditedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Mirror display name (and safe HTTPS photo URL) onto Firebase Auth profile
+    try {
+      await updateProfile(user, {
+        displayName: input.displayName.trim().slice(0, 80),
+        ...(safePhoto.startsWith('https://') || safePhoto === '' ? { photoURL: safePhoto || null } : {}),
+      });
+    } catch {
+      // non-fatal if Auth rejects profile update
+    }
+
+    const updatedLocal: UserProfileData = {
+      userId: user.uid,
+      displayName: input.displayName.trim().slice(0, 80),
+      photoUrl: safePhoto,
+      roleLabel: (input.roleLabel || '').trim().slice(0, 40),
+      area: (input.area || '').trim().slice(0, 80),
+      phone: (input.phone || '').trim().slice(0, 24),
+      bio: (input.bio || '').trim().slice(0, 200),
+      editCount,
+      windowStartAt: resetWindow ? nowMs : userProfile?.windowStartAt || nowMs,
+      lastEditedAt: nowMs,
+      updatedAt: nowMs,
+    };
+    setUserProfile(updatedLocal);
+    try {
+      localStorage.setItem(`reh_profile_${user.uid}`, JSON.stringify(updatedLocal));
+    } catch {
+      // ignore
+    }
+    setAuthRevision((v) => v + 1);
+    showToast('প্রোফাইল তথ্য আপডেট হয়েছে!');
+  }
+
+  function handleDownloadFullBackup() {
+    if (!isAdmin) return;
+    try {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        app: APP_BRAND_NAME,
+        siteSettings,
+        paymentSettings,
+        sampleOverrides,
+        institutions: remoteInstitutions,
+        offers: remoteOffers,
+        reviews: remoteReviews,
+        notes: remoteNotes,
+        news: remoteNews,
+        editRequests,
+        payments,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `rajshahi-edu-hub-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('পূর্ণাঙ্গ ডেটা ব্যাকআপ (.json) ডাউনলোড হয়েছে!');
+    } catch {
+      showToast('ব্যাকআপ তৈরি করতে সমস্যা হয়েছে।');
     }
   }
 
@@ -2394,25 +2658,22 @@ export default function App() {
     desc: string;
     icon: typeof Building2;
   }[] = [
-    { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
-    { id: 'offers', label: 'অফার', shortLabel: 'অফার', desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
+    { id: 'directory', label: getMenuLabel(siteSettings, 'directory'), shortLabel: getMenuLabel(siteSettings, 'directory'), desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
+    { id: 'offers', label: getMenuLabel(siteSettings, 'offers'), shortLabel: getMenuLabel(siteSettings, 'offers'), desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
     {
       id: 'compare',
-      label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা',
-      shortLabel: 'তুলনা',
+      label: compareIds.length > 0 ? `${getMenuLabel(siteSettings, 'compare')} (${toBengaliDigits(compareIds.length)})` : getMenuLabel(siteSettings, 'compare'),
+      shortLabel: getMenuLabel(siteSettings, 'compare'),
       desc: 'ফি ও সুবিধা পাশাপাশি তুলনা',
       icon: GitCompareArrows,
     },
-    { id: 'notes', label: 'নোটস', shortLabel: 'নোটস', desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
-    { id: 'generator', label: 'প্রশ্নপত্র', shortLabel: 'প্রশ্ন', desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
-    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
-    { id: 'house', label: 'বাসা ভাড়া', shortLabel: 'বাসা', desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
-    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
-    { id: 'news', label: 'শিক্ষা নিউজ', shortLabel: 'নিউজ', desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
+    { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
+    { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
+    { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
+    { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
+    { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
+    { id: 'news', label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
   ];
-
-  const mobilePrimaryNav = navItems.slice(0, 4);
-  const isSecondaryTabActive = !mobilePrimaryNav.some((item) => item.id === activeTab);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -2425,7 +2686,7 @@ export default function App() {
   return (
     <div
       data-admin-mode={isAdmin ? 'true' : 'false'}
-      className={`min-h-screen pb-20 lg:pb-0 transition-colors ${
+      className={`min-h-screen flex flex-col transition-colors ${
         isAdmin
           ? 'bg-[#FAF5E9] dark:bg-[#120F0A] text-slate-900 dark:text-amber-50'
           : 'bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100'
@@ -2465,13 +2726,13 @@ export default function App() {
 
       {/* Top Bar Contract: distinct Dark-Gold header in Admin mode, clean Teal/White for normal users */}
       <header
-        className={`no-print sticky top-0 z-30 h-14 md:h-16 backdrop-blur-md border-b transition-colors ${
+        className={`no-print sticky top-0 z-30 backdrop-blur-md border-b transition-colors ${
           isAdmin
             ? 'bg-[#1D1710]/95 border-amber-500/55 text-amber-50'
-            : 'bg-white/92 dark:bg-[#0E1715]/92 border-slate-200 dark:border-[#1E2E2B]'
+            : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-3 md:gap-6">
+        <div className="max-w-7xl mx-auto h-14 md:h-16 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 md:gap-5">
           {/* Brand Wordmark */}
           <button
             type="button"
@@ -2523,7 +2784,7 @@ export default function App() {
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.id === 'food' ? 'খাবার' : item.id === 'mess' ? 'মেস' : item.id === 'house' ? 'বাসা' : item.id === 'news' ? 'নিউজ' : item.label}</span>
+                  <span>{item.label}</span>
                   {isOffers && !active && (
                     <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 animate-pulse" />
                   )}
@@ -2584,23 +2845,27 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowProfileModal(true)}
-                title={`${user.displayName || 'প্রোফাইল'}`}
-                className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                title={effectiveDisplayName}
+                className={`min-h-[38px] px-2 sm:px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   isAdmin
                     ? 'bg-amber-500/20 border border-amber-400/50 text-amber-100 hover:bg-amber-500/30'
                     : 'bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734]'
                 }`}
               >
-                {user.photoURL ? (
+                {effectivePhotoURL ? (
                   <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'User'}
+                    src={effectivePhotoURL}
+                    alt={effectiveDisplayName}
                     referrerPolicy="no-referrer"
-                    className={`w-6 h-6 rounded-full object-cover ${isAdmin ? 'ring-2 ring-amber-400' : ''}`}
+                    className={`w-6 h-6 rounded-full object-cover shrink-0 ${isAdmin ? 'ring-2 ring-amber-400' : 'ring-1 ring-teal-500/40'}`}
                   />
-                ) : null}
-                <span className="hidden sm:inline max-w-[84px] truncate">
-                  {user.displayName?.split(' ')[0] || 'প্রোফাইল'}
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-teal-700 text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                    {effectiveDisplayName[0] || 'U'}
+                  </span>
+                )}
+                <span className="max-w-[72px] sm:max-w-[96px] truncate">
+                  {effectiveDisplayName.split(' ')[0] || 'প্রোফাইল'}
                 </span>
               </button>
             ) : (
@@ -2615,17 +2880,77 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {/* Smart All-Menus Ribbon for Mobile & Small WebViews (ALL 9 menus visible & one-tap accessible) */}
+        <div
+          className={`lg:hidden border-t px-2 py-1.5 flex items-center gap-1.5 ${
+            isAdmin
+              ? 'bg-[#16110C]/95 border-amber-500/30'
+              : 'bg-slate-50/95 dark:bg-[#0B1412]/95 border-slate-200/80 dark:border-[#1E2E2B]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setShowMoreMenu(true)}
+            aria-label="সকল মেনু গ্রিড দেখুন"
+            className={`shrink-0 min-h-[34px] px-2 rounded-xl border inline-flex items-center justify-center ${
+              isAdmin
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+          <div
+            ref={mobileNavScrollRef}
+            className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 snap-x"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              const theme = NAV_THEME[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-active-tab={active ? 'true' : 'false'}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`snap-start min-h-[34px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-all ${
+                    active
+                      ? isAdmin
+                        ? `${theme.desktopActive} ring-1 ring-amber-300/75`
+                        : theme.desktopActive
+                      : isAdmin
+                      ? theme.adminIdle
+                      : `${theme.desktopIdle} bg-white/80 dark:bg-[#131E1C]`
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.shortLabel}</span>
+                  {item.id === 'compare' && compareIds.length > 0 && (
+                    <span className="ml-0.5 px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-extrabold tabular-nums">
+                      {toBengaliDigits(compareIds.length)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 md:px-6 pt-5 md:pt-8 space-y-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-5 md:pt-8 space-y-6">
         {activeTab === 'directory' && (
           <div className="space-y-6">
             {/* Hero Feature Banner */}
             <section className="relative overflow-hidden rounded-3xl bg-teal-950 text-white min-h-[240px] md:min-h-[290px] flex items-end">
               <img
-                src={IMAGE_ASSETS.hero}
-                alt="রাজশাহী শহরের শিক্ষাপ্রতিষ্ঠান"
+                src={siteSettings.heroImageUrl || IMAGE_ASSETS.hero}
+                alt={siteSettings.heroTitle || 'রাজশাহী শহরের শিক্ষাপ্রতিষ্ঠান'}
                 referrerPolicy="no-referrer"
                 className="absolute inset-0 h-full w-full object-cover"
               />
@@ -2636,10 +2961,10 @@ export default function App() {
                     {APP_BRAND_NAME} · রাজশাহীর স্মার্ট শিক্ষা তথ্যভান্ডার
                   </p>
                   <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold leading-tight [text-wrap:balance]">
-                    সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই
+                    {siteSettings.heroTitle || DEFAULT_HERO_TITLE}
                   </h1>
                   <p className="text-sm text-white/85 max-w-xl leading-relaxed">
-                    “গণিত কোথায় ভালো?”, “কোন স্যারের রেট কম?”, “কম খরচে পড়ুন”—লিখেই খুঁজে নিন WhatsApp, গুগল ম্যাপ, ফি ও অভিভাবকদের রিভিউসহ।
+                    {siteSettings.heroSubtitle || DEFAULT_HERO_SUBTITLE}
                   </p>
                 </div>
 
@@ -3097,73 +3422,7 @@ export default function App() {
         onOpenSupportChat={() => setShowSupportChat(true)}
       />
 
-      {/* Mobile Smart Bottom Navigation Bar (5 clean slots + "আরও মেনু" sheet) */}
-      <nav
-        aria-label="প্রধান নেভিগেশন"
-        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe backdrop-blur-lg border-t grid grid-cols-5 items-center px-1 transition-colors shadow-[0_-6px_24px_rgba(0,0,0,0.06)] ${
-          isAdmin
-            ? 'bg-[#1D1710]/95 border-amber-500/50'
-            : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
-        }`}
-      >
-        {mobilePrimaryNav.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          const theme = NAV_THEME[item.id];
-          const isOffers = item.id === 'offers';
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
-                active
-                  ? isAdmin
-                    ? `${theme.desktopActive} ring-1 ring-amber-300/75`
-                    : theme.mobileActive
-                  : isAdmin
-                  ? theme.adminIdle
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <div className="relative">
-                <Icon className={`w-5 h-5 ${active ? 'scale-105' : ''} transition-transform`} />
-                {isOffers && !active && (
-                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-fuchsia-500 animate-pulse" />
-                )}
-              </div>
-              <span className="text-[11px] leading-tight whitespace-nowrap">{item.shortLabel}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => setShowMoreMenu(true)}
-          className={`min-h-[48px] mx-0.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all ${
-            isSecondaryTabActive
-              ? isAdmin
-                ? `${NAV_THEME[activeTab].desktopActive} ring-1 ring-amber-300/75`
-                : NAV_THEME[activeTab].mobileActive
-              : isAdmin
-              ? 'text-amber-100/75'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          <div className="relative">
-            <LayoutGrid className="w-5 h-5" />
-            {compareIds.length > 0 && (
-              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                {toBengaliDigits(compareIds.length)}
-              </span>
-            )}
-          </div>
-          <span className="text-[11px] leading-tight whitespace-nowrap">আরও মেনু</span>
-        </button>
-      </nav>
+      {/* Full-Screen "সকল মেনু" Grid Drawer Sheet (accessible from ribbon grid icon) */}
 
       {/* Mobile "আরও মেনু" Super-App Drawer Sheet (easy to expand with future menus) */}
       {showMoreMenu && (
@@ -3301,6 +3560,7 @@ export default function App() {
             onSaveSiteSettings={handleSaveSiteSettings}
             sampleOverrides={sampleOverrides}
             onUpdateSampleOverrides={saveSampleOverrides}
+            onDownloadBackup={handleDownloadFullBackup}
             supportUnreadCount={unreadSupportCount}
             onOpenSupportChat={() => setShowSupportChat(true)}
           />
@@ -3323,14 +3583,21 @@ export default function App() {
           <UserProfileModal
             user={user}
             isAdmin={isAdmin}
+            userProfile={userProfile}
             myInstitutions={myInstitutions}
             myEditRequests={editRequests.filter((r) => r.requesterId === user.uid)}
             myPayments={payments.filter((p) => p.userId === user.uid)}
+            savedPapersCount={savedPapers.length}
             subscription={subscription}
             onClose={() => setShowProfileModal(false)}
+            onSaveProfile={handleSaveUserProfile}
             onOpenAdmin={() => setShowAdminPanel(true)}
             onOpenPayment={() => setShowPaymentModal(true)}
             onOpenSupportChat={() => setShowSupportChat(true)}
+            onNavigateTab={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             unreadSupportCount={unreadSupportCount}
             onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
             onRefreshUser={() => {
@@ -3496,7 +3763,7 @@ export default function App() {
         type="button"
         onClick={() => setShowSupportChat(true)}
         aria-label={isAdmin ? 'সুপার এডমিন সাপোর্ট ইনবক্স খুলুন' : 'লাইভ হেল্প চ্যাট খুলুন'}
-        className={`no-print btn-cta-hover fixed bottom-[78px] lg:bottom-6 right-4 z-30 min-h-[48px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border ${
+        className={`no-print btn-cta-hover fixed bottom-5 right-4 z-30 min-h-[46px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border ${
           isAdmin
             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
             : 'bg-teal-700 hover:bg-teal-800 text-white border-teal-500/40'
@@ -3518,7 +3785,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="no-print fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg"
+          className="no-print fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg"
         >
           {toast}
         </div>

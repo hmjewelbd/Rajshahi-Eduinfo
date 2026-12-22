@@ -122,9 +122,32 @@
         "youtubeUrl": { "type": "string", "maxLength": 300 },
         "noticeText": { "type": "string", "maxLength": 300 },
         "copyrightText": { "type": "string", "maxLength": 160 },
+        "heroTitle": { "type": "string", "maxLength": 160 },
+        "heroSubtitle": { "type": "string", "maxLength": 360 },
+        "heroImageUrl": { "type": "string", "maxLength": 220000 },
+        "menuLabels": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tagline", "aboutText", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private editable user profile with server-enforced edit limit (2 edits per 30 days, 24h cooldown).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 110000 },
+        "roleLabel": { "type": "string", "maxLength": 40 },
+        "area": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "bio": { "type": "string", "maxLength": 200 },
+        "editCount": { "type": "number" },
+        "windowStartAt": { "type": "string", "format": "date-time" },
+        "lastEditedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "editCount", "windowStartAt", "lastEditedAt", "updatedAt"]
     },
     "Review": {
       "title": "Review",
@@ -289,7 +312,8 @@
     "/editRequests/{requestId}": { "schema": { "$ref": "#/entities/EditRequest" }, "description": "Pending edit requests submitted by users for Super Admin review." },
     "/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Manual bKash/Nagad/Rocket payment submissions awaiting Super Admin verification." },
     "/subscriptions/{userId}": { "schema": { "$ref": "#/entities/UserSubscription" }, "description": "Active paid user subscriptions managed by Super Admin." },
-    "/settings/{settingId}": { "schema": { "$ref": "#/entities/PaymentSettings" }, "description": "Public MFS payment settings (payment) and editable footer/contact info (site) configured by Super Admin." },
+    "/userProfiles/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private editable user profiles with rate-limited edits." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/PaymentSettings" }, "description": "Public MFS payment settings (payment) and editable footer/contact/cover/menu info (site) configured by Super Admin." },
     "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "Public ratings and reviews." },
     "/notes/{noteId}": { "schema": { "$ref": "#/entities/StudyNote" }, "description": "Class-wise study notes library." },
     "/news/{newsId}": { "schema": { "$ref": "#/entities/NewsArticle" }, "description": "Education news articles." },
