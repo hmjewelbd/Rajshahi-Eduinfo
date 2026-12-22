@@ -39,7 +39,7 @@ import {
   SAMPLE_NOTES,
   SAMPLE_OFFERS,
 } from '../data/seedData';
-import { SAMPLE_FOOD_SPOTS, SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
+import { SAMPLE_FOOD_SPOTS, SAMPLE_HOUSES, SAMPLE_MESS_LISTINGS } from '../data/lifestyleData';
 
 export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'samples' | 'settings' | 'site';
 
@@ -99,9 +99,9 @@ export function AdminPanelModal({
     ...siteSettings,
     supportEmail:
       siteSettings.supportEmail &&
-      siteSettings.supportEmail.trim().toLowerCase() !== 'hmjewelbd@gmail.com'
+      siteSettings.supportEmail.trim().toLowerCase() !== 'rajeduhub3821@gmail.com'
         ? siteSettings.supportEmail
-        : 'rajeduhub3821@gmail.com',
+        : 'hmjewelbd@gmail.com',
   }));
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
@@ -740,6 +740,7 @@ export function AdminPanelModal({
                                 institutions: SAMPLE_INSTITUTIONS.map((x) => x.id),
                                 offers: SAMPLE_OFFERS.map((x) => x.id),
                                 mess: SAMPLE_MESS_LISTINGS.map((x) => x.id),
+                                house: SAMPLE_HOUSES.map((x) => x.id),
                                 food: SAMPLE_FOOD_SPOTS.map((x) => x.id),
                                 notes: SAMPLE_NOTES.map((x) => x.id),
                                 news: SAMPLE_NEWS.map((x) => x.id),
@@ -781,6 +782,7 @@ export function AdminPanelModal({
                             institutions: [],
                             offers: [],
                             mess: [],
+                            house: [],
                             food: [],
                             notes: [],
                             news: [],
@@ -789,6 +791,7 @@ export function AdminPanelModal({
                             institutions: {},
                             offers: {},
                             mess: {},
+                            house: {},
                             food: {},
                             notes: {},
                             news: {},
@@ -818,6 +821,10 @@ export function AdminPanelModal({
                     {
                       key: 'mess' as SampleCategoryKey,
                       items: SAMPLE_MESS_LISTINGS.map((x) => ({ id: x.id, label: x.name, sub: x.area })),
+                    },
+                    {
+                      key: 'house' as SampleCategoryKey,
+                      items: SAMPLE_HOUSES.map((x) => ({ id: x.id, label: x.title, sub: x.area })),
                     },
                     {
                       key: 'food' as SampleCategoryKey,

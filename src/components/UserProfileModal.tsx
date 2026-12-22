@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
-import { Building2, CheckCircle2, Crown, Edit3, ExternalLink, Lock, LogOut, MailWarning, MessageSquareText, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Building2, Crown, Edit3, ExternalLink, Lock, LogOut, MailWarning, MessageSquareText, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { APP_SECURITY_LAYERS } from '../utils/security';
 import { TwoFactorPanel } from './TwoFactorPanel';
 import {
   CATEGORY_LABELS,
@@ -343,35 +342,6 @@ export function UserProfileModal({
                 ২FA চালু করুন
                 <ExternalLink className="w-3 h-3" />
               </a>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              {APP_SECURITY_LAYERS.map((layer) => (
-                <div
-                  key={layer.title}
-                  className="rounded-xl bg-white dark:bg-[#131E1C] border border-slate-200/80 dark:border-[#223330] p-2.5 text-[11px]"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-bold text-slate-800 dark:text-slate-100 leading-snug">
-                      {layer.status === 'active' && (
-                        <CheckCircle2 className="w-3 h-3 inline mr-1 text-emerald-600 dark:text-emerald-400" />
-                      )}
-                      {layer.title}
-                    </span>
-                    <span
-                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                        layer.cost === 'ফ্রি'
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                      }`}
-                    >
-                      {layer.cost}
-                    </span>
-                  </div>
-                  <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    {layer.description}
-                  </p>
-                </div>
-              ))}
             </div>
             <TwoFactorPanel user={user} />
           </section>

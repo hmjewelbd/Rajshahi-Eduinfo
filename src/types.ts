@@ -438,14 +438,53 @@ export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
   bengali: 'বাংলা খাবার',
 };
 
+export type HouseType = 'family' | 'bachelor' | 'sublet' | 'student_flat' | 'office';
+
+export interface HouseListing {
+  id: string;
+  title: string;
+  houseType: HouseType;
+  area: string;
+  address: string;
+  nearbyLandmark: string;
+  monthlyRent: number;
+  serviceCharge?: number;
+  advanceMonths?: number;
+  bedrooms: number;
+  bathrooms: number;
+  balconies?: number;
+  floor?: string;
+  sizeSqft?: number;
+  availableFrom?: string;
+  utilities?: string;
+  facilities: string[];
+  phone: string;
+  whatsapp?: string;
+  mapUrl?: string;
+  sourceLabel?: string;
+  sourceUrl?: string;
+  description: string;
+  isFeatured?: boolean;
+  isCustom?: boolean;
+}
+
+export const HOUSE_TYPE_LABELS: Record<HouseType, string> = {
+  family: 'ফ্যামিলি ফ্ল্যাট',
+  bachelor: 'ব্যাচেলর বাসা',
+  sublet: 'সাবলেট',
+  student_flat: 'স্টুডেন্ট ফ্ল্যাট',
+  office: 'অফিস / কমার্শিয়াল',
+};
+
 export type AppTab =
   | 'directory'
   | 'offers'
-  | 'mess'
-  | 'food'
   | 'compare'
   | 'notes'
   | 'generator'
+  | 'mess'
+  | 'house'
+  | 'food'
   | 'news';
 
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
@@ -572,7 +611,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     'রাজশাহী শহরের কোচিং সেন্টার, প্রাইভেট শিক্ষক, স্কুল, কলেজ, মাদ্রাসা ও বিশ্ববিদ্যালয়ের যাচাইকৃত তথ্য, খরচ তুলনা, লেকচার শীট ও দ্রুত প্রশ্নপত্র তৈরির একটি নির্ভরযোগ্য প্ল্যাটফর্ম।',
   supportPhone: '01700-000000',
   supportWhatsapp: '01700-000000',
-  supportEmail: 'rajeduhub3821@gmail.com',
+  supportEmail: 'hmjewelbd@gmail.com',
   officeAddress: 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ',
   officeHours: 'শনি–বৃহঃ, সকাল ৯:০০ – রাত ৯:০০',
   facebookUrl: '',
@@ -611,7 +650,7 @@ export const SUPPORT_STATUS_LABELS: Record<SupportChatStatus, string> = {
 };
 
 export const ADMIN_EMAIL = 'rajeduhub3821@gmail.com';
-export const LEGACY_ADMIN_EMAILS: readonly string[] = ['hmjewelbd@gmail.com'];
+export const FOOTER_SUPPORT_EMAIL = 'hmjewelbd@gmail.com';
 export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
 
 export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteSettings {
@@ -620,8 +659,8 @@ export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteS
     ...(raw || {}),
   };
   const email = (merged.supportEmail || '').trim().toLowerCase();
-  if (!email || LEGACY_ADMIN_EMAILS.includes(email)) {
-    merged.supportEmail = ADMIN_EMAIL;
+  if (!email || email === ADMIN_EMAIL.toLowerCase()) {
+    merged.supportEmail = FOOTER_SUPPORT_EMAIL;
   }
   return merged;
 }
@@ -661,6 +700,7 @@ export type SampleCategoryKey =
   | 'institutions'
   | 'offers'
   | 'mess'
+  | 'house'
   | 'food'
   | 'notes'
   | 'news';
@@ -671,6 +711,7 @@ export interface SampleOverrides {
     institutions: Record<string, Partial<Institution>>;
     offers: Record<string, Partial<OfferItem>>;
     mess: Record<string, Partial<MessListing>>;
+    house: Record<string, Partial<HouseListing>>;
     food: Record<string, Partial<FoodSpot>>;
     notes: Record<string, Partial<StudyNote>>;
     news: Record<string, Partial<NewsArticle>>;
@@ -682,6 +723,7 @@ export const EMPTY_SAMPLE_OVERRIDES: SampleOverrides = {
     institutions: [],
     offers: [],
     mess: [],
+    house: [],
     food: [],
     notes: [],
     news: [],
@@ -690,6 +732,7 @@ export const EMPTY_SAMPLE_OVERRIDES: SampleOverrides = {
     institutions: {},
     offers: {},
     mess: {},
+    house: {},
     food: {},
     notes: {},
     news: {},
@@ -700,6 +743,7 @@ export const SAMPLE_CATEGORY_LABELS: Record<SampleCategoryKey, string> = {
   institutions: 'নমুনা প্রতিষ্ঠান ও শিক্ষক',
   offers: 'নমুনা অফার ও নোটিশ',
   mess: 'নমুনা স্টুডেন্ট মেস',
+  house: 'নমুনা বাসা ভাড়া ও ফ্ল্যাট',
   food: 'নমুনা খাবার ও ফাস্টফুড',
   notes: 'নমুনা নোটস ও শীট',
   news: 'নমুনা শিক্ষা নিউজ',

@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Building,
   Building2,
   Crown,
   ExternalLink,
@@ -65,7 +66,7 @@ import {
   DEFAULT_SITE_SETTINGS,
   EMPTY_SAMPLE_OVERRIDES,
   formatTaka,
-  LEGACY_ADMIN_EMAILS,
+  FOOTER_SUPPORT_EMAIL,
   normalizeSiteSettings,
   RAJSHAHI_AREAS,
   STUDY_TYPE_FILTERS,
@@ -148,6 +149,9 @@ const OffersView = lazy(() =>
 const MessView = lazy(() =>
   import('./components/MessView').then((m) => ({ default: m.MessView }))
 );
+const HouseView = lazy(() =>
+  import('./components/HouseView').then((m) => ({ default: m.HouseView }))
+);
 const FoodView = lazy(() =>
   import('./components/FoodView').then((m) => ({ default: m.FoodView }))
 );
@@ -197,6 +201,7 @@ function normalizeSampleOverrides(raw: unknown): SampleOverrides {
       institutions: toArr(h.institutions),
       offers: toArr(h.offers),
       mess: toArr(h.mess),
+      house: toArr(h.house),
       food: toArr(h.food),
       notes: toArr(h.notes),
       news: toArr(h.news),
@@ -205,6 +210,7 @@ function normalizeSampleOverrides(raw: unknown): SampleOverrides {
       institutions: toMap<Institution>(e.institutions),
       offers: toMap<OfferItem>(e.offers),
       mess: toMap(e.mess),
+      house: toMap(e.house),
       food: toMap(e.food),
       notes: toMap<StudyNote>(e.notes),
       news: toMap<NewsArticle>(e.news),
@@ -852,8 +858,8 @@ export default function App() {
             ? (siteSettingsSnap.data() as Partial<SiteSettings>)
             : null;
         if (
-          rawSiteSettings?.supportEmail &&
-          LEGACY_ADMIN_EMAILS.includes(rawSiteSettings.supportEmail.trim().toLowerCase())
+          !rawSiteSettings?.supportEmail ||
+          rawSiteSettings.supportEmail.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()
         ) {
           needsLegacyEmailHealRef.current = true;
         }
@@ -906,14 +912,14 @@ export default function App() {
     };
   }, [initialCache]);
 
-  // One-time silent migration: permanently replace legacy super admin email in Firestore /settings/site
+  // One-time silent migration: set public footer contact email in Firestore /settings/site to hmjewelbd@gmail.com
   useEffect(() => {
     if (!isAdmin || !needsLegacyEmailHealRef.current || legacyEmailHealedRef.current) return;
     legacyEmailHealedRef.current = true;
     const healed = normalizeSiteSettings(siteSettings);
     void setDoc(
       doc(db, 'settings', 'site'),
-      { ...healed, supportEmail: ADMIN_EMAIL, updatedAt: serverTimestamp() },
+      { ...healed, supportEmail: FOOTER_SUPPORT_EMAIL, updatedAt: serverTimestamp() },
       { merge: true }
     ).catch(() => {
       // ignore if rules/network temporarily unavailable
@@ -2319,6 +2325,16 @@ export default function App() {
       drawerIcon: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
       drawerHover: 'hover:border-sky-400',
     },
+    house: {
+      desktopActive: 'bg-gradient-to-r from-slate-800 to-slate-700 text-amber-300 shadow-sm shadow-slate-900/35 font-bold reh-nav-active ring-1 ring-amber-400/50',
+      desktopIdle: 'text-slate-800 dark:text-amber-200/90 hover:bg-amber-100/70 dark:hover:bg-slate-800/80',
+      adminIdle: 'text-amber-200/90 hover:bg-amber-500/20 hover:text-amber-100',
+      mobileActive: 'bg-slate-800 dark:bg-amber-500/20 text-amber-300 dark:text-amber-200 font-bold ring-1 ring-amber-400/50',
+      mobileDot: 'bg-amber-500',
+      drawerActive: 'bg-amber-50 dark:bg-slate-800/80 border-amber-500 ring-1 ring-amber-500/40',
+      drawerIcon: 'bg-slate-800 text-amber-300 dark:bg-amber-500/20 dark:text-amber-200',
+      drawerHover: 'hover:border-amber-400',
+    },
     food: {
       desktopActive: 'bg-gradient-to-r from-orange-600 to-amber-500 text-white shadow-sm shadow-orange-600/30 font-bold reh-nav-active',
       desktopIdle: 'text-orange-800 dark:text-orange-300 hover:bg-orange-100/80 dark:hover:bg-orange-950/60',
@@ -2380,8 +2396,6 @@ export default function App() {
   }[] = [
     { id: 'directory', label: 'প্রতিষ্ঠান', shortLabel: 'প্রতিষ্ঠান', desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
     { id: 'offers', label: 'অফার', shortLabel: 'অফার', desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
-    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
-    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     {
       id: 'compare',
       label: compareIds.length > 0 ? `তুলনা (${toBengaliDigits(compareIds.length)})` : 'তুলনা',
@@ -2391,6 +2405,9 @@ export default function App() {
     },
     { id: 'notes', label: 'নোটস', shortLabel: 'নোটস', desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
     { id: 'generator', label: 'প্রশ্নপত্র', shortLabel: 'প্রশ্ন', desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
+    { id: 'mess', label: 'স্টুডেন্ট মেস', shortLabel: 'মেস', desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
+    { id: 'house', label: 'বাসা ভাড়া', shortLabel: 'বাসা', desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
+    { id: 'food', label: 'খাবার ও ফাস্টফুড', shortLabel: 'খাবার', desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     { id: 'news', label: 'শিক্ষা নিউজ', shortLabel: 'নিউজ', desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
   ];
 
@@ -2414,10 +2431,10 @@ export default function App() {
           : 'bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100'
       }`}
     >
-      {/* Distinct Super Admin Command Ribbon (no email address displayed) */}
+      {/* Distinct Super Admin Command Ribbon (exact requested text only) */}
       {isAdmin && (
         <div className="no-print bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 border-b border-amber-600/35 shadow-sm">
-          <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 flex items-center justify-center">
             <span className="inline-flex items-center gap-2 text-[11px] sm:text-xs font-extrabold tracking-wide">
               <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-950 text-amber-300 shadow-xs shrink-0">
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -2427,28 +2444,6 @@ export default function App() {
               </span>
               <span className="hidden sm:inline-block w-2 h-2 rounded-full bg-emerald-700 ring-2 ring-white/70 animate-pulse" />
             </span>
-            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminInitialTab('pending');
-                  setShowAdminPanel(true);
-                }}
-                className="px-2.5 py-0.5 rounded-lg bg-slate-950/92 hover:bg-slate-950 text-amber-300 shadow-xs transition-colors"
-              >
-                প্যানেল ({toBengaliDigits(adminPendingCount)})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminInitialTab('site');
-                  setShowAdminPanel(true);
-                }}
-                className="px-2.5 py-0.5 rounded-lg bg-white/90 hover:bg-white text-slate-950 shadow-xs transition-colors"
-              >
-                ফুটার এডিট
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -2528,7 +2523,7 @@ export default function App() {
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.id === 'food' ? 'খাবার' : item.id === 'mess' ? 'মেস' : item.id === 'news' ? 'নিউজ' : item.label}</span>
+                  <span>{item.id === 'food' ? 'খাবার' : item.id === 'mess' ? 'মেস' : item.id === 'house' ? 'বাসা' : item.id === 'news' ? 'নিউজ' : item.label}</span>
                   {isOffers && !active && (
                     <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 animate-pulse" />
                   )}
@@ -3009,6 +3004,17 @@ export default function App() {
               editedSamples={sampleOverrides.edited.mess}
               onEditSample={(id, patch) => editSampleItem('mess', id, patch)}
               onHideSample={(id) => hideSampleItem('mess', id)}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeTab === 'house' && (
+            <HouseView
+              isAdmin={isAdmin}
+              hiddenSampleIds={sampleOverrides.hiddenIds.house}
+              editedSamples={sampleOverrides.edited.house}
+              onEditSample={(id, patch) => editSampleItem('house', id, patch)}
+              onHideSample={(id) => hideSampleItem('house', id)}
               onNotify={showToast}
             />
           )}

@@ -152,26 +152,8 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('mess')}
-                  className="hover:text-amber-300 transition-colors"
-                >
-                  • স্টুডেন্ট মেস ও হোস্টেল তথ্য
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('food')}
-                  className="hover:text-amber-300 transition-colors"
-                >
-                  • খাবার, ফাস্টফুড লোকেশন ও মেনু
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
                   onClick={() => onNavigateTab('compare')}
-                  className="hover:text-amber-300 transition-colors"
+                  className="hover:text-indigo-300 transition-colors"
                 >
                   • প্রতিষ্ঠান ও ফি তুলনা টুল
                 </button>
@@ -180,7 +162,7 @@ export function SiteFooter({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('notes')}
-                  className="hover:text-amber-300 transition-colors"
+                  className="hover:text-emerald-300 transition-colors"
                 >
                   • লেকচার শীট, বই ও নোটস
                 </button>
@@ -189,7 +171,7 @@ export function SiteFooter({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('generator')}
-                  className="hover:text-amber-300 transition-colors"
+                  className="hover:text-blue-300 transition-colors"
                 >
                   • প্রশ্নপত্র জেনারেটর (A4 / DOCX)
                 </button>
@@ -197,8 +179,35 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('news')}
+                  onClick={() => onNavigateTab('mess')}
+                  className="hover:text-sky-300 transition-colors"
+                >
+                  • স্টুডেন্ট মেস ও হোস্টেল তথ্য
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('house')}
                   className="hover:text-amber-300 transition-colors"
+                >
+                  • বাসা ভাড়া ও ফ্ল্যাট (To-Let)
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('food')}
+                  className="hover:text-orange-300 transition-colors"
+                >
+                  • খাবার, ফাস্টফুড লোকেশন ও মেনু
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('news')}
+                  className="hover:text-rose-300 transition-colors"
                 >
                   • শিক্ষা নিউজ ও নোটিশ
                 </button>

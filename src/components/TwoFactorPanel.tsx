@@ -240,30 +240,22 @@ export function TwoFactorPanel({ user }: Props) {
 
   return (
     <div className="space-y-3 pt-2 border-t border-teal-200/70 dark:border-teal-900/50">
-      {/* Live Server Security Badges */}
+      {/* Clean Cloudflare Turnstile Verification Status Badge */}
       {status && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
-          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-2 py-1.5 text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 shrink-0" />
-            Rate Limit (429)
-          </div>
-          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-2 py-1.5 text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 shrink-0" />
-            HttpOnly Cookie
-          </div>
-          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 px-2 py-1.5 text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3 shrink-0" />
-            CSP + Headers
-          </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <div
-            className={`rounded-lg border px-2 py-1.5 font-semibold flex items-center gap-1 ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${
               status.turnstileEnforced
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 text-emerald-800 dark:text-emerald-200'
-                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 text-amber-800 dark:text-amber-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
             }`}
           >
-            <ShieldAlert className="w-3 h-3 shrink-0" />
-            {status.turnstileEnforced ? 'Turnstile চালু' : 'Turnstile কী বাকি'}
+            {status.turnstileEnforced ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            )}
+            {status.turnstileEnforced ? 'Cloudflare Turnstile ভেরিফাইড' : 'Cloudflare Turnstile সেটআপ বাকি'}
           </div>
         </div>
       )}
@@ -278,7 +270,7 @@ export function TwoFactorPanel({ user }: Props) {
           className="min-h-[36px] px-3 rounded-xl border border-teal-600/50 text-teal-800 dark:text-teal-200 bg-white dark:bg-[#131E1C] hover:bg-teal-50 text-[11px] font-bold inline-flex items-center gap-1.5"
         >
           <Lock className="w-3.5 h-3.5" />
-          HttpOnly সেশন সিঙ্ক করুন
+          সেশন নিরাপদ সিঙ্ক করুন
         </button>
 
         {!twoFactorEnabled && !enrollData && (
