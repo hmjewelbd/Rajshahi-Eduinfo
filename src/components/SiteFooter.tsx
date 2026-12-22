@@ -68,7 +68,7 @@ export function SiteFooter({
           : 'bg-[#0F2421] text-slate-100 border-teal-900/60'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 md:px-6 pt-10 md:pt-12 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-8">
+      <div className="max-w-7xl mx-auto px-4 md:px-6 pt-10 md:pt-12 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-[max(2rem,env(safe-area-inset-bottom))] space-y-8">
         {/* Top Notice Strip */}
         {(settings.noticeText || isAdmin) && (
           <div
@@ -162,6 +162,15 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
+                  onClick={() => onNavigateTab('admission')}
+                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
+                >
+                  • {getMenuLabel(settings, 'admission')} ক্যালেন্ডার ও ফরম পূরণ
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onNavigateTab('notes')}
                   className="hover:text-emerald-300 transition-colors"
                 >
@@ -211,15 +220,6 @@ export function SiteFooter({
                   className="hover:text-rose-300 transition-colors"
                 >
                   • {getMenuLabel(settings, 'news')} ও আপডেট
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('admission')}
-                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
-                >
-                  • {getMenuLabel(settings, 'admission')} ক্যালেন্ডার ও ফরম পূরণ
                 </button>
               </li>
               <li className="pt-1 flex flex-wrap gap-2">

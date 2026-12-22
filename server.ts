@@ -608,6 +608,405 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Rate limiters for live admission auto-sync
+const admissionLiveLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'অনেকবার ভর্তি তথ্য অনুরোধ করা হয়েছে। ১ মিনিট পর চেষ্টা করুন।',
+});
+
+const admissionForceLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  message: 'লাইভ রিফ্রেশ সীমা অতিক্রম করেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+});
+
+interface LiveAdmissionItemPayload {
+  id: string;
+  shortCode: string;
+  name: string;
+  nameEn?: string;
+  category: 'university' | 'engineering' | 'medical' | 'rajshahi_board';
+  session?: string;
+  applyStart?: string;
+  applyEnd?: string;
+  applyWindowLabel: string;
+  examDate?: string;
+  examDateLabel: string;
+  feeLabel: string;
+  officialUrl: string;
+  officialDomain: string;
+  portalNote?: string;
+  highlights?: string[];
+  admitCardNote?: string;
+  isRajshahi?: boolean;
+}
+
+interface LiveAdmissionCache {
+  items: LiveAdmissionItemPayload[];
+  sources: Array<{ url: string; title?: string }>;
+  syncedAt: string;
+  fetchedAtMs: number;
+}
+
+const ADMISSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours automatic SWR refresh
+const ADMISSION_FORCE_COOLDOWN_MS = 10 * 60 * 1000; // 10 min global cooldown for forced refreshes
+const OFFICIAL_BD_DOMAIN_RE = /\.(ac|edu|gov|org|com)\.bd$/i;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_ADM_ID_RE = /^[a-z0-9-]{3,48}$/;
+
+const ADMISSION_LIVE_SCHEMA = {
+  type: 'object',
+  properties: {
+    updates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          shortCode: { type: 'string' },
+          name: { type: 'string' },
+          nameEn: { type: 'string' },
+          category: {
+            type: 'string',
+            enum: ['university', 'engineering', 'medical', 'rajshahi_board'],
+          },
+          session: { type: 'string' },
+          applyStart: { type: 'string' },
+          applyEnd: { type: 'string' },
+          applyWindowLabel: { type: 'string' },
+          examDate: { type: 'string' },
+          examDateLabel: { type: 'string' },
+          feeLabel: { type: 'string' },
+          officialUrl: { type: 'string' },
+          portalNote: { type: 'string' },
+          admitCardNote: { type: 'string' },
+          isRajshahi: { type: 'boolean' },
+          highlights: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+        },
+        required: [
+          'id',
+          'shortCode',
+          'name',
+          'category',
+          'applyWindowLabel',
+          'examDateLabel',
+          'feeLabel',
+          'officialUrl',
+        ],
+      },
+    },
+  },
+  required: ['updates'],
+};
+
+let liveAdmissionCache: LiveAdmissionCache | null = null;
+let lastForcedAdmissionMs = 0;
+let inFlightAdmissionSync: Promise<LiveAdmissionCache> | null = null;
+
+function sanitizeSafeHttpsUrl(raw: unknown): { url: string; hostname: string } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      !host ||
+      host === 'localhost' ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      host.includes(':')
+    ) {
+      return null;
+    }
+    parsed.protocol = 'https:';
+    return { url: parsed.toString(), hostname: host };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeLiveAdmissionItem(raw: unknown): LiveAdmissionItemPayload | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = cleanText(obj.id, '', 48).toLowerCase();
+  if (!SAFE_ADM_ID_RE.test(id)) return null;
+
+  const catRaw = String(obj.category || '');
+  const category: LiveAdmissionItemPayload['category'] =
+    catRaw === 'university' ||
+    catRaw === 'engineering' ||
+    catRaw === 'medical' ||
+    catRaw === 'rajshahi_board'
+      ? catRaw
+      : 'university';
+
+  const safeLink = sanitizeSafeHttpsUrl(obj.officialUrl);
+  if (!safeLink || !OFFICIAL_BD_DOMAIN_RE.test(safeLink.hostname)) {
+    return null;
+  }
+
+  const name = cleanText(obj.name, '', 140);
+  const shortCode = cleanText(obj.shortCode, '', 12).toUpperCase();
+  const applyWindowLabel = cleanText(obj.applyWindowLabel, '', 100);
+  const examDateLabel = cleanText(obj.examDateLabel, '', 100);
+  const feeLabel = cleanText(obj.feeLabel, '', 80);
+  if (!name || !shortCode || !applyWindowLabel || !examDateLabel || !feeLabel) return null;
+
+  const applyStartRaw = cleanText(obj.applyStart, '', 10);
+  const applyEndRaw = cleanText(obj.applyEnd, '', 10);
+  const examDateRaw = cleanText(obj.examDate, '', 10);
+
+  const highlights = Array.isArray(obj.highlights)
+    ? obj.highlights
+        .map((h) => cleanText(h, '', 120))
+        .filter(Boolean)
+        .slice(0, 5)
+    : undefined;
+
+  return {
+    id,
+    shortCode,
+    name,
+    nameEn: cleanText(obj.nameEn, '', 140) || undefined,
+    category,
+    session: cleanText(obj.session, '২০২৬–২৭', 24),
+    applyStart: ISO_DATE_RE.test(applyStartRaw) ? applyStartRaw : undefined,
+    applyEnd: ISO_DATE_RE.test(applyEndRaw) ? applyEndRaw : undefined,
+    applyWindowLabel,
+    examDate: ISO_DATE_RE.test(examDateRaw) ? examDateRaw : undefined,
+    examDateLabel,
+    feeLabel,
+    officialUrl: safeLink.url,
+    officialDomain: safeLink.hostname,
+    portalNote: cleanText(obj.portalNote, '', 220) || undefined,
+    admitCardNote: cleanText(obj.admitCardNote, '', 140) || undefined,
+    isRajshahi: typeof obj.isRajshahi === 'boolean' ? obj.isRajshahi : undefined,
+    highlights: highlights && highlights.length > 0 ? highlights : undefined,
+  };
+}
+
+async function fetchLiveAdmissionsFromGoogle(): Promise<LiveAdmissionCache> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('MISSING_GEMINI_KEY');
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে বাংলাদেশের ২০২৬–২৭ শিক্ষাবর্ষের সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল/নার্সিং এবং রাজশাহী বোর্ড ও শীর্ষ প্রতিষ্ঠানের সর্বশেষ ভর্তির সময়সূচি, আবেদনের শুরু ও শেষ তারিখ, পরীক্ষার তারিখ, আবেদন ফি এবং অফিসিয়াল .ac.bd/.edu.bd/.gov.bd/.com.bd (teletalk) ওয়েবসাইট যাচাই করে নিচের JSON কাঠামোতে ফিরিয়ে দিন।
+
+অবশ্যই এই id গুলোর যেগুলোর সাম্প্রতিক তথ্য পাওয়া গেছে সেগুলো আপডেট করুন:
+adm-du, adm-ru, adm-ju, adm-cu, adm-ku, adm-jnu, adm-sust, adm-gst, adm-agri, adm-bup, adm-nu, adm-buet, adm-ruet, adm-kuet, adm-cuet, adm-butex, adm-mist, adm-iut, adm-mbbs, adm-afmc, adm-dgnm, adm-raj-hsc, adm-raj-ssc, adm-xi, adm-rc, adm-ngdc, adm-gsa, adm-bteb
+
+নিয়ম:
+- সকল লেখা (name, applyWindowLabel, examDateLabel, feeLabel, portalNote, highlights, session) শুদ্ধ বাংলায় দিন।
+- applyStart, applyEnd, examDate অবশ্যই YYYY-MM-DD ফরম্যাটে দিন (নিশ্চিত না হলে ফাঁকা রাখুন)।
+- officialUrl অবশ্যই শুধুমাত্র অফিসিয়াল .ac.bd, .edu.bd, .gov.bd, .org.bd বা teletalk.com.bd HTTPS লিংক হতে হবে।
+- অনুমান করে কোনো ভুল তারিখ দেবেন না; শুধুমাত্র সার্চে যাচাইকৃত সাম্প্রতিক তথ্য দিন।`;
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: prompt,
+    system_instruction:
+      'আপনি বাংলাদেশের একজন নির্ভুল শিক্ষা ও ভর্তি তথ্য গবেষক। Google Search থেকে যাচাইকৃত সর্বশেষ অফিসিয়াল ভর্তি সময়সূচি, ফি ও .ac.bd/.edu.bd/.gov.bd লিংক JSON আকারে প্রদান করুন।',
+    tools: [{ type: 'google_search' }],
+    generation_config: {
+      thinking_level: 'low',
+    },
+    store: false,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: ADMISSION_LIVE_SCHEMA,
+    },
+  });
+
+  // Extract grounded Google Search web citation URLs
+  const sourceMap = new Map<string, { url: string; title?: string }>();
+  for (const step of interaction.steps ?? []) {
+    if (step.type === 'model_output') {
+      for (const block of step.content ?? []) {
+        if (block.type === 'text') {
+          for (const ann of block.annotations ?? []) {
+            if (ann.type === 'url_citation' && ann.url) {
+              const safe = sanitizeSafeHttpsUrl(ann.url);
+              if (safe && !sourceMap.has(safe.url)) {
+                sourceMap.set(safe.url, {
+                  url: safe.url,
+                  title: cleanText(ann.title, safe.hostname, 90),
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let rawJson = (interaction.output_text || '').trim();
+  if (rawJson.startsWith('```')) {
+    rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  const parsed = JSON.parse(rawJson || '{"updates":[]}') as { updates?: unknown[] };
+  const normalizedMap = new Map<string, LiveAdmissionItemPayload>();
+  if (Array.isArray(parsed.updates)) {
+    for (const entry of parsed.updates) {
+      const cleanItem = normalizeLiveAdmissionItem(entry);
+      if (cleanItem) {
+        normalizedMap.set(cleanItem.id, cleanItem);
+      }
+    }
+  }
+
+  return {
+    items: Array.from(normalizedMap.values()).slice(0, 40),
+    sources: Array.from(sourceMap.values()).slice(0, 12),
+    syncedAt: new Date().toISOString(),
+    fetchedAtMs: Date.now(),
+  };
+}
+
+function triggerAdmissionBackgroundSync(): Promise<LiveAdmissionCache> {
+  if (!inFlightAdmissionSync) {
+    inFlightAdmissionSync = fetchLiveAdmissionsFromGoogle().then((data) => {
+      liveAdmissionCache = data;
+      return data;
+    }).finally(() => {
+      inFlightAdmissionSync = null;
+    });
+  }
+  return inFlightAdmissionSync;
+}
+
+app.get('/api/admissions/live', admissionLiveLimiter, async (req, res) => {
+  const force = req.query.force === '1';
+  const now = Date.now();
+  const isFresh =
+    liveAdmissionCache && now - liveAdmissionCache.fetchedAtMs < ADMISSION_CACHE_TTL_MS;
+
+  // Serve fresh cache immediately
+  if (!force && isFresh && liveAdmissionCache) {
+    return res.json({
+      ok: true,
+      cached: true,
+      items: liveAdmissionCache.items,
+      sources: liveAdmissionCache.sources,
+      syncedAt: liveAdmissionCache.syncedAt,
+    });
+  }
+
+  // Stale-while-revalidate: serve stale cache instantly while refreshing in background
+  if (!force && liveAdmissionCache) {
+    void triggerAdmissionBackgroundSync().catch((err) => {
+      console.error('Background admission sync error:', err instanceof Error ? err.message : err);
+    });
+    return res.json({
+      ok: true,
+      cached: true,
+      refreshing: true,
+      items: liveAdmissionCache.items,
+      sources: liveAdmissionCache.sources,
+      syncedAt: liveAdmissionCache.syncedAt,
+    });
+  }
+
+  // Cooldown guard for manual forced refresh
+  if (force) {
+    const cooledDown = now - lastForcedAdmissionMs >= ADMISSION_FORCE_COOLDOWN_MS;
+    if (!cooledDown && liveAdmissionCache) {
+      return res.json({
+        ok: true,
+        cached: true,
+        throttled: true,
+        items: liveAdmissionCache.items,
+        sources: liveAdmissionCache.sources,
+        syncedAt: liveAdmissionCache.syncedAt,
+      });
+    }
+    if (!cooledDown && !liveAdmissionCache) {
+      return res.status(429).json({
+        ok: false,
+        error: 'কিছুক্ষণ আগে যাচাই করা হয়েছে। অনুগ্রহ করে কয়েক মিনিট পর আবার চেষ্টা করুন।',
+      });
+    }
+    lastForcedAdmissionMs = now;
+  }
+
+  try {
+    const data = await triggerAdmissionBackgroundSync();
+    return res.json({
+      ok: true,
+      cached: false,
+      items: data.items,
+      sources: data.sources,
+      syncedAt: data.syncedAt,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    console.error('Live admission sync error:', msg);
+    if (msg === 'MISSING_GEMINI_KEY') {
+      return res.status(503).json({
+        ok: false,
+        error: 'লাইভ Google আপডেট চালু করতে সার্ভারে GEMINI_API_KEY সেট থাকা প্রয়োজন।',
+      });
+    }
+    if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
+      return res.status(502).json({
+        ok: false,
+        error: 'Gemini API Key সঠিক নয় বা অনুমতি নেই।',
+      });
+    }
+    if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+      return res.status(429).json({
+        ok: false,
+        error: 'লাইভ আপডেটের কোটা সাময়িকভাবে পূর্ণ। একটু পর আবার চেষ্টা করুন।',
+      });
+    }
+    return res.status(502).json({
+      ok: false,
+      error: 'গুগল থেকে সর্বশেষ ভর্তি তথ্য এখন আনা যায়নি। স্থানীয় যাচাইকৃত তালিকা দেখানো হচ্ছে।',
+    });
+  }
+});
+
+// Force refresh endpoint with stricter rate limiting
+app.post('/api/admissions/refresh', admissionForceLimiter, verifyCsrfOrigin, async (_req, res) => {
+  const now = Date.now();
+  if (now - lastForcedAdmissionMs < ADMISSION_FORCE_COOLDOWN_MS && liveAdmissionCache) {
+    return res.json({
+      ok: true,
+      cached: true,
+      throttled: true,
+      items: liveAdmissionCache.items,
+      sources: liveAdmissionCache.sources,
+      syncedAt: liveAdmissionCache.syncedAt,
+    });
+  }
+  lastForcedAdmissionMs = now;
+  try {
+    const data = await triggerAdmissionBackgroundSync();
+    return res.json({
+      ok: true,
+      cached: false,
+      items: data.items,
+      sources: data.sources,
+      syncedAt: data.syncedAt,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    return res.status(502).json({
+      ok: false,
+      error:
+        msg === 'MISSING_GEMINI_KEY'
+          ? 'সার্ভারে GEMINI_API_KEY সেট করা নেই।'
+          : 'লাইভ ভর্তি তথ্য রিফ্রেশ করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+    });
+  }
+});
+
 // Public safe security status summary (never leaks secrets or env values)
 app.get('/api/security/status', (_req, res) => {
   const turnstileConfigured = Boolean(process.env.TURNSTILE_SECRET_KEY?.trim());

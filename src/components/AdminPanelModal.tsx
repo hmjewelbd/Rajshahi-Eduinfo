@@ -128,13 +128,13 @@ export function AdminPanelModal({
     'directory',
     'offers',
     'compare',
+    'admission',
     'notes',
     'generator',
     'mess',
     'house',
     'food',
     'news',
-    'admission',
   ];
 
   async function handleCoverUpload(file?: File | null) {

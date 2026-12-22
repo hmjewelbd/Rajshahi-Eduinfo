@@ -171,10 +171,29 @@
   animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes rehFabCascade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-fab-cascade {
+  opacity: 0;
+  transform-origin: right bottom;
+  animation: rehFabCascade 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
+  .animate-fab-cascade,
   .reh-ticker-track {
     animation: none;
+    opacity: 1;
   }
   button:not(:disabled):hover,
   button:not(:disabled):active,

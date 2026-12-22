@@ -609,7 +609,8 @@ export default function App() {
   const [showQuickFab, setShowQuickFab] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
-  const mobileNavScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileBottomNavRef = useRef<HTMLDivElement | null>(null);
+  const [mobileVisibleCount, setMobileVisibleCount] = useState<number>(5);
   const [toast, setToast] = useState<string | null>(null);
 
   const isAdmin = Boolean(
@@ -722,15 +723,33 @@ export default function App() {
     };
   }, [isAdmin]);
 
-  // Auto-scroll active tab into view on the compact mobile/WebView menu ribbon
+  // Measure mobile/WebView bottom navigation width to dynamically push overflow menus into "আরও"
   useEffect(() => {
-    const container = mobileNavScrollRef.current;
-    if (!container) return;
-    const activeEl = container.querySelector<HTMLElement>('[data-active-tab="true"]');
-    if (activeEl) {
-      activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-    }
-  }, [activeTab]);
+    const el = mobileBottomNavRef.current;
+    if (!el) return;
+    const ITEM_MIN_WIDTH = 62;
+    const TOTAL_ITEMS = 10;
+
+    const recalc = (width: number) => {
+      if (width <= 0) return;
+      if (width >= TOTAL_ITEMS * ITEM_MIN_WIDTH) {
+        setMobileVisibleCount(TOTAL_ITEMS);
+        return;
+      }
+      const reservedForMore = 58;
+      const fit = Math.floor((width - reservedForMore) / ITEM_MIN_WIDTH);
+      setMobileVisibleCount(Math.max(4, Math.min(TOTAL_ITEMS - 1, fit)));
+    };
+
+    recalc(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) recalc(entry.contentRect.width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Auth listener + handle redirect sign-in completion on mobile browsers
   useEffect(() => {
@@ -764,6 +783,10 @@ export default function App() {
     const closeTopModal = () => {
       if (showExitConfirm) {
         setShowExitConfirm(false);
+        return;
+      }
+      if (showQuickFab) {
+        setShowQuickFab(false);
         return;
       }
       if (showMoreMenu) {
@@ -809,6 +832,7 @@ export default function App() {
     };
     const hasModal = Boolean(
       showExitConfirm ||
+        showQuickFab ||
         showMoreMenu ||
         showAuthModal ||
         showApkLoginNotice ||
@@ -830,6 +854,7 @@ export default function App() {
     showPaymentModal,
     showProfileModal,
     showSupportChat,
+    showQuickFab,
     showMoreMenu,
     showAuthModal,
     showApkLoginNotice,
@@ -2682,14 +2707,19 @@ export default function App() {
       desc: 'ফি ও সুবিধা পাশাপাশি তুলনা',
       icon: GitCompareArrows,
     },
+    { id: 'admission', label: getMenuLabel(siteSettings, 'admission'), shortLabel: getMenuLabel(siteSettings, 'admission'), desc: 'পাবলিক ভার্সিটি ও বোর্ড ফরম পূরণ', icon: GraduationCap },
     { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
     { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
     { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     { id: 'news', label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
-    { id: 'admission', label: getMenuLabel(siteSettings, 'admission'), shortLabel: getMenuLabel(siteSettings, 'admission'), desc: 'পাবলিক ভার্সিটি ও বোর্ড ফরম পূরণ', icon: GraduationCap },
   ];
+
+  const mobilePrimaryItems = navItems.slice(0, mobileVisibleCount);
+  const mobileOverflowItems = navItems.slice(mobileVisibleCount);
+  const isOverflowTabActive = mobileOverflowItems.some((i) => i.id === activeTab);
+  const activeOverflowTheme = isOverflowTabActive ? NAV_THEME[activeTab] : null;
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -2899,66 +2929,6 @@ export default function App() {
                 লগিন
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Smart All-Menus Ribbon for Mobile & Small WebViews (ALL 9 menus visible & one-tap accessible) */}
-        <div
-          className={`lg:hidden border-t px-2 py-1.5 flex items-center gap-1.5 ${
-            isAdmin
-              ? 'bg-[#16110C]/95 border-amber-500/30'
-              : 'bg-slate-50/95 dark:bg-[#0B1412]/95 border-slate-200/80 dark:border-[#1E2E2B]'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setShowMoreMenu(true)}
-            aria-label="সকল মেনু গ্রিড দেখুন"
-            className={`shrink-0 min-h-[34px] px-2 rounded-xl border inline-flex items-center justify-center ${
-              isAdmin
-                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-          </button>
-          <div
-            ref={mobileNavScrollRef}
-            className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1 snap-x"
-          >
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              const theme = NAV_THEME[item.id];
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-active-tab={active ? 'true' : 'false'}
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className={`snap-start min-h-[34px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-all ${
-                    active
-                      ? isAdmin
-                        ? `${theme.desktopActive} ring-1 ring-amber-300/75`
-                        : theme.desktopActive
-                      : isAdmin
-                      ? theme.adminIdle
-                      : `${theme.desktopIdle} bg-white/80 dark:bg-[#131E1C]`
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.shortLabel}</span>
-                  {item.id === 'compare' && compareIds.length > 0 && (
-                    <span className="ml-0.5 px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-extrabold tabular-nums">
-                      {toBengaliDigits(compareIds.length)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
           </div>
         </div>
       </header>
@@ -3446,9 +3416,84 @@ export default function App() {
         onOpenSupportChat={() => setShowSupportChat(true)}
       />
 
-      {/* Full-Screen "সকল মেনু" Grid Drawer Sheet (accessible from ribbon grid icon) */}
+      {/* Mobile / App Fixed Bottom Navigation Bar (dynamic overflow pushes extra items into "আরও") */}
+      <nav
+        aria-label="মোবাইল নিচের নেভিগেশন"
+        className={`no-print lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md pb-[env(safe-area-inset-bottom)] transition-colors shadow-[0_-4px_20px_rgba(0,0,0,0.08)] ${
+          isAdmin
+            ? 'bg-[#1D1710]/96 border-amber-500/45 text-amber-50'
+            : 'bg-white/96 dark:bg-[#0E1715]/96 border-slate-200 dark:border-[#1E2E2B]'
+        }`}
+      >
+        <div
+          ref={mobileBottomNavRef}
+          className="flex items-stretch justify-around px-1 pt-1 pb-1 min-h-[58px]"
+        >
+          {mobilePrimaryItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            const theme = NAV_THEME[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setShowQuickFab(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative flex-1 min-w-0 max-w-[84px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all ${
+                  active
+                    ? isAdmin
+                      ? `${theme.desktopActive} ring-1 ring-amber-300/75`
+                      : theme.mobileActive
+                    : isAdmin
+                    ? 'text-amber-100/75 hover:bg-white/5'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-[#182624]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] font-bold leading-tight truncate max-w-full">
+                  {item.shortLabel}
+                </span>
+                {item.id === 'compare' && compareIds.length > 0 && (
+                  <span className="absolute top-0.5 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                    {toBengaliDigits(compareIds.length)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
 
-      {/* Mobile "আরও মেনু" Super-App Drawer Sheet (easy to expand with future menus) */}
+          {mobileOverflowItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickFab(false);
+                setShowMoreMenu(true);
+              }}
+              aria-label="আরও মেনু দেখুন"
+              className={`relative flex-1 min-w-0 max-w-[74px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all ${
+                isOverflowTabActive && activeOverflowTheme
+                  ? isAdmin
+                    ? `${activeOverflowTheme.desktopActive} ring-1 ring-amber-300/75`
+                    : activeOverflowTheme.mobileActive
+                  : isAdmin
+                  ? 'text-amber-300 hover:bg-amber-500/15'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-[#182624]'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4 shrink-0" />
+              <span className="text-[10px] font-bold leading-tight whitespace-nowrap">আরও</span>
+              <span className="absolute top-0.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-slate-800 dark:bg-teal-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                {toBengaliDigits(mobileOverflowItems.length)}
+              </span>
+            </button>
+          )}
+        </div>
+      </nav>
+
+      {/* Mobile "আরও মেনু" Extra Menu Drawer Sheet (shows overflow items pushed from bottom bar first) */}
       {showMoreMenu && (
         <div
           className="fixed inset-0 z-50 lg:hidden flex items-end justify-center bg-black/55 backdrop-blur-sm"
@@ -3463,10 +3508,10 @@ export default function App() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  সকল মেনু ও সেবা
+                  {mobileOverflowItems.length > 0 ? 'অতিরিক্ত মেনু ও সব সেবা' : 'সকল মেনু ও সেবা'}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  শিক্ষা, মেস, খাবার ও অন্যান্য সেবায় দ্রুত যান
+                  শিক্ষা, ভর্তি, মেস, বাসা ও অন্যান্য সেবায় দ্রুত যান
                 </p>
               </div>
               <button
@@ -3479,10 +3524,14 @@ export default function App() {
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
-              {navItems.map((item) => {
+              {(mobileOverflowItems.length > 0
+                ? [...mobileOverflowItems, ...mobilePrimaryItems]
+                : navItems
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 const theme = NAV_THEME[item.id];
+                const isExtra = mobileOverflowItems.some((x) => x.id === item.id);
                 return (
                   <button
                     key={item.id}
@@ -3495,6 +3544,8 @@ export default function App() {
                     className={`p-3 rounded-2xl border text-left flex flex-col gap-2 transition-all ${
                       active
                         ? theme.drawerActive
+                        : isExtra
+                        ? `bg-white dark:bg-[#162321] border-slate-300/80 dark:border-[#2B403C] ${theme.drawerHover}`
                         : `bg-slate-50/70 dark:bg-[#0E1715] border-slate-200 dark:border-[#223330] ${theme.drawerHover}`
                     }`}
                   >
@@ -3782,59 +3833,71 @@ export default function App() {
         </div>
       )}
 
-      {/* Sleek Unobtrusive Floating Quick Menu (replaces bulky Support Inbox button) */}
-      <div className="no-print fixed bottom-4 right-4 z-30 flex flex-col items-end gap-2">
+      {/* Transparent Backdrop for Floating Menu */}
+      {showQuickFab && (
+        <div
+          className="no-print fixed inset-0 z-30 bg-black/20 backdrop-blur-[1px]"
+          aria-hidden="true"
+          onClick={() => setShowQuickFab(false)}
+        />
+      )}
+
+      {/* Sleek Upward-Cascading Floating Menu (ALL 10 menus in exact order, color-matched & snug single line) */}
+      <div className="no-print fixed bottom-[calc(4.65rem+env(safe-area-inset-bottom))] lg:bottom-4 right-3.5 lg:right-4 z-40 flex flex-col items-end gap-2">
         {showQuickFab && (
           <div
-            className="animate-sheet-up rounded-2xl bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur-md border border-slate-200 dark:border-[#223330] shadow-xl p-2 min-w-[168px] space-y-1"
+            className="flex flex-col items-end gap-1.5 max-h-[calc(100dvh-10.5rem)] overflow-y-auto no-scrollbar pr-0.5 py-1"
             role="menu"
+            aria-label="দ্রুত সকল মেনু"
           >
-            {(
-              [
-                { id: 'admission', label: getMenuLabel(siteSettings, 'admission') + ' ক্যালেন্ডার', icon: GraduationCap, cls: 'text-[#0F3D5E] dark:text-cyan-300' },
-                { id: 'directory', label: getMenuLabel(siteSettings, 'directory'), icon: Building2, cls: 'text-teal-700 dark:text-teal-300' },
-                { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), icon: FileText, cls: 'text-blue-700 dark:text-blue-300' },
-                { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), icon: BookOpen, cls: 'text-emerald-700 dark:text-emerald-300' },
-              ] as const
-            ).map((q) => {
-              const QIcon = q.icon;
+            {[...navItems].reverse().map((item, idx) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              const theme = NAV_THEME[item.id];
               return (
                 <button
-                  key={q.id}
+                  key={item.id}
                   type="button"
+                  role="menuitem"
+                  style={{ animationDelay: `${idx * 24}ms` }}
                   onClick={() => {
-                    setActiveTab(q.id);
+                    setActiveTab(item.id);
                     setShowQuickFab(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="w-full min-h-[36px] px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-[#1C2B28] flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 text-left transition-colors"
+                  className={`animate-fab-cascade min-h-[34px] pl-3 pr-2 rounded-xl shadow-md border inline-flex items-center gap-2 whitespace-nowrap text-[11px] font-extrabold transition-all ${
+                    active
+                      ? `${theme.desktopActive.replace('reh-nav-active', '')} border-white/40`
+                      : 'bg-white/97 dark:bg-[#131E1C]/97 border-slate-200/90 dark:border-[#243734] text-slate-800 dark:text-slate-100 hover:border-slate-400'
+                  }`}
                 >
-                  <QIcon className={`w-4 h-4 shrink-0 ${q.cls}`} />
-                  <span className="truncate">{q.label}</span>
+                  <span>{item.shortLabel}</span>
+                  {item.id === 'compare' && compareIds.length > 0 && (
+                    <span className="px-1.5 py-0 rounded-full bg-amber-500 text-slate-950 text-[9px] font-extrabold tabular-nums">
+                      {toBengaliDigits(compareIds.length)}
+                    </span>
+                  )}
+                  <span
+                    className={`w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                      active ? 'bg-white/20 text-white' : theme.drawerIcon
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </span>
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => {
-                setShowQuickFab(false);
-                setShowMoreMenu(true);
-              }}
-              className="w-full min-h-[34px] px-3 rounded-xl border-t border-slate-100 dark:border-[#1E2E2B] mt-1 pt-1 flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span>সব মেনু দেখুন</span>
-            </button>
           </div>
         )}
         <button
           type="button"
           onClick={() => setShowQuickFab((v) => !v)}
-          aria-label="দ্রুত মেনু খুলুন"
-          className={`w-11 h-11 rounded-full shadow-lg flex items-center justify-center border transition-transform ${
+          aria-expanded={showQuickFab}
+          aria-label="দ্রুত সকল মেনু খুলুন"
+          className={`w-11 h-11 rounded-full shadow-lg flex items-center justify-center border transition-transform duration-200 ${
             isAdmin
               ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
-              : 'bg-[#0F3D5E] hover:bg-[#135A7A] text-white border-cyan-400/35'
+              : 'bg-gradient-to-br from-[#0F3D5E] to-[#136F8A] hover:from-[#135A7A] hover:to-[#0F3D5E] text-white border-cyan-300/40'
           } ${showQuickFab ? 'rotate-45' : ''}`}
         >
           <Plus className="w-5 h-5" />
@@ -3848,7 +3911,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="no-print fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg"
+          className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-lg"
         >
           {toast}
         </div>
