@@ -516,7 +516,35 @@ export type AppTab =
   | 'mess'
   | 'house'
   | 'food'
-  | 'news';
+  | 'news'
+  | 'admission';
+
+export type AdmissionCategory = 'university' | 'engineering' | 'medical' | 'rajshahi_board';
+
+export interface AdmissionCircular {
+  id: string;
+  shortCode: string;
+  name: string;
+  nameEn: string;
+  category: AdmissionCategory;
+  session: string;
+  applyStart?: string; // ISO YYYY-MM-DD
+  applyEnd?: string; // ISO YYYY-MM-DD
+  applyWindowLabel: string;
+  examDate?: string; // ISO YYYY-MM-DD (earliest upcoming unit/exam)
+  examDateLabel: string;
+  feeLabel: string;
+  feeMin?: number;
+  officialUrl: string;
+  officialDomain: string;
+  portalNote: string;
+  highlights: string[];
+  unitSchedule?: { unit: string; date: string; fee?: string }[];
+  admitCardNote?: string;
+  isRajshahi?: boolean;
+  accentColor: string;
+  verifiedYear: string;
+}
 
 export const CATEGORY_LABELS: Record<InstitutionCategory, string> = {
   coaching: 'কোচিং সেন্টার',
@@ -650,6 +678,7 @@ export const DEFAULT_MENU_LABELS: Record<AppTab, string> = {
   house: 'বাসা',
   food: 'খাবার',
   news: 'নিউজ',
+  admission: 'ভর্তি',
 };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {

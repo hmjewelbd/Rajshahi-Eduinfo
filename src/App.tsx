@@ -8,12 +8,12 @@ import {
   FileText,
   Flame,
   GitCompareArrows,
+  GraduationCap,
   Home,
   LayoutGrid,
   LogIn,
   MapPin,
   MessageCircle,
-  MessageSquareText,
   Moon,
   Newspaper,
   Plus,
@@ -160,6 +160,9 @@ const HouseView = lazy(() =>
 );
 const FoodView = lazy(() =>
   import('./components/FoodView').then((m) => ({ default: m.FoodView }))
+);
+const AdmissionView = lazy(() =>
+  import('./components/AdmissionView').then((m) => ({ default: m.AdmissionView }))
 );
 const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -603,6 +606,7 @@ export default function App() {
   const [showApkLoginNotice, setShowApkLoginNotice] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showQuickFab, setShowQuickFab] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const mobileNavScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1931,6 +1935,7 @@ export default function App() {
       'house',
       'food',
       'news',
+      'admission',
     ];
     for (const k of allowedTabs) {
       const val = typeof rawMenu[k] === 'string' ? rawMenu[k]!.trim().slice(0, 32) : '';
@@ -2649,6 +2654,16 @@ export default function App() {
       drawerIcon: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
       drawerHover: 'hover:border-rose-400',
     },
+    admission: {
+      desktopActive: 'bg-gradient-to-r from-[#0F3D5E] to-[#136F8A] text-white shadow-sm shadow-cyan-900/35 font-bold reh-nav-active',
+      desktopIdle: 'text-[#0F3D5E] dark:text-cyan-300 hover:bg-cyan-100/80 dark:hover:bg-cyan-950/60',
+      adminIdle: 'text-cyan-200/90 hover:bg-cyan-500/20 hover:text-cyan-100',
+      mobileActive: 'bg-[#0F3D5E]/15 dark:bg-cyan-950/75 text-[#0F3D5E] dark:text-cyan-200 font-bold ring-1 ring-cyan-700/35',
+      mobileDot: 'bg-emerald-500',
+      drawerActive: 'bg-cyan-50 dark:bg-cyan-950/45 border-[#0F3D5E] ring-1 ring-cyan-700/40',
+      drawerIcon: 'bg-[#0F3D5E] text-white dark:bg-cyan-800 dark:text-cyan-100',
+      drawerHover: 'hover:border-cyan-600',
+    },
   };
 
   const navItems: {
@@ -2673,6 +2688,7 @@ export default function App() {
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     { id: 'news', label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
+    { id: 'admission', label: getMenuLabel(siteSettings, 'admission'), shortLabel: getMenuLabel(siteSettings, 'admission'), desc: 'পাবলিক ভার্সিটি ও বোর্ড ফরম পূরণ', icon: GraduationCap },
   ];
 
   const hasActiveFilters =
@@ -2686,12 +2702,17 @@ export default function App() {
   return (
     <div
       data-admin-mode={isAdmin ? 'true' : 'false'}
-      className={`min-h-screen flex flex-col transition-colors ${
+      className={`min-h-[100dvh] flex flex-col transition-colors ${
         isAdmin
-          ? 'bg-[#FAF5E9] dark:bg-[#120F0A] text-slate-900 dark:text-amber-50'
-          : 'bg-[#F6F9F8] dark:bg-[#0B1211] text-slate-900 dark:text-slate-100'
+          ? 'bg-[#14100B] text-slate-900 dark:text-amber-50'
+          : 'bg-[#0F2421] text-slate-900 dark:text-slate-100'
       }`}
     >
+      <div
+        className={`flex-1 flex flex-col ${
+          isAdmin ? 'bg-[#FAF5E9] dark:bg-[#120F0A]' : 'bg-[#F6F9F8] dark:bg-[#0B1211]'
+        }`}
+      >
       {/* Distinct Super Admin Command Ribbon (exact requested text only) */}
       {isAdmin && (
         <div className="no-print bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 border-b border-amber-600/35 shadow-sm">
@@ -3393,10 +3414,13 @@ export default function App() {
               onRequireLogin={handleLogin}
             />
           )}
+
+          {activeTab === 'admission' && <AdmissionView onNotify={showToast} />}
         </Suspense>
       </main>
+      </div>
 
-      {/* Attractive Comprehensive Editable Footer */}
+      {/* Attractive Comprehensive Editable Footer (sits flush inside dark footer-colored outer shell) */}
       <SiteFooter
         settings={siteSettings}
         isAdmin={isAdmin}
@@ -3758,25 +3782,64 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating Real-Time Help Chat Trigger */}
-      <button
-        type="button"
-        onClick={() => setShowSupportChat(true)}
-        aria-label={isAdmin ? 'সুপার এডমিন সাপোর্ট ইনবক্স খুলুন' : 'লাইভ হেল্প চ্যাট খুলুন'}
-        className={`no-print btn-cta-hover fixed bottom-5 right-4 z-30 min-h-[46px] px-3.5 sm:px-4 rounded-2xl shadow-lg inline-flex items-center gap-2 text-xs sm:text-sm font-bold border ${
-          isAdmin
-            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
-            : 'bg-teal-700 hover:bg-teal-800 text-white border-teal-500/40'
-        }`}
-      >
-        <MessageSquareText className="w-5 h-5 shrink-0" />
-        <span className="hidden sm:inline">{isAdmin ? 'সাপোর্ট ইনবক্স' : 'হেল্প চ্যাট'}</span>
-        {unreadSupportCount > 0 && (
-          <span className="absolute -top-2 -right-1.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow">
-            {toBengaliDigits(unreadSupportCount)}
-          </span>
+      {/* Sleek Unobtrusive Floating Quick Menu (replaces bulky Support Inbox button) */}
+      <div className="no-print fixed bottom-4 right-4 z-30 flex flex-col items-end gap-2">
+        {showQuickFab && (
+          <div
+            className="animate-sheet-up rounded-2xl bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur-md border border-slate-200 dark:border-[#223330] shadow-xl p-2 min-w-[168px] space-y-1"
+            role="menu"
+          >
+            {(
+              [
+                { id: 'admission', label: getMenuLabel(siteSettings, 'admission') + ' ক্যালেন্ডার', icon: GraduationCap, cls: 'text-[#0F3D5E] dark:text-cyan-300' },
+                { id: 'directory', label: getMenuLabel(siteSettings, 'directory'), icon: Building2, cls: 'text-teal-700 dark:text-teal-300' },
+                { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), icon: FileText, cls: 'text-blue-700 dark:text-blue-300' },
+                { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), icon: BookOpen, cls: 'text-emerald-700 dark:text-emerald-300' },
+              ] as const
+            ).map((q) => {
+              const QIcon = q.icon;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(q.id);
+                    setShowQuickFab(false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full min-h-[36px] px-3 rounded-xl hover:bg-slate-100 dark:hover:bg-[#1C2B28] flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 text-left transition-colors"
+                >
+                  <QIcon className={`w-4 h-4 shrink-0 ${q.cls}`} />
+                  <span className="truncate">{q.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setShowQuickFab(false);
+                setShowMoreMenu(true);
+              }}
+              className="w-full min-h-[34px] px-3 rounded-xl border-t border-slate-100 dark:border-[#1E2E2B] mt-1 pt-1 flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>সব মেনু দেখুন</span>
+            </button>
+          </div>
         )}
-      </button>
+        <button
+          type="button"
+          onClick={() => setShowQuickFab((v) => !v)}
+          aria-label="দ্রুত মেনু খুলুন"
+          className={`w-11 h-11 rounded-full shadow-lg flex items-center justify-center border transition-transform ${
+            isAdmin
+              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-300'
+              : 'bg-[#0F3D5E] hover:bg-[#135A7A] text-white border-cyan-400/35'
+          } ${showQuickFab ? 'rotate-45' : ''}`}
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+      </div>
 
       {/* Offline Mode Indicator */}
       <OfflineIndicator />

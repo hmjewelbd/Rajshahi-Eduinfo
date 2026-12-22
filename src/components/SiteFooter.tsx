@@ -213,6 +213,15 @@ export function SiteFooter({
                   • {getMenuLabel(settings, 'news')} ও আপডেট
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('admission')}
+                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
+                >
+                  • {getMenuLabel(settings, 'admission')} ক্যালেন্ডার ও ফরম পূরণ
+                </button>
+              </li>
               <li className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"

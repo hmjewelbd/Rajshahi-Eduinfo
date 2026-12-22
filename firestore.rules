@@ -181,7 +181,7 @@ service cloud.firestore {
         && isOptionalString(data, 'heroTitle', 160)
         && isOptionalString(data, 'heroSubtitle', 360)
         && (!('heroImageUrl' in data) || isSafeImage(data.heroImageUrl, 220000))
-        && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 9))
+        && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 10))
         && data.updatedAt is timestamp;
     }
 

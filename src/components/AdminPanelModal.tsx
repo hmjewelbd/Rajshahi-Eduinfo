@@ -134,6 +134,7 @@ export function AdminPanelModal({
     'house',
     'food',
     'news',
+    'admission',
   ];
 
   async function handleCoverUpload(file?: File | null) {
@@ -833,7 +834,7 @@ export function AdminPanelModal({
               <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-slate-50/70 dark:bg-[#0E1715] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    মেনুবারের নাম পরিবর্তন (৯টি মেনু)
+                    মেনুবারের নাম পরিবর্তন (১০টি মেনু)
                   </h4>
                   <button
                     type="button"
