@@ -186,21 +186,45 @@
     },
     "NewsArticle": {
       "title": "NewsArticle",
-      "description": "Education news portal articles.",
+      "description": "Education news portal articles managed strictly by Super Admin with approval queue workflow.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "minLength": 4, "maxLength": 200 },
-        "category": { "type": "string", "enum": ["admission", "routine", "result", "scholarship", "campus", "notice"] },
+        "category": {
+          "type": "string",
+          "enum": ["admission", "routine", "result", "institution", "recruitment", "scholarship", "board", "ministry", "campus", "notice"]
+        },
         "source": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "sourceDomain": { "type": "string", "maxLength": 120 },
         "publishedLabel": { "type": "string", "maxLength": 60 },
+        "publishedAtMs": { "type": "number" },
         "excerpt": { "type": "string", "minLength": 4, "maxLength": 400 },
         "body": { "type": "string", "minLength": 10, "maxLength": 8000 },
         "externalUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["published", "pending", "draft"] },
+        "isPinned": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "isAutoCollected": { "type": "boolean" },
+        "fingerprint": { "type": "string", "maxLength": 220 },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "source", "excerpt", "body", "authorId", "createdAt", "updatedAt"]
+    },
+    "NewsConfig": {
+      "title": "NewsConfig",
+      "description": "Super Admin configuration for scheduled education news collection.",
+      "type": "object",
+      "properties": {
+        "autoCollectEnabled": { "type": "boolean" },
+        "intervalHours": { "type": "number", "enum": [6, 12, 24] },
+        "requireApproval": { "type": "boolean" },
+        "lastCollectedAt": { "type": "string", "maxLength": 60 },
+        "lastCollectedCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoCollectEnabled", "intervalHours", "requireApproval", "updatedAt"]
     },
     "SavedPaper": {
       "title": "SavedPaper",
@@ -329,6 +353,8 @@
         "feeLabel": { "type": "string", "maxLength": 120 },
         "officialUrl": { "type": "string", "maxLength": 500 },
         "officialDomain": { "type": "string", "maxLength": 140 },
+        "applyUrl": { "type": "string", "maxLength": 500 },
+        "applyDisabled": { "type": "boolean" },
         "portalNote": { "type": "string", "maxLength": 500 },
         "admitCardNote": { "type": "string", "maxLength": 220 },
         "highlights": { "type": "array" },

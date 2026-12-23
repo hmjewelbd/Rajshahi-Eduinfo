@@ -32,18 +32,27 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Read Firebase project ID for IAM-free RSA JWT verification
+// Read Firebase project ID & database ID for IAM-free RSA JWT verification and REST subscription checks
 let defaultFirebaseProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || '';
-if (!defaultFirebaseProjectId) {
-  try {
-    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-      defaultFirebaseProjectId = cfg.projectId || '';
+let defaultFirestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || '(default)';
+try {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(cfgPath)) {
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+    if (!defaultFirebaseProjectId && cfg.projectId) {
+      defaultFirebaseProjectId = cfg.projectId;
     }
-  } catch {
-    // ignore missing config
+    if (process.env.FIRESTORE_DATABASE_ID?.trim()) {
+      defaultFirestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID.trim();
+    } else if (cfg.firestoreDatabaseId) {
+      defaultFirestoreDatabaseId = cfg.firestoreDatabaseId;
+    }
   }
+} catch {
+  // ignore missing config
 }
 
 const app = express();
@@ -376,8 +385,121 @@ const QUESTION_PAPER_SCHEMA = {
   required: ['title', 'instructions', 'questions'],
 };
 
+async function verifyUserHasProAccessServer(
+  req: express.Request,
+  caller: { uid: string; email: string }
+): Promise<{ ok: true; isAdmin: boolean } | { ok: false; status: number; code: string; message: string }> {
+  if (caller.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
+    return { ok: true, isAdmin: true };
+  }
+  const authHeader = req.headers.authorization;
+  const bearerToken =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  if (!bearerToken) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'auth_required',
+      message: 'প্রশ্নপত্র তৈরি করতে পুনরায় লগইন করুন।',
+    };
+  }
+  if (!defaultFirebaseProjectId) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'subscription_check_unavailable',
+      message: 'সাবস্ক্রিপশন যাচাই সেবা এখন অনুপলব্ধ। একটু পরে চেষ্টা করুন।',
+    };
+  }
+  const dbSegment = encodeURIComponent(defaultFirestoreDatabaseId || '(default)');
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(defaultFirebaseProjectId)}/databases/${dbSegment}/documents/subscriptions/${encodeURIComponent(caller.uid)}`;
+  try {
+    const resp = await fetch(docUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${bearerToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (resp.status === 404) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'pro_required',
+        message: 'প্রশ্নপত্র জেনারেটর শুধুমাত্র প্রো সদস্যদের জন্য।',
+      };
+    }
+    if (resp.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'auth_required',
+        message: 'লগইন সেশন মেয়াদোত্তীর্ণ হয়েছে। পুনরায় লগইন করুন।',
+      };
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'subscription_check_unavailable',
+        message: 'প্রো সদস্যতা যাচাই করা যায়নি। অনুগ্রহ করে একটু পর আবার চেষ্টা করুন।',
+      };
+    }
+    const docData = (await resp.json()) as {
+      fields?: {
+        status?: { stringValue?: string };
+        expiresAt?: { stringValue?: string; timestampValue?: string; integerValue?: string };
+      };
+    };
+    const status = docData.fields?.status?.stringValue;
+    const rawExpires =
+      docData.fields?.expiresAt?.timestampValue ||
+      docData.fields?.expiresAt?.stringValue ||
+      docData.fields?.expiresAt?.integerValue;
+    const expiresMs = rawExpires
+      ? /^\d+$/.test(rawExpires)
+        ? Number(rawExpires)
+        : Date.parse(rawExpires)
+      : NaN;
+    if (status === 'active' && Number.isFinite(expiresMs) && expiresMs > Date.now()) {
+      return { ok: true, isAdmin: false };
+    }
+    return {
+      ok: false,
+      status: 403,
+      code: 'pro_required',
+      message: 'প্রশ্নপত্র জেনারেটর শুধুমাত্র সক্রিয় প্রো সদস্যদের জন্য।',
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: 'subscription_check_unavailable',
+      message: 'প্রো সদস্যতা যাচাই করতে সংযোগ সমস্যা হয়েছে। আবার চেষ্টা করুন।',
+    };
+  }
+}
+
 app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLimiter, async (req, res) => {
   try {
+    // 1. Server-authoritative authentication check BEFORE quota/Turnstile/Gemini calls
+    const caller = await resolveAuthenticatedUser(req);
+    if (!caller) {
+      return res.status(401).json({
+        error: 'প্রশ্নপত্র তৈরি করতে আগে লগইন করুন।',
+        code: 'auth_required',
+      });
+    }
+
+    // 2. Server-authoritative Pro subscription verification via Firestore REST (Super Admin allowed)
+    const proCheck = await verifyUserHasProAccessServer(req, caller);
+    if (!proCheck.ok) {
+      return res.status(proCheck.status).json({
+        error: proCheck.message,
+        code: proCheck.code,
+      });
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
         error: 'সার্ভারে GEMINI_API_KEY সেট করা নেই। অনুগ্রহ করে Settings > Secrets থেকে API Key যুক্ত করুন।',
@@ -1092,6 +1214,474 @@ app.get('/api/admissions/live', admissionLiveLimiter, async (req, res) => {
     return res.status(502).json({
       ok: false,
       error: 'গুগল থেকে সর্বশেষ ভর্তি তথ্য এখন আনা যায়নি। স্থানীয় যাচাইকৃত তালিকা দেখানো হচ্ছে।',
+    });
+  }
+});
+
+// =============================================================================
+// Smart Rajshahi Education News Collector (Super Admin + Pending Queue Only)
+// Uses Google Search grounding via @google/genai Interactions API (no unauthorized scraping).
+// Note: In-memory scheduler runs while the Node server is active.
+// =============================================================================
+const SUPER_ADMIN_EMAIL = 'rajeduhub3821@gmail.com';
+const NEWS_VALID_CATEGORIES = new Set([
+  'admission',
+  'routine',
+  'result',
+  'institution',
+  'recruitment',
+  'scholarship',
+  'board',
+  'ministry',
+  'campus',
+  'notice',
+]);
+
+const newsCollectLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 6,
+  message: 'অনেকবার সংবাদ সংগ্রহের চেষ্টা করা হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+});
+
+interface NewsCollectedDraftPayload {
+  title: string;
+  category: string;
+  source: string;
+  sourceDomain: string;
+  publishedLabel: string;
+  publishedAtMs: number;
+  excerpt: string;
+  body: string;
+  externalUrl: string;
+  status: 'pending';
+  isPinned: false;
+  isFeatured: false;
+  isAutoCollected: true;
+  fingerprint: string;
+}
+
+interface NewsScheduleState {
+  autoCollectEnabled: boolean;
+  intervalHours: 6 | 12 | 24;
+  requireApproval: true;
+  lastCollectedAt: string;
+  lastCollectedCount: number;
+  lastSkippedDuplicates: number;
+  nextRunAtMs: number;
+  bufferedDrafts: NewsCollectedDraftPayload[];
+}
+
+const newsScheduleState: NewsScheduleState = {
+  autoCollectEnabled: false,
+  intervalHours: 12,
+  requireApproval: true,
+  lastCollectedAt: '',
+  lastCollectedCount: 0,
+  lastSkippedDuplicates: 0,
+  nextRunAtMs: 0,
+  bufferedDrafts: [],
+};
+
+let newsSchedulerTimer: NodeJS.Timeout | null = null;
+let inFlightNewsCollect: Promise<{
+  items: NewsCollectedDraftPayload[];
+  skippedDuplicates: number;
+  sources: { url: string; title?: string }[];
+  collectedAt: string;
+}> | null = null;
+
+const NEWS_COLLECT_SCHEMA = {
+  type: 'object',
+  properties: {
+    articles: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          category: {
+            type: 'string',
+            enum: [
+              'admission',
+              'routine',
+              'result',
+              'institution',
+              'recruitment',
+              'scholarship',
+              'board',
+              'ministry',
+              'campus',
+              'notice',
+            ],
+          },
+          source: { type: 'string' },
+          publishedLabel: { type: 'string' },
+          excerpt: { type: 'string' },
+          body: { type: 'string' },
+          externalUrl: { type: 'string' },
+        },
+        required: ['title', 'category', 'source', 'excerpt', 'body', 'externalUrl'],
+      },
+    },
+  },
+  required: ['articles'],
+};
+
+function normalizeNewsUrlKeyServer(rawUrl?: string): string {
+  const safe = rawUrl ? sanitizeSafeHttpsUrl(rawUrl) : null;
+  if (!safe) return '';
+  try {
+    const parsed = new URL(safe.url);
+    parsed.hash = '';
+    const keepParams = new URLSearchParams();
+    parsed.searchParams.forEach((value, key) => {
+      const k = key.toLowerCase();
+      if (!k.startsWith('utm_') && k !== 'fbclid' && k !== 'gclid') {
+        keepParams.set(k, value);
+      }
+    });
+    const qs = keepParams.toString();
+    const path = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.hostname.replace(/^www\./i, '').toLowerCase()}${path.toLowerCase()}${qs ? `?${qs}` : ''}`;
+  } catch {
+    return '';
+  }
+}
+
+function tokenizeNewsTitle(title: string): string[] {
+  return (title || '')
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[।,:;!?()[\]{}"'“”‘’—–|/\\-]+/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+function computeServerNewsFingerprint(title: string, url?: string): string {
+  const urlKey = normalizeNewsUrlKeyServer(url);
+  if (urlKey) return `u:${urlKey.slice(0, 180)}`;
+  return `t:${tokenizeNewsTitle(title).join(' ').slice(0, 160)}`;
+}
+
+function isLikelyDuplicateTitle(candidate: string, existingTokenSets: Set<string>[]): boolean {
+  const candTokens = new Set(tokenizeNewsTitle(candidate));
+  if (candTokens.size < 3) return false;
+  for (const prev of existingTokenSets) {
+    if (prev.size < 3) continue;
+    let overlap = 0;
+    for (const tok of candTokens) {
+      if (prev.has(tok)) overlap++;
+    }
+    const union = candTokens.size + prev.size - overlap;
+    if (union > 0 && overlap / union >= 0.72) return true;
+  }
+  return false;
+}
+
+async function requireSuperAdminCaller(req: express.Request): Promise<{ uid: string; email: string } | null> {
+  const caller = await resolveAuthenticatedUser(req);
+  if (!caller) return null;
+  if (caller.email.trim().toLowerCase() !== SUPER_ADMIN_EMAIL) return null;
+  return { uid: caller.uid, email: caller.email };
+}
+
+async function collectLatestRajshahiEduNews(existingInput?: {
+  existingFingerprints?: string[];
+  existingUrls?: string[];
+  existingTitles?: string[];
+}): Promise<{
+  items: NewsCollectedDraftPayload[];
+  skippedDuplicates: number;
+  sources: { url: string; title?: string }[];
+  collectedAt: string;
+}> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('MISSING_GEMINI_KEY');
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে রাজশাহী অঞ্চল এবং বাংলাদেশের সাম্প্রতিক ও যাচাইকৃত শিক্ষা সংবাদ সংগ্রহ করে নিচের JSON কাঠামোতে সর্বোচ্চ ৮টি সংবাদ ফিরিয়ে দিন।
+
+অবশ্যই নিচের বিষয়গুলো প্রাধান্য দিন:
+- ভর্তি বিজ্ঞপ্তি (admission): রাজশাহী বিশ্ববিদ্যালয়, রুয়েট, রাজশাহী কলেজ, মেডিকেল, GST, সরকারি স্কুল/কলেজ
+- পরীক্ষার রুটিন (routine): এসএসসি, এইচএসসি, রাজশাহী শিক্ষা বোর্ড, জাতীয় বিশ্ববিদ্যালয়
+- ফলাফল (result): বোর্ড পরীক্ষা, ভর্তি পরীক্ষা, বৃত্তি ফল
+- শিক্ষাপ্রতিষ্ঠান (institution): রাজশাহীর স্কুল, কলেজ ও মাদ্রাসার গুরুত্বপূর্ণ খবর
+- শিক্ষক নিয়োগ (recruitment): NTRCA, সরকারি/বেসরকারি শিক্ষক নিয়োগ বিজ্ঞপ্তি
+- বৃত্তি (scholarship): সরকারি/বেসরকারি মেধাবৃত্তি ও উপবৃত্তি
+- শিক্ষা বোর্ড (board): রাজশাহী শিক্ষা বোর্ডের নতুন নোটিশ
+- শিক্ষা মন্ত্রণালয় (ministry): মাধ্যমিক ও উচ্চশিক্ষা অধিদপ্তর বা শিক্ষা মন্ত্রণালয়ের ঘোষণা
+
+কঠোর নিয়ম:
+- প্রতিটি সংবাদ অবশ্যই Google Search-এ পাওয়া বাস্তব ও যাচাইকৃত সূত্র থেকে হতে হবে।
+- externalUrl অবশ্যই মূল প্রকাশিত প্রতিবেদনের বৈধ HTTPS লিংক হতে হবে (কল্পনা করে কোনো লিংক বানাবেন না)।
+- title, source, publishedLabel, excerpt, body শুদ্ধ বাংলায় লিখুন।
+- excerpt ২ লাইনের মধ্যে (সর্বোচ্চ ৩২০ অক্ষর) এবং body সংক্ষিপ্ত কিন্তু তথ্যপূর্ণ সারসংক্ষেপ (২–৩ অনুচ্ছেদ) হিসেবে লিখুন — হুবহু কপি-পেস্ট করবেন না।
+- পুরানো বা অপ্রাসঙ্গিক সংবাদ দেবেন না।`;
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    input: prompt,
+    system_instruction:
+      'আপনি রাজশাহী এডুকেশন হাবের একজন দায়িত্বশীল বাংলা শিক্ষা সংবাদ সম্পাদক। শুধুমাত্র Google Search থেকে যাচাইকৃত সাম্প্রতিক শিক্ষা সংবাদ ও বৈধ HTTPS সূত্র JSON আকারে প্রদান করুন।',
+    tools: [{ type: 'google_search' }],
+    generation_config: {
+      thinking_level: 'low',
+    },
+    store: false,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: NEWS_COLLECT_SCHEMA,
+    },
+  });
+
+  const sourceMap = new Map<string, { url: string; title?: string }>();
+  for (const step of interaction.steps ?? []) {
+    if (step.type === 'model_output') {
+      for (const block of step.content ?? []) {
+        if (block.type === 'text') {
+          for (const ann of block.annotations ?? []) {
+            if (ann.type === 'url_citation' && ann.url) {
+              const safe = sanitizeSafeHttpsUrl(ann.url);
+              if (safe && !sourceMap.has(safe.url)) {
+                sourceMap.set(safe.url, {
+                  url: safe.url,
+                  title: cleanText(ann.title, safe.hostname, 90),
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let rawJson = (interaction.output_text || '').trim();
+  if (rawJson.startsWith('```')) {
+    rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  const parsed = JSON.parse(rawJson || '{"articles":[]}') as { articles?: unknown[] };
+
+  const seenFingerprints = new Set<string>(
+    (existingInput?.existingFingerprints || []).map((f) => String(f || '').trim()).filter(Boolean)
+  );
+  const seenUrlKeys = new Set<string>(
+    (existingInput?.existingUrls || []).map((u) => normalizeNewsUrlKeyServer(String(u || ''))).filter(Boolean)
+  );
+  const seenTokenSets: Set<string>[] = (existingInput?.existingTitles || [])
+    .map((t) => new Set(tokenizeNewsTitle(String(t || ''))))
+    .filter((s) => s.size >= 3);
+
+  const items: NewsCollectedDraftPayload[] = [];
+  let skippedDuplicates = 0;
+  const nowMs = Date.now();
+
+  if (Array.isArray(parsed.articles)) {
+    for (const rawEntry of parsed.articles) {
+      if (!rawEntry || typeof rawEntry !== 'object') continue;
+      const obj = rawEntry as Record<string, unknown>;
+      const title = cleanText(obj.title, '', 200);
+      const excerpt = cleanText(obj.excerpt, '', 380);
+      const body = cleanText(obj.body, '', 4000);
+      const source = cleanText(obj.source, 'শিক্ষা সংবাদ ডেস্ক', 100);
+      const rawCat = cleanText(obj.category, 'notice', 30);
+      const category = NEWS_VALID_CATEGORIES.has(rawCat) ? rawCat : 'notice';
+      const publishedLabel = cleanText(obj.publishedLabel, 'সাম্প্রতিক', 50);
+      const safeLink = sanitizeSafeHttpsUrl(String(obj.externalUrl || ''));
+
+      if (title.length < 6 || excerpt.length < 8 || body.length < 20 || !safeLink) {
+        continue;
+      }
+
+      const urlKey = normalizeNewsUrlKeyServer(safeLink.url);
+      const fp = computeServerNewsFingerprint(title, safeLink.url);
+
+      if (
+        seenFingerprints.has(fp) ||
+        (urlKey && seenUrlKeys.has(urlKey)) ||
+        isLikelyDuplicateTitle(title, seenTokenSets)
+      ) {
+        skippedDuplicates++;
+        continue;
+      }
+
+      seenFingerprints.add(fp);
+      if (urlKey) seenUrlKeys.add(urlKey);
+      const tokSet = new Set(tokenizeNewsTitle(title));
+      if (tokSet.size >= 3) seenTokenSets.push(tokSet);
+
+      items.push({
+        title,
+        category,
+        source,
+        sourceDomain: safeLink.hostname.replace(/^www\./i, ''),
+        publishedLabel,
+        publishedAtMs: nowMs - items.length * 1000,
+        excerpt,
+        body,
+        externalUrl: safeLink.url,
+        status: 'pending',
+        isPinned: false,
+        isFeatured: false,
+        isAutoCollected: true,
+        fingerprint: fp,
+      });
+    }
+  }
+
+  const collectedAt = new Date().toISOString();
+  newsScheduleState.lastCollectedAt = collectedAt;
+  newsScheduleState.lastCollectedCount = items.length;
+  newsScheduleState.lastSkippedDuplicates = skippedDuplicates;
+
+  return {
+    items: items.slice(0, 10),
+    skippedDuplicates,
+    sources: Array.from(sourceMap.values()).slice(0, 12),
+    collectedAt,
+  };
+}
+
+function reconfigureNewsScheduler(enabled: boolean, intervalHours: 6 | 12 | 24) {
+  if (newsSchedulerTimer) {
+    clearInterval(newsSchedulerTimer);
+    newsSchedulerTimer = null;
+  }
+  newsScheduleState.autoCollectEnabled = enabled;
+  newsScheduleState.intervalHours = intervalHours;
+  if (!enabled) {
+    newsScheduleState.nextRunAtMs = 0;
+    return;
+  }
+  const intervalMs = intervalHours * 60 * 60 * 1000;
+  newsScheduleState.nextRunAtMs = Date.now() + intervalMs;
+  newsSchedulerTimer = setInterval(() => {
+    newsScheduleState.nextRunAtMs = Date.now() + intervalMs;
+    if (inFlightNewsCollect || !process.env.GEMINI_API_KEY) return;
+    const existingFp = newsScheduleState.bufferedDrafts.map((d) => d.fingerprint);
+    const existingUrls = newsScheduleState.bufferedDrafts.map((d) => d.externalUrl);
+    const existingTitles = newsScheduleState.bufferedDrafts.map((d) => d.title);
+    inFlightNewsCollect = collectLatestRajshahiEduNews({
+      existingFingerprints: existingFp,
+      existingUrls,
+      existingTitles,
+    })
+      .then((res) => {
+        if (res.items.length > 0) {
+          newsScheduleState.bufferedDrafts = [
+            ...res.items,
+            ...newsScheduleState.bufferedDrafts,
+          ].slice(0, 25);
+        }
+        return res;
+      })
+      .finally(() => {
+        inFlightNewsCollect = null;
+      });
+  }, intervalMs);
+}
+
+app.get('/api/news/schedule-status', async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন এই তথ্য দেখতে পারবেন।' });
+  }
+  return res.json({
+    ok: true,
+    autoCollectEnabled: newsScheduleState.autoCollectEnabled,
+    intervalHours: newsScheduleState.intervalHours,
+    requireApproval: true,
+    lastCollectedAt: newsScheduleState.lastCollectedAt,
+    lastCollectedCount: newsScheduleState.lastCollectedCount,
+    lastSkippedDuplicates: newsScheduleState.lastSkippedDuplicates,
+    nextRunAtMs: newsScheduleState.nextRunAtMs,
+    bufferedCount: newsScheduleState.bufferedDrafts.length,
+    bufferedDrafts: newsScheduleState.bufferedDrafts,
+    schedulerMode: 'in-memory',
+  });
+});
+
+app.post('/api/news/schedule-config', verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন এই সেটিংস পরিবর্তন করতে পারবেন।' });
+  }
+  const body = (req.body || {}) as { autoCollectEnabled?: unknown; intervalHours?: unknown };
+  const enabled = Boolean(body.autoCollectEnabled);
+  const rawHours = Number(body.intervalHours);
+  const intervalHours: 6 | 12 | 24 = rawHours === 6 || rawHours === 24 ? rawHours : 12;
+  reconfigureNewsScheduler(enabled, intervalHours);
+  return res.json({
+    ok: true,
+    autoCollectEnabled: newsScheduleState.autoCollectEnabled,
+    intervalHours: newsScheduleState.intervalHours,
+    requireApproval: true,
+    nextRunAtMs: newsScheduleState.nextRunAtMs,
+    schedulerMode: 'in-memory',
+  });
+});
+
+app.post('/api/news/collect', newsCollectLimiter, verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন নতুন সংবাদ সংগ্রহ করতে পারবেন।' });
+  }
+
+  const body = (req.body || {}) as {
+    existingFingerprints?: unknown;
+    existingUrls?: unknown;
+    existingTitles?: unknown;
+    consumeBuffer?: unknown;
+  };
+
+  try {
+    if (!inFlightNewsCollect) {
+      inFlightNewsCollect = collectLatestRajshahiEduNews({
+        existingFingerprints: Array.isArray(body.existingFingerprints)
+          ? body.existingFingerprints.slice(0, 200).map((x) => String(x || ''))
+          : [],
+        existingUrls: Array.isArray(body.existingUrls)
+          ? body.existingUrls.slice(0, 200).map((x) => String(x || ''))
+          : [],
+        existingTitles: Array.isArray(body.existingTitles)
+          ? body.existingTitles.slice(0, 200).map((x) => String(x || ''))
+          : [],
+      }).finally(() => {
+        inFlightNewsCollect = null;
+      });
+    }
+    const result = await inFlightNewsCollect;
+    if (body.consumeBuffer) {
+      newsScheduleState.bufferedDrafts = [];
+    }
+    return res.json({
+      ok: true,
+      items: result.items,
+      skippedDuplicates: result.skippedDuplicates,
+      sources: result.sources,
+      collectedAt: result.collectedAt,
+      schedulerMode: 'in-memory',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    console.error('News collect error:', msg);
+    if (msg === 'MISSING_GEMINI_KEY') {
+      return res.status(503).json({
+        ok: false,
+        error: 'সংবাদ সংগ্রহ চালু করতে সার্ভারে GEMINI_API_KEY সেট থাকা প্রয়োজন।',
+      });
+    }
+    if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+      return res.status(429).json({
+        ok: false,
+        error: 'অনুসন্ধান কোটা সাময়িকভাবে পূর্ণ। একটু পর আবার চেষ্টা করুন।',
+      });
+    }
+    return res.status(502).json({
+      ok: false,
+      error: 'এই মুহূর্তে সর্বশেষ সংবাদ সংগ্রহ করা যায়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন।',
     });
   }
 });

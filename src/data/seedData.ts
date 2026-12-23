@@ -34,7 +34,11 @@ export function getNewsImage(imageKey?: string, category?: NewsCategory, seed?: 
     admission: [newsAdmissionImg, heroImg, campusImg],
     routine: [newsRoutineImg, notesImg, coachingImg],
     result: [newsResultImg, heroImg, newsCampusImg],
+    institution: [campusImg, newsCampusImg, heroImg],
+    recruitment: [newsNoticeImg, coachingImg, notesImg],
     scholarship: [newsScholarshipImg, notesImg, newsNoticeImg],
+    board: [newsNoticeImg, newsRoutineImg, campusImg],
+    ministry: [newsNoticeImg, heroImg, newsImg],
     campus: [newsCampusImg, heroImg, campusImg, coachingImg],
     notice: [newsNoticeImg, newsImg, campusImg],
   };

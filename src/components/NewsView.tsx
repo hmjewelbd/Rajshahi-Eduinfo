@@ -4,28 +4,42 @@ import {
   Copy,
   ExternalLink,
   Newspaper,
+  Pin,
   Plus,
   Search,
+  Settings2,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
+  isNewsPublished,
   NEWS_LABELS,
+  sortNewsArticles,
   toBengaliDigits,
   type NewsArticle,
   type NewsCategory,
+  type NewsStatus,
 } from '../types';
 import { IMAGE_ASSETS, getNewsImage } from '../data/seedData';
+import { sanitizeExternalUrl } from '../utils/security';
 
 export interface NewNewsInput {
   title: string;
   category: NewsCategory;
   source: string;
+  sourceDomain?: string;
   publishedLabel: string;
+  publishedAtMs?: number;
   excerpt: string;
   body: string;
   externalUrl: string;
+  status?: NewsStatus;
+  isPinned?: boolean;
+  isFeatured?: boolean;
+  isAutoCollected?: boolean;
+  fingerprint?: string;
 }
 
 interface Props {
@@ -33,7 +47,9 @@ interface Props {
   user: User | null;
   isAdmin: boolean;
   onAddNews: (data: NewNewsInput) => Promise<void>;
+  onUpdateNews?: (id: string, patch: Partial<NewNewsInput>) => Promise<void>;
   onDeleteNews: (id: string) => Promise<void>;
+  onOpenAdminNews?: () => void;
   onRequireLogin: () => void;
 }
 
@@ -43,7 +59,11 @@ const CATEGORY_ALIASES: Record<NewsCategory, string[]> = {
   admission: ['ভর্তি', 'ভর্তি বিজ্ঞপ্তি', 'admission', 'admit', 'exam', 'বিশ্ববিদ্যালয়', 'মেডিকেল'],
   routine: ['রুটিন', 'পরীক্ষার রুটিন', 'সময়সূচি', 'routine', 'schedule', 'plan'],
   result: ['ফলাফল', 'রেজাল্ট', 'মার্কশিট', 'cgpa', 'gpa', 'result', 'marksheet'],
+  institution: ['শিক্ষাপ্রতিষ্ঠান', 'স্কুল', 'কলেজ', 'মাদ্রাসা', 'প্রতিষ্ঠান', 'school', 'college'],
+  recruitment: ['নিয়োগ', 'শিক্ষক নিয়োগ', 'ntrca', 'চাকরি', 'job', 'recruitment'],
   scholarship: ['বৃত্তি', 'উপবৃত্তি', 'মেধাবৃত্তি', 'অলিম্পিয়াড', 'scholarship', 'stipend'],
+  board: ['শিক্ষা বোর্ড', 'বোর্ড', 'রাজশাহী বোর্ড', 'board', 'rajshahiboard'],
+  ministry: ['মন্ত্রণালয়', 'শিক্ষা মন্ত্রণালয়', 'মাউশি', 'dshe', 'ministry', 'policy'],
   campus: ['ক্যাম্পাস', 'উৎসব', 'ল্যাব', 'পাঠাগার', 'campus', 'fest', 'college'],
   notice: ['নির্দেশিকা', 'নোটিশ', 'সতর্কবার্তা', 'বিজ্ঞপ্তি', 'notice', 'guideline'],
 };
@@ -53,8 +73,9 @@ const QUICK_SEARCH_TERMS = [
   'রুটিন',
   'ফলাফল',
   'বৃত্তি',
+  'নিয়োগ',
+  'শিক্ষা বোর্ড',
   'রুয়েট',
-  'এসএসসি',
   'রাজশাহী কলেজ',
 ];
 
@@ -111,10 +132,11 @@ function NewsThumb({
 
 export function NewsView({
   articles,
-  user,
   isAdmin,
   onAddNews,
+  onUpdateNews,
   onDeleteNews,
+  onOpenAdminNews,
 }: Props) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | NewsCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -135,22 +157,33 @@ export function NewsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // Public feed strictly displays published articles (pinned -> featured -> newest)
+  const publishedArticles = useMemo(
+    () => sortNewsArticles(articles.filter((art) => isNewsPublished(art))),
+    [articles]
+  );
+
+  const pendingCount = useMemo(
+    () => articles.filter((art) => art.status === 'pending').length,
+    [articles]
+  );
+
   const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: articles.length };
+    const counts: Record<string, number> = { all: publishedArticles.length };
     for (const key of Object.keys(NEWS_LABELS) as NewsCategory[]) {
       counts[key] = 0;
     }
-    for (const art of articles) {
+    for (const art of publishedArticles) {
       counts[art.category] = (counts[art.category] || 0) + 1;
     }
     return counts;
-  }, [articles]);
+  }, [publishedArticles]);
 
   const filtered = useMemo(() => {
     const qNorm = normalizeSearch(searchQuery);
     const tokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
 
-    const matched = articles.filter((art) => {
+    const matched = publishedArticles.filter((art) => {
       if (selectedCategory !== 'all' && art.category !== selectedCategory) {
         return false;
       }
@@ -161,6 +194,7 @@ export function NewsView({
           NEWS_LABELS[art.category],
           ...(CATEGORY_ALIASES[art.category] || []),
           art.source,
+          art.sourceDomain || '',
           art.publishedLabel || '',
           art.excerpt,
           art.body,
@@ -176,7 +210,7 @@ export function NewsView({
       return [...matched].sort((a, b) => a.title.localeCompare(b.title, 'bn'));
     }
     return matched;
-  }, [articles, selectedCategory, searchQuery, sortMode]);
+  }, [publishedArticles, selectedCategory, searchQuery, sortMode]);
 
   const showLeadStory =
     selectedCategory === 'all' && !searchQuery.trim() && sortMode === 'newest' && filtered.length > 3;
@@ -185,14 +219,14 @@ export function NewsView({
 
   const relatedArticles = useMemo(() => {
     if (!activeArticle) return [];
-    const sameCat = articles.filter(
+    const sameCat = publishedArticles.filter(
       (a) => a.id !== activeArticle.id && a.category === activeArticle.category
     );
-    const fallback = articles.filter(
+    const fallback = publishedArticles.filter(
       (a) => a.id !== activeArticle.id && a.category !== activeArticle.category
     );
     return [...sameCat, ...fallback].slice(0, 3);
-  }, [activeArticle, articles]);
+  }, [activeArticle, publishedArticles]);
 
   function markBroken(id: string) {
     setBrokenImages((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
@@ -276,14 +310,33 @@ export function NewsView({
               রাজশাহী অঞ্চল ও সারাদেশের শিক্ষাসংক্রান্ত গুরুত্বপূর্ণ আপডেট — প্রতিটি সংবাদে চিত্র ও সহজ অনুসন্ধান সুবিধা।
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-rose-900 hover:bg-rose-50 text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 shadow"
-          >
-            <Plus className="w-4 h-4" />
-            নিউজ প্রকাশ করুন
-          </button>
+          {isAdmin && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenAdminNews && (
+                <button
+                  type="button"
+                  onClick={onOpenAdminNews}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 hover:bg-amber-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow"
+                >
+                  <Settings2 className="w-4 h-4" />
+                  সংবাদ ড্যাশবোর্ড
+                  {pendingCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-700 text-white text-[10px] font-bold tabular-nums">
+                      {toBengaliDigits(pendingCount)}
+                    </span>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAdd(true)}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-rose-900 hover:bg-rose-50 text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow"
+              >
+                <Plus className="w-4 h-4" />
+                নিউজ প্রকাশ করুন
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -354,7 +407,11 @@ export function NewsView({
             { id: 'admission', label: 'ভর্তি বিজ্ঞপ্তি' },
             { id: 'routine', label: 'পরীক্ষার রুটিন' },
             { id: 'result', label: 'ফলাফল' },
+            { id: 'institution', label: 'শিক্ষাপ্রতিষ্ঠান' },
+            { id: 'recruitment', label: 'শিক্ষক নিয়োগ' },
             { id: 'scholarship', label: 'বৃত্তি' },
+            { id: 'board', label: 'শিক্ষা বোর্ড' },
+            { id: 'ministry', label: 'শিক্ষা মন্ত্রণালয়' },
             { id: 'campus', label: 'ক্যাম্পাস নিউজ' },
             { id: 'notice', label: 'নির্দেশিকা' },
           ] as const
@@ -440,6 +497,18 @@ export function NewsView({
               </div>
               <div className="lg:col-span-6 p-6 md:p-8 flex flex-col justify-center space-y-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  {leadArticle.isPinned && (
+                    <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
+                      <Pin className="w-3 h-3" />
+                      পিনকৃত
+                    </span>
+                  )}
+                  {leadArticle.isFeatured && (
+                    <span className="inline-flex items-center gap-1 font-bold text-rose-700 dark:text-rose-300">
+                      <Star className="w-3 h-3 fill-current" />
+                      বিশেষ
+                    </span>
+                  )}
                   <span className="font-bold text-rose-700 dark:text-rose-300">
                     প্রধান সংবাদ
                   </span>
@@ -492,7 +561,13 @@ export function NewsView({
                   />
                 </div>
                 <div className="p-4 flex flex-col flex-1 gap-2">
-                  <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {art.isPinned && (
+                      <Pin className="w-3 h-3 text-amber-600 dark:text-amber-300 shrink-0" aria-label="পিনকৃত" />
+                    )}
+                    {art.isFeatured && (
+                      <Star className="w-3 h-3 text-rose-600 dark:text-rose-300 fill-current shrink-0" aria-label="বিশেষ" />
+                    )}
                     <span className="font-bold text-rose-700 dark:text-rose-300">
                       {NEWS_LABELS[art.category]}
                     </span>
@@ -618,9 +693,9 @@ export function NewsView({
                       </>
                     )}
                   </button>
-                  {activeArticle.externalUrl && (
+                  {sanitizeExternalUrl(activeArticle.externalUrl) && (
                     <a
-                      href={activeArticle.externalUrl}
+                      href={sanitizeExternalUrl(activeArticle.externalUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
@@ -631,12 +706,54 @@ export function NewsView({
                   )}
                 </div>
 
-                {(activeArticle.id.startsWith('local-') ||
-                  (isAdmin && activeArticle.isSample) ||
-                  (!activeArticle.isSample &&
-                    user &&
-                    (activeArticle.authorId === user.uid || isAdmin))) && (
-                  <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!activeArticle.isSample && onUpdateNews && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextPinned = !activeArticle.isPinned;
+                            await onUpdateNews(activeArticle.id, { isPinned: nextPinned });
+                            setActiveArticle({ ...activeArticle, isPinned: nextPinned });
+                          }}
+                          className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
+                            activeArticle.isPinned
+                              ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                              : 'border-slate-300 dark:border-[#2B403C]'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                          {activeArticle.isPinned ? 'আনপিন' : 'পিন'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextFeatured = !activeArticle.isFeatured;
+                            await onUpdateNews(activeArticle.id, { isFeatured: nextFeatured });
+                            setActiveArticle({ ...activeArticle, isFeatured: nextFeatured });
+                          }}
+                          className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
+                            activeArticle.isFeatured
+                              ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                              : 'border-slate-300 dark:border-[#2B403C]'
+                          }`}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${activeArticle.isFeatured ? 'fill-current' : ''}`} />
+                          বিশেষ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onUpdateNews(activeArticle.id, { status: 'draft' });
+                            setActiveArticle(null);
+                          }}
+                          className="min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
+                        >
+                          আনপাবলিশ
+                        </button>
+                      </>
+                    )}
                     {confirmDeleteId === activeArticle.id ? (
                       <>
                         <button

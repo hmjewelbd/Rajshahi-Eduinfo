@@ -21,6 +21,7 @@ export interface LiveAdmissionPatch {
   feeLabel: string;
   officialUrl: string;
   officialDomain: string;
+  applyUrl?: string;
   portalNote?: string;
   highlights?: string[];
   admitCardNote?: string;
@@ -94,6 +95,7 @@ export interface MergedAdmissionCircular extends AdmissionCircular {
 
 function applyLivePatch(base: AdmissionCircular, p: LiveAdmissionPatch): AdmissionCircular {
   const safeUrl = sanitizeExternalUrl(p.officialUrl);
+  const safeApplyUrl = p.applyUrl ? sanitizeExternalUrl(p.applyUrl) : '';
   return {
     ...base,
     name: p.name || base.name,
@@ -107,6 +109,8 @@ function applyLivePatch(base: AdmissionCircular, p: LiveAdmissionPatch): Admissi
     feeLabel: p.feeLabel || base.feeLabel,
     officialUrl: safeUrl || base.officialUrl,
     officialDomain: safeUrl ? p.officialDomain || base.officialDomain : base.officialDomain,
+    applyUrl: safeApplyUrl || base.applyUrl || '',
+    applyDisabled: base.applyDisabled,
     portalNote: p.portalNote || base.portalNote,
     admitCardNote: p.admitCardNote || base.admitCardNote,
     highlights: p.highlights && p.highlights.length > 0 ? p.highlights : base.highlights,
@@ -118,6 +122,8 @@ function applyAdminOverride(
   ov: AdmissionOverrideDoc
 ): AdmissionCircular {
   const safeUrl = sanitizeExternalUrl(ov.officialUrl);
+  const hasExplicitApplyUrl = ov.applyUrl !== undefined;
+  const safeApplyUrl = ov.applyUrl ? sanitizeExternalUrl(ov.applyUrl) : '';
   return {
     ...base,
     shortCode: ov.shortCode || base.shortCode,
@@ -133,6 +139,8 @@ function applyAdminOverride(
     feeLabel: ov.feeLabel || base.feeLabel,
     officialUrl: safeUrl || base.officialUrl,
     officialDomain: safeUrl ? ov.officialDomain || base.officialDomain : base.officialDomain,
+    applyUrl: hasExplicitApplyUrl ? safeApplyUrl : base.applyUrl || '',
+    applyDisabled: ov.applyDisabled !== undefined ? Boolean(ov.applyDisabled) : base.applyDisabled,
     portalNote: ov.portalNote !== undefined ? ov.portalNote : base.portalNote,
     admitCardNote:
       ov.admitCardNote !== undefined ? ov.admitCardNote || undefined : base.admitCardNote,
@@ -215,6 +223,8 @@ export function mergeAdmissionCirculars(
       feeLabel: ov.feeLabel,
       officialUrl: safeUrl,
       officialDomain: ov.officialDomain,
+      applyUrl: ov.applyUrl ? sanitizeExternalUrl(ov.applyUrl) : '',
+      applyDisabled: Boolean(ov.applyDisabled),
       portalNote: ov.portalNote || '',
       admitCardNote: ov.admitCardNote || undefined,
       highlights:
@@ -265,6 +275,8 @@ export function mergeAdmissionCirculars(
       feeLabel: p.feeLabel,
       officialUrl: safeUrl,
       officialDomain: p.officialDomain,
+      applyUrl: p.applyUrl ? sanitizeExternalUrl(p.applyUrl) : '',
+      applyDisabled: false,
       portalNote: p.portalNote || 'অফিসিয়াল পোর্টাল থেকে প্রাপ্ত।',
       highlights: p.highlights || ['অফিসিয়াল সার্কুলার দেখে আবেদন করুন'],
       admitCardNote: p.admitCardNote,

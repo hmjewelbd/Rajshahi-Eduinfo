@@ -43,16 +43,12 @@ export interface DocxExportOptions {
   subjectCode?: string;
   showStudentLine: boolean;
   includeAnswerKey: boolean;
-  answerKeyNewPage: boolean;
+  answerKeyNewPage?: boolean;
   footerNote?: string;
 }
 
 const BANG_OPT = ['ক', 'খ', 'গ', 'ঘ'];
 const DEFAULT_ORDER: QuestionSectionType[] = ['creative', 'short', 'descriptive', 'diagram', 'mcq'];
-
-function mmToTwip(mm: number): number {
-  return Math.round(mm * 56.6929);
-}
 
 function getCorrectOptLabel(q: GeneratedQuestion): string {
   if (!Array.isArray(q.options) || q.options.length === 0) return q.answer;
@@ -91,12 +87,6 @@ function singleLineGap(halfPt: number) {
     after: 0,
     line: Math.round(halfPt * 12),
   };
-}
-
-function defaultSectionCols(sec: QuestionSectionType, fallback: 1 | 2): 1 | 2 {
-  if (sec === 'mcq') return 2;
-  if (sec === 'creative' || sec === 'descriptive' || sec === 'diagram') return 1;
-  return fallback;
 }
 
 function defaultSectionInstruction(
@@ -662,8 +652,8 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
 
   const font = runFont(fontFamily || 'Bornomala');
   const halfPt = Math.round(fontSizePt * 2);
-  // Strict 0.5 inch (720 twip) margin on all 4 sides for A4 (and clean A3 booklet)
-  const marginTwip = isA3Booklet ? mmToTwip(Math.min(opts.marginMm || 12.7, 12.7)) : 720;
+  // Exact 0.5 inch (720 twip) uniform margin on all 4 sides — single unified section, zero breaks
+  const marginTwip = 720;
   const pageSize = isA3Booklet
     ? { width: 23811, height: 16838 } // A3 landscape: 420mm × 297mm
     : { width: 11906, height: 16838 }; // A4 portrait: 210mm × 297mm

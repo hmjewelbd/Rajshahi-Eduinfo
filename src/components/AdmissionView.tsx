@@ -208,6 +208,8 @@ interface EditorDraft {
   examDateLabel: string;
   feeLabel: string;
   officialUrl: string;
+  applyUrl: string;
+  applyDisabled: boolean;
   portalNote: string;
   admitCardNote: string;
   highlightsText: string;
@@ -231,6 +233,8 @@ const EMPTY_DRAFT: EditorDraft = {
   examDateLabel: '',
   feeLabel: '',
   officialUrl: '',
+  applyUrl: '',
+  applyDisabled: false,
   portalNote: '',
   admitCardNote: '',
   highlightsText: '',
@@ -255,6 +259,8 @@ function draftFromItem(item: EnrichedCircular): EditorDraft {
     examDateLabel: item.examDateLabel,
     feeLabel: item.feeLabel,
     officialUrl: item.officialUrl,
+    applyUrl: item.applyUrl || '',
+    applyDisabled: Boolean(item.applyDisabled),
     portalNote: item.portalNote || '',
     admitCardNote: item.admitCardNote || '',
     highlightsText: (item.highlights || []).join('\n'),
@@ -467,6 +473,8 @@ export function AdmissionView({
         feeLabel: (existing?.feeLabel || item.feeLabel).slice(0, 120),
         officialUrl: safeUrl.slice(0, 500),
         officialDomain: safeDomain.slice(0, 140),
+        applyUrl: (existing?.applyUrl ?? item.applyUrl ?? '').slice(0, 500),
+        applyDisabled: Boolean(existing?.applyDisabled ?? item.applyDisabled),
         portalNote: (existing?.portalNote ?? item.portalNote ?? '').slice(0, 500),
         admitCardNote: (existing?.admitCardNote ?? item.admitCardNote ?? '').slice(0, 220),
         highlights: (existing?.highlights || item.highlights || [])
@@ -526,6 +534,17 @@ export function AdmissionView({
       return;
     }
 
+    const rawApplyUrl = editorDraft.applyUrl.trim();
+    let safeApplyUrl = '';
+    if (rawApplyUrl) {
+      const applyObj = extractSafeDomain(rawApplyUrl);
+      if (!applyObj) {
+        setEditorError('সরাসরি আবেদন লিংক সঠিক নয় (https:// সহ দিন অথবা ফাঁকা রাখুন)।');
+        return;
+      }
+      safeApplyUrl = applyObj.url.slice(0, 500);
+    }
+
     const highlights = editorDraft.highlightsText
       .split('\n')
       .map((l) => l.trim().slice(0, 95))
@@ -552,6 +571,8 @@ export function AdmissionView({
         feeLabel,
         officialUrl: domainObj.url.slice(0, 500),
         officialDomain: domainObj.domain.slice(0, 140),
+        applyUrl: safeApplyUrl,
+        applyDisabled: Boolean(editorDraft.applyDisabled),
         portalNote: editorDraft.portalNote.trim().slice(0, 500),
         admitCardNote: editorDraft.admitCardNote.trim().slice(0, 220),
         highlights,
@@ -767,7 +788,7 @@ export function AdmissionView({
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filtered.map((item) => {
-            const safeUrl = sanitizeExternalUrl(item.officialUrl);
+            const directApplyUrl = sanitizeExternalUrl(item.applyUrl);
             const isSaved = savedIds.includes(item.id);
             const isBusy = busyId === item.id;
             const hasOverride = Boolean(admissionOverrides[item.id]);
@@ -857,11 +878,15 @@ export function AdmissionView({
                   </div>
                 </div>
 
-                {/* Clean 1-Click Action Row */}
+                {/* Clean 1-Click Direct Apply Action Row */}
                 <div className="mt-auto flex items-center gap-2">
-                  {safeUrl && (
+                  {item.applyDisabled ? (
+                    <span className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-xs font-bold text-slate-500 dark:text-slate-400 inline-flex items-center justify-center">
+                      আবেদন বন্ধ
+                    </span>
+                  ) : directApplyUrl ? (
                     <a
-                      href={safeUrl}
+                      href={directApplyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
@@ -870,9 +895,25 @@ export function AdmissionView({
                           : 'bg-[#0F3D5E] hover:bg-[#135A7A] text-white'
                       }`}
                     >
-                      {item.status === 'open' ? 'আবেদন করুন' : 'পোর্টাল খুলুন'}
+                      আবেদন করুন
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
+                  ) : isAdmin && onSaveAdmissionOverride ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorError('');
+                        setEditorDraft(draftFromItem(item));
+                      }}
+                      className="flex-1 min-h-[40px] px-2.5 rounded-xl border border-dashed border-amber-500/80 text-amber-800 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      আবেদন লিংক যুক্ত করুন
+                    </button>
+                  ) : (
+                    <span className="flex-1 min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-xs font-semibold text-slate-500 dark:text-slate-400 inline-flex items-center justify-center">
+                      লিংক নেই
+                    </span>
                   )}
                   <button
                     type="button"
@@ -979,7 +1020,7 @@ export function AdmissionView({
         /* Chronological Timeline View */
         <div className="rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] divide-y divide-slate-100 dark:divide-[#1E2E2B] overflow-hidden">
           {timelineItems.map((item) => {
-            const safeUrl = sanitizeExternalUrl(item.officialUrl);
+            const directApplyUrl = sanitizeExternalUrl(item.applyUrl);
             const isBusy = busyId === item.id;
             return (
               <div
@@ -1054,16 +1095,24 @@ export function AdmissionView({
                   >
                     বিস্তারিত
                   </button>
-                  {safeUrl && (
+                  {item.applyDisabled ? (
+                    <span className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-slate-500 text-xs font-semibold inline-flex items-center">
+                      আবেদন বন্ধ
+                    </span>
+                  ) : directApplyUrl ? (
                     <a
-                      href={safeUrl}
+                      href={directApplyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[38px] px-3.5 rounded-xl bg-[#0F3D5E] hover:bg-[#135A7A] text-white text-xs font-bold inline-flex items-center gap-1"
                     >
-                      আবেদন
+                      আবেদন করুন
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
+                  ) : (
+                    <span className="min-h-[38px] px-3 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-slate-500 text-xs font-semibold inline-flex items-center">
+                      লিংক নেই
+                    </span>
                   )}
                 </div>
               </div>
@@ -1181,15 +1230,34 @@ export function AdmissionView({
               </ul>
 
               <div className="flex flex-wrap gap-2 pt-2">
+                {selected.applyDisabled ? (
+                  <span className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-slate-500 text-sm font-bold inline-flex items-center justify-center">
+                    আবেদন বন্ধ
+                  </span>
+                ) : sanitizeExternalUrl(selected.applyUrl) ? (
+                  <a
+                    href={sanitizeExternalUrl(selected.applyUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    সরাসরি আবেদন করুন
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                ) : (
+                  <span className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-100 dark:bg-[#192623] border border-slate-200 dark:border-[#2B403C] text-slate-500 text-xs font-bold inline-flex items-center justify-center">
+                    সরাসরি আবেদন লিংক নেই
+                  </span>
+                )}
                 {sanitizeExternalUrl(selected.officialUrl) && (
                   <a
                     href={sanitizeExternalUrl(selected.officialUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                    className="min-h-[44px] px-3.5 rounded-xl border border-[#0F3D5E]/40 dark:border-cyan-500/40 text-[#0F3D5E] dark:text-cyan-300 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-cyan-50/70 dark:hover:bg-cyan-950/30"
                   >
-                    মূল ওয়েবসাইটে আবেদন করুন
-                    <ExternalLink className="w-4 h-4" />
+                    অফিসিয়াল ওয়েবসাইট
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 )}
                 {buildCalendarUrl(selected) && (
@@ -1434,6 +1502,43 @@ export function AdmissionView({
                   onChange={(e) => setEditorDraft({ ...editorDraft, officialUrl: e.target.value })}
                   className={inputCls}
                 />
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/60 dark:bg-emerald-950/20 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-bold text-emerald-900 dark:text-emerald-200">
+                    সরাসরি আবেদন URL (ঐচ্ছিক — “আবেদন করুন” বাটনের জন্য)
+                  </label>
+                  {editorDraft.applyUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditorDraft({ ...editorDraft, applyUrl: '' })}
+                      className="text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:underline inline-flex items-center gap-1"
+                    >
+                      <X className="w-3 h-3" />
+                      লিংক মুছুন
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  maxLength={500}
+                  placeholder="https://admission.example.edu.bd (ফাঁকা রাখলে “লিংক নেই” দেখাবে)"
+                  value={editorDraft.applyUrl}
+                  onChange={(e) => setEditorDraft({ ...editorDraft, applyUrl: e.target.value })}
+                  className={inputCls}
+                />
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-800 dark:text-slate-200 pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={editorDraft.applyDisabled}
+                    onChange={(e) =>
+                      setEditorDraft({ ...editorDraft, applyDisabled: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-rose-600"
+                  />
+                  <span>আবেদন বাটন বন্ধ রাখুন (এখন “আবেদন বন্ধ” দেখাবে)</span>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

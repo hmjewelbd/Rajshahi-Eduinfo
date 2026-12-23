@@ -253,18 +253,44 @@ service cloud.firestore {
     function isValidNewsArticle(data) {
       return data.keys().hasAll(['title', 'category', 'source', 'excerpt', 'body', 'authorId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'title', 'category', 'source', 'publishedLabel',
-          'excerpt', 'body', 'externalUrl', 'authorId', 'createdAt', 'updatedAt'
+          'title', 'category', 'source', 'sourceDomain', 'publishedLabel', 'publishedAtMs',
+          'excerpt', 'body', 'externalUrl', 'status', 'isPinned', 'isFeatured',
+          'isAutoCollected', 'fingerprint', 'authorId', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 4 && data.title.size() <= 200
-        && data.category is string && data.category in ['admission', 'routine', 'result', 'scholarship', 'campus', 'notice']
+        && data.category is string && data.category in [
+          'admission', 'routine', 'result', 'institution', 'recruitment',
+          'scholarship', 'board', 'ministry', 'campus', 'notice'
+        ]
         && data.source is string && data.source.size() >= 2 && data.source.size() <= 100
+        && isOptionalString(data, 'sourceDomain', 120)
         && isOptionalString(data, 'publishedLabel', 60)
+        && isOptionalNumber(data, 'publishedAtMs', 0, 9999999999999)
         && data.excerpt is string && data.excerpt.size() >= 4 && data.excerpt.size() <= 400
         && data.body is string && data.body.size() >= 10 && data.body.size() <= 8000
         && isOptionalString(data, 'externalUrl', 500) && (!('externalUrl' in data) || isSafeUrl(data.externalUrl))
+        && (!('status' in data) || (data.status is string && data.status in ['published', 'pending', 'draft']))
+        && isOptionalBool(data, 'isPinned')
+        && isOptionalBool(data, 'isFeatured')
+        && isOptionalBool(data, 'isAutoCollected')
+        && isOptionalString(data, 'fingerprint', 220)
         && data.authorId is string && data.authorId.size() <= 128 && data.authorId.matches('^[a-zA-Z0-9_-]+$')
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: NewsConfig (Super Admin auto-collect scheduler settings)
+    function isValidNewsConfig(data) {
+      return data.keys().hasAll(['autoCollectEnabled', 'intervalHours', 'requireApproval', 'updatedAt'])
+        && data.keys().hasOnly([
+          'autoCollectEnabled', 'intervalHours', 'requireApproval',
+          'lastCollectedAt', 'lastCollectedCount', 'updatedAt'
+        ])
+        && data.autoCollectEnabled is bool
+        && data.intervalHours is number && data.intervalHours in [6, 12, 24]
+        && data.requireApproval is bool
+        && isOptionalString(data, 'lastCollectedAt', 60)
+        && isOptionalNumber(data, 'lastCollectedCount', 0, 500)
         && data.updatedAt is timestamp;
     }
 
@@ -374,7 +400,8 @@ service cloud.firestore {
           'isCustom', 'isHidden', 'shortCode', 'name', 'nameEn', 'category',
           'session', 'applyStart', 'applyEnd', 'applyWindowLabel',
           'examDate', 'examDateLabel', 'feeLabel',
-          'officialUrl', 'officialDomain', 'portalNote', 'admitCardNote',
+          'officialUrl', 'officialDomain', 'applyUrl', 'applyDisabled',
+          'portalNote', 'admitCardNote',
           'highlights', 'isRajshahi', 'accentColor', 'editedAtMs',
           'createdAt', 'updatedAt'
         ])
@@ -393,6 +420,8 @@ service cloud.firestore {
         && data.feeLabel is string && data.feeLabel.size() <= 120
         && data.officialUrl is string && data.officialUrl.size() <= 500 && isSafeUrl(data.officialUrl)
         && data.officialDomain is string && data.officialDomain.size() <= 140
+        && isOptionalString(data, 'applyUrl', 500) && (!('applyUrl' in data) || isSafeUrl(data.applyUrl))
+        && isOptionalBool(data, 'applyDisabled')
         && isOptionalString(data, 'portalNote', 500)
         && isOptionalString(data, 'admitCardNote', 220)
         && isOptionalStringList(data, 'highlights', 8)
@@ -573,7 +602,8 @@ service cloud.firestore {
         && (
           (settingId == 'payment' && isValidPaymentSettings(incoming())) ||
           (settingId == 'site' && isValidSiteSettings(incoming())) ||
-          (settingId == 'sampleOverrides' && isValidSampleOverrides(incoming()))
+          (settingId == 'sampleOverrides' && isValidSampleOverrides(incoming())) ||
+          (settingId == 'newsConfig' && isValidNewsConfig(incoming()))
         )
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);
@@ -629,30 +659,28 @@ service cloud.firestore {
         && (existing().uploaderId == request.auth.uid || isAdmin());
     }
 
-    // Public education news portal
+    // Public education news portal (writes strictly locked to Super Admin)
     match /news/{newsId} {
       allow get: if isValidId(newsId);
       allow list: if true;
-      allow create: if isVerifiedUser()
+      allow create: if isAdmin()
         && isValidId(newsId)
         && isValidNewsArticle(incoming())
         && incoming().authorId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isAdmin()
         && isValidId(newsId)
         && isValidNewsArticle(incoming())
-        && (existing().authorId == request.auth.uid || isAdmin())
         && incoming().authorId == existing().authorId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'category', 'source', 'publishedLabel',
-          'excerpt', 'body', 'externalUrl', 'updatedAt'
+          'title', 'category', 'source', 'sourceDomain', 'publishedLabel', 'publishedAtMs',
+          'excerpt', 'body', 'externalUrl', 'status', 'isPinned', 'isFeatured',
+          'isAutoCollected', 'fingerprint', 'updatedAt'
         ]);
-      allow delete: if isVerifiedUser()
-        && isValidId(newsId)
-        && (existing().authorId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin() && isValidId(newsId);
     }
 
     // Private saved generated exam question papers per user

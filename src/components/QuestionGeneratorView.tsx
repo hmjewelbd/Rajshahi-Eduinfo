@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   BookmarkCheck,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Columns2,
@@ -17,12 +16,9 @@ import {
   Loader2,
   Minimize2,
   PencilLine,
-  Play,
   Plus,
   Printer,
-  RotateCcw,
   Rows3,
-  Scissors,
   Shuffle,
   Sparkles,
   Trash2,
@@ -273,7 +269,7 @@ function estimateA4Pages(paper: QuestionPaper, fontSizePt: number, marginMm: num
   const multi = paper.questions.filter((q) => q.type === 'mcq' && q.mcqSubType === 'multi').length;
   const ctx = paper.questions.filter((q) => q.type === 'mcq' && q.mcqSubType === 'context').length;
 
-  const fontScale = (fontSizePt / 9) * (1 + (marginMm - 7) * 0.02);
+  const fontScale = (fontSizePt / 9) * (1 + (marginMm - 12.7) * 0.02);
   const headerUnits = 0.16 * fontScale;
   const writtenUnits = (cq * 0.25 + desc * 0.18 + sh * 0.055 + dg * 0.24) * fontScale;
   const mcqUnits = (mcq * 0.03 + multi * 0.018 + ctx * 0.012) * fontScale + (mcq > 0 ? 0.04 : 0);
@@ -281,9 +277,6 @@ function estimateA4Pages(paper: QuestionPaper, fontSizePt: number, marginMm: num
   if (layoutMode === 'a3_booklet') {
     // 1 A3 landscape sheet = 2 A4-sized panels side by side
     return Math.max(1, Math.ceil((headerUnits + writtenUnits + mcqUnits) / 2));
-  }
-  if (paper.pageBreakBeforeSection && writtenUnits > 0.08 && mcqUnits > 0.05 && layoutMode.includes('2p')) {
-    return Math.max(1, Math.ceil(headerUnits + writtenUnits)) + Math.max(1, Math.ceil(mcqUnits));
   }
   return Math.max(1, Math.ceil(headerUnits + writtenUnits + mcqUnits));
 }
@@ -406,14 +399,13 @@ export function QuestionGeneratorView({
   const [fullMarksOverride, setFullMarksOverride] = useState('');
   const [sectionOrder, setSectionOrder] = useState<QuestionSectionType[]>(DEFAULT_SECTION_ORDER);
   const [includeAnswerKey, setIncludeAnswerKey] = useState(true);
-  const [answerKeyNewPage, setAnswerKeyNewPage] = useState(false);
 
   // 5 Paper Size & Column Layouts (including A3 Booklet)
   const [layoutMode, setLayoutMode] = useState<PaperLayoutMode>('a4_2p_2col');
   const [columnLayout, setColumnLayout] = useState<1 | 2>(2);
   const [fontFamily, setFontFamily] = useState<FontChoice>('Bornomala');
   const [fontSizePt, setFontSizePt] = useState(9);
-  const [marginMm, setMarginMm] = useState(7);
+  const [marginMm, setMarginMm] = useState(12.7);
   const [setCode, setSetCode] = useState<(typeof SET_OPTIONS)[number]>('ক');
   const [showStudentLine, setShowStudentLine] = useState(true);
   const [footerNote, setFooterNote] = useState('');
@@ -434,11 +426,6 @@ export function QuestionGeneratorView({
   // Smart Download Menus
   const [openMenu, setOpenMenu] = useState<'pdf' | 'docx' | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
-
-  // Interactive Quiz mode
-  const [quizMode, setQuizMode] = useState(false);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string>>({});
-  const [quizSubmitted, setQuizSubmitted] = useState(false);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -557,28 +544,22 @@ export function QuestionGeneratorView({
     setColumnLayout(meta.columns);
     if (mode === 'a3_booklet') {
       setFontSizePt(9.5);
-      setMarginMm(8);
     } else if (mode === 'a4_1p_1col') {
       setFontSizePt(9.5);
-      setMarginMm(8);
     } else if (mode === 'a4_1p_2col') {
       setFontSizePt(8.5);
-      setMarginMm(6);
     } else if (mode === 'a4_2p_1col') {
       setFontSizePt(9.5);
-      setMarginMm(8);
     } else {
       setFontSizePt(9);
-      setMarginMm(7);
     }
+    // Keep exact 0.5 inch (12.7mm) margin across A4 and A3 Booklet
+    setMarginMm(12.7);
     if (paper) {
       commitPaperUpdate({
         ...paper,
         layoutMode: mode,
-        pageBreakBeforeSection:
-          meta.pages === 2 && paper.questions.some((q) => q.type !== 'mcq') && paper.questions.some((q) => q.type === 'mcq')
-            ? 'mcq'
-            : '',
+        pageBreakBeforeSection: '',
       });
     }
   }
@@ -691,30 +672,24 @@ export function QuestionGeneratorView({
     const marks = target.totalMarks || target.questions.reduce((s, q) => s + (q.marks || 1), 0);
     if (mode === 'a3_booklet') {
       setFontSizePt(target.questions.length >= 60 ? 8.5 : 9.5);
-      setMarginMm(8);
     } else if (marks >= 80) {
       setFontSizePt(8.5);
-      setMarginMm(6);
     } else if (target.paperType === 'creative' || target.paperType === 'descriptive') {
       setFontSizePt(9.5);
-      setMarginMm(8);
     } else if (target.questions.length >= 25) {
       setFontSizePt(8.5);
-      setMarginMm(6);
     } else {
       setFontSizePt(9);
-      setMarginMm(7);
     }
+    setMarginMm(12.7);
     setShowAnswers(false);
   }
 
   function handleFitTwoPages() {
     if (!paper) return;
     const isA3 = layoutMode === 'a3_booklet';
-    const hasWritten = paper.questions.some((q) => q.type !== 'mcq');
-    const hasMcq = paper.questions.some((q) => q.type === 'mcq');
     setFontSizePt(paper.questions.length > 35 ? 8.5 : 9);
-    setMarginMm(isA3 ? 8 : 6);
+    setMarginMm(12.7);
     setShowAnswers(false);
     commitPaperUpdate({
       ...paper,
@@ -729,12 +704,12 @@ export function QuestionGeneratorView({
         },
         mcq: { ...(paper.sectionMeta?.mcq || {}), columns: 2 },
       },
-      pageBreakBeforeSection: !isA3 && hasWritten && hasMcq ? 'mcq' : '',
+      pageBreakBeforeSection: '',
     });
     setStatusMsg(
       isA3
         ? 'A3 বুকলেট ২ প্যানেল লেআউটে প্রশ্নপত্র সাজানো হয়েছে।'
-        : 'পরিপাটি দুই-পৃষ্ঠা প্রিন্ট লেআউট প্রয়োগ করা হয়েছে।'
+        : 'পরিপাটি প্রিন্ট লেআউট (০.৫ ইঞ্চি মার্জিন, কোনো সেকশন ব্রেক ছাড়া) প্রয়োগ করা হয়েছে।'
     );
   }
 
@@ -963,10 +938,7 @@ export function QuestionGeneratorView({
     }
     setError('');
     setSavedNotice(false);
-    setQuizMode(false);
     setEditMode(false);
-    setQuizSubmitted(false);
-    setSelectedAnswers({});
     setShowAnswers(false);
     setUndoStack([]);
     buildAndApplyLocalPaper();
@@ -1007,10 +979,7 @@ export function QuestionGeneratorView({
 
     setError('');
     setSavedNotice(false);
-    setQuizMode(false);
     setEditMode(false);
-    setQuizSubmitted(false);
-    setSelectedAnswers({});
     setShowAnswers(false);
     setUndoStack([]);
     setGenerating(true);
@@ -1020,9 +989,26 @@ export function QuestionGeneratorView({
     const timeoutId = window.setTimeout(() => controller.abort(), 35000);
 
     try {
+      let idToken = '';
+      if (user) {
+        try {
+          idToken = await user.getIdToken();
+        } catch {
+          idToken = '';
+        }
+      }
+      if (!idToken) {
+        setError('প্রশ্নপত্র তৈরি করতে পুনরায় লগইন করুন।');
+        onRequireLogin();
+        return;
+      }
+
       const res = await fetch(`${apiBase}/api/generate-questions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           institutionHeader: institutionHeader.trim(),
@@ -1056,6 +1042,31 @@ export function QuestionGeneratorView({
         }),
       });
       const contentType = res.headers.get('content-type') || '';
+      if (res.status === 401 || res.status === 403) {
+        let serverCode = '';
+        let serverError = '';
+        if (contentType.includes('application/json')) {
+          try {
+            const errBody = (await res.json()) as { code?: string; error?: string };
+            serverCode = errBody.code || '';
+            serverError = errBody.error || '';
+          } catch {
+            // ignore parse error
+          }
+        }
+        if (res.status === 401 || serverCode === 'auth_required') {
+          setError(serverError || 'প্রশ্নপত্র তৈরি করতে আগে লগইন করুন।');
+          onRequireLogin();
+          return;
+        }
+        if (serverCode === 'pro_required') {
+          setError(serverError || 'প্রশ্নপত্র জেনারেটর শুধুমাত্র প্রো সদস্যদের জন্য।');
+          onOpenPayment?.();
+          return;
+        }
+        setError(serverError || 'নিরাপত্তা যাচাই সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
+        return;
+      }
       if (!contentType.includes('application/json') || !res.ok) {
         buildAndApplyLocalPaper(
           'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
@@ -1072,8 +1083,6 @@ export function QuestionGeneratorView({
       }
       const ord = rawPaper.sectionOrder?.length ? rawPaper.sectionOrder : sectionOrder;
       const renumbered = renumberPaperQuestions(rawPaper.questions, ord);
-      const hasWritten = renumbered.some((q) => q.type !== 'mcq');
-      const hasMcq = renumbered.some((q) => q.type === 'mcq');
       const nextPaper: QuestionPaper = {
         ...rawPaper,
         questions: renumbered,
@@ -1087,12 +1096,11 @@ export function QuestionGeneratorView({
         layoutMode,
         sectionOrder: ord,
         fullMarksOverride: fullMarksOverrideNum ?? rawPaper.fullMarksOverride,
-        pageBreakBeforeSection:
-          layoutMode.includes('2p') && hasWritten && hasMcq ? 'mcq' : '',
+        pageBreakBeforeSection: '',
       };
       setPaper(nextPaper);
       applySmartLayoutDefaults(nextPaper);
-      setStatusMsg('Google Gemini দিয়ে আপনার চাহিদা অনুযায়ী প্রশ্নপত্র তৈরি হয়েছে!');
+      setStatusMsg('আপনার চাহিদা অনুযায়ী প্রশ্নপত্র তৈরি হয়েছে!');
     } catch {
       buildAndApplyLocalPaper(
         'প্রশ্নপত্র সফলভাবে তৈরি ও বিভাগভিত্তিক সাজানো হয়েছে! প্রয়োজনে “সম্পূর্ণ এডিট” দিয়ে পরিবর্তন করুন।'
@@ -1179,7 +1187,6 @@ export function QuestionGeneratorView({
         subjectCode: subjectCode.trim() || undefined,
         showStudentLine,
         includeAnswerKey: withAnswers,
-        answerKeyNewPage,
         footerNote: footerNote.trim() || undefined,
       });
       const layoutShort = PAPER_LAYOUT_OPTIONS.find((l) => l.id === layoutMode)?.shortLabel || 'A4';
@@ -1358,12 +1365,6 @@ export function QuestionGeneratorView({
     });
   }
 
-  function togglePageBreakBefore(sec: QuestionSectionType) {
-    if (!paper) return;
-    const next = paper.pageBreakBeforeSection === sec ? '' : sec;
-    commitPaperUpdate({ ...paper, pageBreakBeforeSection: next });
-  }
-
   const activeSections = useMemo(() => {
     if (!paper) return [];
     const ord = [...(paper.sectionOrder?.length ? paper.sectionOrder : DEFAULT_SECTION_ORDER)];
@@ -1410,11 +1411,6 @@ export function QuestionGeneratorView({
 
   const isA3Booklet = layoutMode === 'a3_booklet';
   const activeLayoutMeta = PAPER_LAYOUT_OPTIONS.find((l) => l.id === layoutMode) || PAPER_LAYOUT_OPTIONS[3];
-
-  const quizScore = mcqQuestions.reduce((acc, q) => {
-    const picked = selectedAnswers[q.number];
-    return acc + (picked && picked.trim() === q.answer.trim() ? 1 : 0);
-  }, 0);
 
   const fontClass =
     fontFamily === 'Bornomala'
@@ -1876,10 +1872,10 @@ export function QuestionGeneratorView({
               </div>
             </div>
 
-            {/* Freeform Custom Requirement → Google Gemini Server */}
+            {/* Freeform Custom Requirement */}
             <div>
               <label className="block text-[11px] font-semibold mb-1">
-                কাস্টম প্রশ্নের চাহিদা (ঐচ্ছিক · Google Gemini)
+                কাস্টম প্রশ্নের চাহিদা (ঐচ্ছিক)
               </label>
               <textarea
                 rows={2}
@@ -2396,15 +2392,6 @@ export function QuestionGeneratorView({
                       />
                       উত্তরমালা সংযুক্ত
                     </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={answerKeyNewPage}
-                        onChange={(e) => setAnswerKeyNewPage(e.target.checked)}
-                        className="rounded accent-blue-700"
-                      />
-                      উত্তর আলাদা পৃষ্ঠায়
-                    </label>
                   </div>
                 </div>
               )}
@@ -2445,7 +2432,7 @@ export function QuestionGeneratorView({
               ) : hasProAccess ? (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  AI দিয়ে প্রশ্নপত্র তৈরি করুন
+                  প্রশ্নপত্র তৈরি করুন
                 </>
               ) : (
                 <>
@@ -2491,11 +2478,8 @@ export function QuestionGeneratorView({
               if (sp.setCode) setSetCode(sp.setCode as (typeof SET_OPTIONS)[number]);
               if (sp.footerNote) setFooterNote(sp.footerNote);
               applySmartLayoutDefaults(sp);
-              setQuizMode(false);
               setEditMode(false);
               setUndoStack([]);
-              setQuizSubmitted(false);
-              setSelectedAnswers({});
               setStatusMsg(`“${sp.title}” লোড করা হয়েছে।`);
             }}
             onDeletePaper={handleDeleteAnyPaper}
@@ -2647,34 +2631,30 @@ export function QuestionGeneratorView({
                   )}
                 </div>
 
-                {!quizMode && (
-                  <button
-                    type="button"
-                    onClick={handleFitTwoPages}
-                    title="প্রশ্নপত্রটি পরিপাটিভাবে A4 দুই পৃষ্ঠায় সাজান"
-                    className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-600/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
-                  >
-                    <Minimize2 className="w-3.5 h-3.5" />
-                    ২ পৃষ্ঠায় ফিট
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleFitTwoPages}
+                  title="প্রশ্নপত্রটি পরিপাটিভাবে সাজান (০.৫ ইঞ্চি মার্জিন)"
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-emerald-600/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  স্মার্ট ফিট
+                </button>
 
-                {!quizMode && (
-                  <button
-                    type="button"
-                    onClick={() => setEditMode((v) => !v)}
-                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-                      editMode
-                        ? 'border-amber-600 bg-amber-600 text-white'
-                        : 'border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
-                    }`}
-                  >
-                    <PencilLine className="w-3.5 h-3.5" />
-                    {editMode ? 'এডিট শেষ' : 'সম্পূর্ণ এডিট'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setEditMode((v) => !v)}
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                    editMode
+                      ? 'border-amber-600 bg-amber-600 text-white'
+                      : 'border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
+                  }`}
+                >
+                  <PencilLine className="w-3.5 h-3.5" />
+                  {editMode ? 'এডিট শেষ' : 'সম্পূর্ণ এডিট'}
+                </button>
 
-                {undoStack.length > 0 && !quizMode && (
+                {undoStack.length > 0 && (
                   <button
                     type="button"
                     onClick={handleUndo}
@@ -2696,7 +2676,7 @@ export function QuestionGeneratorView({
                   {savedNotice ? 'সেভ হয়েছে!' : saving ? 'সেভ হচ্ছে...' : 'ফোল্ডারে সেভ'}
                 </button>
 
-                {!quizMode && mcqQuestions.length > 1 && (
+                {mcqQuestions.length > 1 && (
                   <button
                     type="button"
                     onClick={handleShuffleSet}
@@ -2708,40 +2688,17 @@ export function QuestionGeneratorView({
                   </button>
                 )}
 
-                {!quizMode && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAnswers((v) => !v)}
-                    className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] text-xs font-semibold inline-flex items-center gap-1 hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
-                  >
-                    {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    {showAnswers ? 'উত্তর লুকান' : 'উত্তর দেখুন'}
-                  </button>
-                )}
-
-                {mcqQuestions.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuizMode((v) => !v);
-                      setEditMode(false);
-                      setQuizSubmitted(false);
-                      setSelectedAnswers({});
-                    }}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
-                      quizMode
-                        ? 'bg-amber-600 text-white border-amber-600'
-                        : 'border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
-                    }`}
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    {quizMode ? 'A4 প্রিভিউ' : 'কুইজ'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAnswers((v) => !v)}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] text-xs font-semibold inline-flex items-center gap-1 hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
+                >
+                  {showAnswers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showAnswers ? 'উত্তর লুকান' : 'উত্তর দেখুন'}
+                </button>
               </div>
 
               {/* A4 Typography & Live Page Fit Status Bar */}
-              {!quizMode && (
                 <div className="no-print rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3.5 py-2.5 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     <select
@@ -2777,17 +2734,12 @@ export function QuestionGeneratorView({
                       </button>
                     </div>
 
-                    <select
-                      aria-label="মার্জিন"
-                      value={marginMm}
-                      onChange={(e) => setMarginMm(Number(e.target.value))}
-                      className="min-h-[34px] rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-2 font-semibold"
+                    <span
+                      title="A4 ও A3 পেপারে চারপাশে ০.৫ ইঞ্চি (১২.৭mm) স্ট্যান্ডার্ড মার্জিন"
+                      className="min-h-[34px] inline-flex items-center rounded-lg border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-2.5 font-semibold text-slate-700 dark:text-slate-200 tabular-nums"
                     >
-                      <option value={6}>মার্জিন: ৬mm (অতি-ঘন)</option>
-                      <option value={7}>মার্জিন: ৭mm (২-পৃষ্ঠা আদর্শ)</option>
-                      <option value={9}>মার্জিন: ৯mm (বোর্ড)</option>
-                      <option value={12}>মার্জিন: ১২mm (চওড়া)</option>
-                    </select>
+                      মার্জিন: ০.৫ ইঞ্চি
+                    </span>
 
                     <select
                       aria-label="সেট কোড"
@@ -2854,114 +2806,8 @@ export function QuestionGeneratorView({
                     </span>
                   </div>
                 </div>
-              )}
 
-              {/* Quiz Mode View */}
-              {quizMode ? (
-                <div className="no-print rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-5 md:p-7 space-y-5">
-                  <div className="text-center border-b border-slate-200 dark:border-[#223330] pb-4 space-y-1">
-                    {paper.institutionHeader && (
-                      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                        {paper.institutionHeader}
-                      </p>
-                    )}
-                    <h3 className="text-xl font-bold">{paper.title}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      শ্রেণি: {paper.classLevel} · বিষয়: {paper.subject} · মোট MCQ: {toBengaliDigits(mcqQuestions.length)}টি
-                    </p>
-                  </div>
-
-                  {quizSubmitted && (
-                    <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <CheckCircle2 className="w-7 h-7 text-blue-700 dark:text-blue-300 shrink-0" />
-                        <p className="font-bold text-base text-blue-900 dark:text-blue-100 tabular-nums">
-                          আপনার স্কোর: {toBengaliDigits(quizScore)} / {toBengaliDigits(mcqQuestions.length)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedAnswers({});
-                          setQuizSubmitted(false);
-                        }}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        আবার দিন
-                      </button>
-                    </div>
-                  )}
-
-                  <ol className="space-y-5">
-                    {mcqQuestions.map((q, idx) => {
-                      const userPick = selectedAnswers[q.number];
-                      return (
-                        <li key={q.number} className="space-y-2.5 text-sm">
-                          {q.stem && (
-                            <p className="text-xs bg-slate-50 dark:bg-[#0F1817] border border-slate-200 dark:border-[#223330] rounded-xl p-3 whitespace-pre-line">
-                              {q.stem}
-                            </p>
-                          )}
-                          <p className="font-semibold text-base leading-relaxed whitespace-pre-line">
-                            {toBengaliDigits(idx + 1)}। {q.question}
-                          </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-2">
-                            {q.options?.map((opt, optIdx) => {
-                              const picked = userPick === opt;
-                              const isCorrect = opt.trim() === q.answer.trim();
-                              let style =
-                                'border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0F1817]';
-                              if (quizSubmitted) {
-                                if (isCorrect) {
-                                  style =
-                                    'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold';
-                                } else if (picked && !isCorrect) {
-                                  style =
-                                    'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200';
-                                }
-                              } else if (picked) {
-                                style =
-                                  'border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100 font-semibold';
-                              }
-                              return (
-                                <button
-                                  key={`${q.number}-${optIdx}`}
-                                  type="button"
-                                  disabled={quizSubmitted}
-                                  onClick={() =>
-                                    setSelectedAnswers((prev) => ({
-                                      ...prev,
-                                      [q.number]: opt,
-                                    }))
-                                  }
-                                  className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-left text-sm transition-colors ${style}`}
-                                >
-                                  <span className="font-semibold mr-2">({BANG_OPT[optIdx] || optIdx + 1})</span>
-                                  {opt}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ol>
-
-                  {!quizSubmitted && (
-                    <div className="pt-4 border-t border-slate-200 dark:border-[#223330] flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setQuizSubmitted(true)}
-                        className="min-h-[46px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-600 hover:from-blue-800 hover:to-indigo-700 text-white text-sm font-bold"
-                      >
-                        পরীক্ষা জমা দিন
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Minimal Authentic White Exam Sheet Preview & Print (Zero Unnecessary Boxes, Line Gap 0,0,1) */
+              {/* Minimal Authentic White Exam Sheet Preview & Print (Zero Unnecessary Boxes, Line Gap 0,0,1) */}
                 <div
                   style={paperStyle}
                   className={`board-paper print-paper ${fontClass} ${
@@ -3124,24 +2970,12 @@ export function QuestionGeneratorView({
                       meta?.sectionMarks
                     );
                     const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
-                    const hasPageBreak =
-                      !isA3Booklet &&
-                      layoutMode.includes('2p') &&
-                      sIdx > 0 &&
-                      paper.pageBreakBeforeSection === sec.type;
 
                     return (
                       <div
                         key={sec.type}
-                        className={hasPageBreak ? 'board-page-break' : sIdx > 0 ? 'mt-2' : ''}
+                        className={sIdx > 0 ? 'mt-2' : ''}
                       >
-                        {hasPageBreak && (
-                          <div className="board-sheet-divider no-print">
-                            <span className="bg-blue-700 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full -top-2.5 relative">
-                              A4 পৃষ্ঠা ২ শুরু
-                            </span>
-                          </div>
-                        )}
 
                         {(activeSections.length > 1 || editMode) && (
                           <div className="board-section-heading">
@@ -3230,21 +3064,6 @@ export function QuestionGeneratorView({
                                         {toBengaliDigits(secCols)} কলাম
                                       </button>
                                     )}
-                                    {sIdx > 0 && !isA3Booklet && (
-                                      <button
-                                        type="button"
-                                        onClick={() => togglePageBreakBefore(sec.type)}
-                                        title="এই বিভাগ নতুন পৃষ্ঠা থেকে শুরু করুন"
-                                        className={`px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-0.5 ${
-                                          hasPageBreak
-                                            ? 'bg-blue-700 text-white border-blue-700'
-                                            : 'bg-white border-slate-300 text-slate-700'
-                                        }`}
-                                      >
-                                        <Scissors className="w-3 h-3" />
-                                        পেজ ব্রেক
-                                      </button>
-                                    )}
                                     <button
                                       type="button"
                                       onClick={() => addQuestionToSection(sec.type)}
@@ -3321,17 +3140,11 @@ export function QuestionGeneratorView({
                     </div>
                   )}
 
-                  {/* Clean Inline Answer Key — Zero Boxes (matching attached PDFs!) */}
+                  {/* Clean Inline Answer Key — Zero Boxes, Zero Section Breaks */}
                   {!forceStudentPrint &&
-                    (showAnswers || (includeAnswerKey && answerKeyNewPage)) &&
+                    showAnswers &&
                     mcqQuestions.length > 0 && (
-                      <div
-                        className={`board-answer-key ${
-                          answerKeyNewPage && !isA3Booklet && !layoutMode.includes('1p')
-                            ? 'board-page-break pt-2'
-                            : 'mt-2.5 pt-1 border-t border-black'
-                        } text-[0.9em] text-black`}
-                      >
+                      <div className="board-answer-key mt-2.5 pt-1 border-t border-black text-[0.9em] text-black">
                         <p className="tabular-nums">
                           <span className="font-bold">
                             উত্তর{setCode ? ` (সেট: ${setCode})` : ''}:{' '}
@@ -3350,7 +3163,6 @@ export function QuestionGeneratorView({
                     </div>
                   )}
                 </div>
-              )}
             </>
           )}
         </div>

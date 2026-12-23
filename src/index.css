@@ -441,9 +441,7 @@
   }
 
   .board-page-break {
-    break-before: page !important;
-    page-break-before: always !important;
-    margin-top: 0 !important;
-    padding-top: 0 !important;
+    break-before: auto !important;
+    page-break-before: auto !important;
   }
 }

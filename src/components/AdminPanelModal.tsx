@@ -14,6 +14,7 @@ import {
   MapPin,
   MessageCircle,
   MessageSquareText,
+  Newspaper,
   Plus,
   RotateCcw,
   Settings,
@@ -30,6 +31,7 @@ import {
   DEFAULT_HERO_SUBTITLE,
   DEFAULT_HERO_TITLE,
   DEFAULT_MENU_LABELS,
+  DEFAULT_NEWS_CONFIG,
   normalizeCustomAreas,
   PAYMENT_METHOD_LABELS,
   PLAN_LABELS,
@@ -41,6 +43,8 @@ import {
   type AppTab,
   type EditRequest,
   type Institution,
+  type NewsArticle,
+  type NewsConfig,
   type PaymentRequest,
   type PaymentSettings,
   type SampleCategoryKey,
@@ -62,8 +66,10 @@ import {
   mergeAdmissionCirculars,
 } from '../utils/admissionMerge';
 import { compressImageToDataUrl } from '../utils/imageCompress';
+import { AdminNewsSection, type NewsCollectResult } from './AdminNewsSection';
+import type { NewNewsInput } from './NewsView';
 
-export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'samples' | 'settings' | 'site';
+export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'news' | 'samples' | 'settings' | 'site';
 
 interface Props {
   initialTab?: AdminTab;
@@ -72,6 +78,13 @@ interface Props {
   payments: PaymentRequest[];
   paymentSettings: PaymentSettings;
   siteSettings: SiteSettings;
+  newsArticles?: NewsArticle[];
+  newsConfig?: NewsConfig;
+  onAddNews?: (data: NewNewsInput) => Promise<void>;
+  onUpdateNews?: (id: string, patch: Partial<NewNewsInput>) => Promise<void>;
+  onDeleteNews?: (id: string) => Promise<void>;
+  onSaveNewsConfig?: (config: NewsConfig) => Promise<void>;
+  onCollectLatestNews?: () => Promise<NewsCollectResult>;
   onClose: () => void;
   onApproveInstitution: (inst: Institution) => Promise<void>;
   onRejectInstitution: (inst: Institution) => Promise<void>;
@@ -105,6 +118,13 @@ export function AdminPanelModal({
   payments,
   paymentSettings,
   siteSettings,
+  newsArticles = [],
+  newsConfig = DEFAULT_NEWS_CONFIG,
+  onAddNews,
+  onUpdateNews,
+  onDeleteNews,
+  onSaveNewsConfig,
+  onCollectLatestNews,
   onClose,
   onApproveInstitution,
   onRejectInstitution,
@@ -226,12 +246,15 @@ export function AdminPanelModal({
   );
   const hiddenAdmissionsCount = mergedAdmissions.filter((x) => x.isHidden).length;
 
+  const pendingNewsCount = newsArticles.filter((a) => !a.isSample && a.status === 'pending').length;
+
   const tabs: { id: AdminTab; label: string; count?: number }[] = [
     { id: 'pending', label: 'আবেদন', count: pendingInstitutions.length },
     { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
     { id: 'payments', label: 'পেমেন্ট যাচাই', count: pendingPayments.length },
     { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
     { id: 'admissions', label: 'ভর্তি তথ্য', count: mergedAdmissions.length },
+    { id: 'news', label: 'সংবাদ', count: pendingNewsCount > 0 ? pendingNewsCount : undefined },
     { id: 'samples', label: 'নমুনা তথ্য' },
     { id: 'settings', label: 'পেমেন্ট সেটিংস' },
     { id: 'site', label: 'সাইট ও ফুটার' },
@@ -285,6 +308,7 @@ export function AdminPanelModal({
               }`}
             >
               {t.id === 'admissions' && <GraduationCap className="w-3.5 h-3.5" />}
+              {t.id === 'news' && <Newspaper className="w-3.5 h-3.5" />}
               {t.id === 'samples' && <Database className="w-3.5 h-3.5" />}
               {t.id === 'settings' && <Settings className="w-3.5 h-3.5" />}
               {t.id === 'site' && <Globe className="w-3.5 h-3.5" />}
@@ -1419,6 +1443,19 @@ export function AdminPanelModal({
                 })}
               </div>
             </div>
+          )}
+
+          {/* Smart Rajshahi Education News Dashboard */}
+          {tab === 'news' && onAddNews && onUpdateNews && onDeleteNews && onSaveNewsConfig && onCollectLatestNews && (
+            <AdminNewsSection
+              articles={newsArticles}
+              newsConfig={newsConfig}
+              onAddNews={onAddNews}
+              onUpdateNews={onUpdateNews}
+              onDeleteNews={onDeleteNews}
+              onSaveNewsConfig={onSaveNewsConfig}
+              onCollectLatestNews={onCollectLatestNews}
+            />
           )}
         </div>
       </div>

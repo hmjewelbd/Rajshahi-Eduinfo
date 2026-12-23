@@ -63,8 +63,10 @@ import {
   buildWhatsAppUrl,
   CATEGORY_LABELS,
   CATEGORY_LIST,
+  computeNewsFingerprint,
   DEFAULT_HERO_SUBTITLE,
   DEFAULT_HERO_TITLE,
+  DEFAULT_NEWS_CONFIG,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SITE_SETTINGS,
   EMPTY_SAMPLE_OVERRIDES,
@@ -85,6 +87,7 @@ import {
   type Institution,
   type InstitutionCategory,
   type NewsArticle,
+  type NewsConfig,
   type OfferItem,
   type PaymentMethod,
   type PaymentRequest,
@@ -100,6 +103,7 @@ import {
   type UserProfileData,
   type UserSubscription,
 } from './types';
+import type { NewsCollectResult } from './components/AdminNewsSection';
 import {
   getInstitutionImage,
   IMAGE_ASSETS,
@@ -684,6 +688,7 @@ export default function App() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
     normalizeSiteSettings(initialCache?.siteSettings)
   );
+  const [newsConfig, setNewsConfig] = useState<NewsConfig>(DEFAULT_NEWS_CONFIG);
   const [sampleOverrides, setSampleOverrides] = useState<SampleOverrides>(() => {
     if (initialCache?.sampleOverrides) return initialCache.sampleOverrides;
     try {
@@ -1168,6 +1173,7 @@ export default function App() {
           siteSettingsSnap,
           sampleOverridesSnap,
           admissionsSnap,
+          newsConfigSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
@@ -1178,6 +1184,7 @@ export default function App() {
           getDoc(doc(db, 'settings', 'site')).catch(() => null),
           getDoc(doc(db, 'settings', 'sampleOverrides')).catch(() => null),
           getDocs(query(collection(db, 'admissions'), limit(150))).catch(() => null),
+          getDoc(doc(db, 'settings', 'newsConfig')).catch(() => null),
         ]);
 
         if (!active) return;
@@ -1239,6 +1246,16 @@ export default function App() {
         setPaymentSettings(nextPaySettings);
         setSiteSettings(nextSiteSettings);
         setSampleOverrides(nextSampleOverrides);
+        if (newsConfigSnap && newsConfigSnap.exists()) {
+          const nc = newsConfigSnap.data() as Partial<NewsConfig>;
+          setNewsConfig({
+            autoCollectEnabled: Boolean(nc.autoCollectEnabled),
+            intervalHours: nc.intervalHours === 6 || nc.intervalHours === 24 ? nc.intervalHours : 12,
+            requireApproval: true,
+            lastCollectedAt: typeof nc.lastCollectedAt === 'string' ? nc.lastCollectedAt : '',
+            lastCollectedCount: typeof nc.lastCollectedCount === 'number' ? nc.lastCollectedCount : 0,
+          });
+        }
         try {
           localStorage.setItem(LOCAL_KEYS.sampleOverrides, JSON.stringify(nextSampleOverrides));
         } catch {
@@ -1763,6 +1780,8 @@ export default function App() {
       feeLabel: cleanDoc.feeLabel.slice(0, 120),
       officialUrl: cleanDoc.officialUrl.slice(0, 500),
       officialDomain: cleanDoc.officialDomain.slice(0, 140),
+      applyUrl: (cleanDoc.applyUrl || '').slice(0, 500),
+      applyDisabled: Boolean(cleanDoc.applyDisabled),
       portalNote: (cleanDoc.portalNote || '').slice(0, 500),
       admitCardNote: (cleanDoc.admitCardNote || '').slice(0, 220),
       highlights: (cleanDoc.highlights || []).map((h) => h.slice(0, 95)).slice(0, 8),
@@ -2633,37 +2652,45 @@ export default function App() {
   }
 
   async function handleAddNews(data: NewNewsInput) {
-    if (!user) {
-      const localItem: NewsArticle = {
-        id: `local-${Date.now()}`,
-        ...data,
-        authorId: 'local-device',
-      };
-      setLocalNews((prev) => {
-        const next = [localItem, ...prev];
-        writeLocal(LOCAL_KEYS.news, next);
-        return next;
-      });
-      showToast(LOCAL_SAVED_TOAST);
-      return;
+    if (!user || !isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন শিক্ষা সংবাদ প্রকাশ করতে পারবেন।');
+      throw new Error('Unauthorized');
     }
 
-    if (!isAdmin) {
-      const gate = checkActionCooldown('create_news', 10_000);
-      if (!gate.allowed) {
-        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
-        return;
+    const cleanExternalUrl = normalizeHttpUrl(data.externalUrl);
+    let sourceDomain = (data.sourceDomain || '').trim().slice(0, 120);
+    if (!sourceDomain && cleanExternalUrl) {
+      try {
+        sourceDomain = new URL(cleanExternalUrl).hostname.replace(/^www\./i, '');
+      } catch {
+        sourceDomain = '';
       }
     }
-    const cleanExternalUrl = normalizeHttpUrl(data.externalUrl);
+    const status =
+      data.status === 'pending' || data.status === 'draft' || data.status === 'published'
+        ? data.status
+        : 'published';
+    const publishedAtMs =
+      typeof data.publishedAtMs === 'number' && Number.isFinite(data.publishedAtMs) && data.publishedAtMs > 0
+        ? Math.round(data.publishedAtMs)
+        : Date.now();
+    const fingerprint = (data.fingerprint || computeNewsFingerprint(data.title, cleanExternalUrl)).slice(0, 220);
+
     const payload = {
       title: data.title.trim().slice(0, 200),
       category: data.category,
       source: data.source.trim().slice(0, 100),
+      sourceDomain,
       publishedLabel: (data.publishedLabel || '').trim().slice(0, 60),
+      publishedAtMs,
       excerpt: data.excerpt.trim().slice(0, 400),
       body: data.body.trim().slice(0, 8000),
       externalUrl: cleanExternalUrl,
+      status,
+      isPinned: Boolean(data.isPinned),
+      isFeatured: Boolean(data.isFeatured),
+      isAutoCollected: Boolean(data.isAutoCollected),
+      fingerprint,
       authorId: user.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -2671,13 +2698,267 @@ export default function App() {
     try {
       const ref = await addDocWithTokenRetry('news', payload);
       setRemoteNews((prev) => [
-        { id: ref.id, ...data, externalUrl: cleanExternalUrl, authorId: user.uid },
+        {
+          id: ref.id,
+          title: payload.title,
+          category: payload.category,
+          source: payload.source,
+          sourceDomain,
+          publishedLabel: payload.publishedLabel,
+          publishedAtMs,
+          excerpt: payload.excerpt,
+          body: payload.body,
+          externalUrl: cleanExternalUrl,
+          status,
+          isPinned: payload.isPinned,
+          isFeatured: payload.isFeatured,
+          isAutoCollected: payload.isAutoCollected,
+          fingerprint,
+          authorId: user.uid,
+        },
         ...prev,
       ]);
-      showToast('শিক্ষা সংবাদ প্রকাশিত হয়েছে!');
+      showToast(
+        status === 'pending'
+          ? 'সংবাদটি অনুমোদনের অপেক্ষায় যুক্ত হয়েছে।'
+          : status === 'draft'
+          ? 'সংবাদটি ড্রাফট হিসেবে সংরক্ষিত হয়েছে।'
+          : 'শিক্ষা সংবাদ প্রকাশিত হয়েছে!'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'news');
+      throw err;
     }
+  }
+
+  async function handleUpdateNews(id: string, patch: Partial<NewNewsInput>) {
+    if (!user || !isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন সংবাদ আপডেট করতে পারবেন।');
+      return;
+    }
+    if (id.startsWith('sample-')) return;
+    const existing = remoteNews.find((a) => a.id === id);
+    if (!existing) return;
+
+    const cleanExternalUrl =
+      patch.externalUrl !== undefined ? normalizeHttpUrl(patch.externalUrl) : normalizeHttpUrl(existing.externalUrl);
+    let sourceDomain =
+      patch.sourceDomain !== undefined ? patch.sourceDomain.trim().slice(0, 120) : (existing.sourceDomain || '');
+    if (!sourceDomain && cleanExternalUrl) {
+      try {
+        sourceDomain = new URL(cleanExternalUrl).hostname.replace(/^www\./i, '');
+      } catch {
+        sourceDomain = '';
+      }
+    }
+    const nextTitle = (patch.title ?? existing.title).trim().slice(0, 200);
+    const nextCategory = patch.category ?? existing.category;
+    const nextSource = (patch.source ?? existing.source).trim().slice(0, 100);
+    const nextPublishedLabel = (patch.publishedLabel ?? existing.publishedLabel ?? '').trim().slice(0, 60);
+    const nextPublishedAtMs =
+      typeof patch.publishedAtMs === 'number' && Number.isFinite(patch.publishedAtMs) && patch.publishedAtMs > 0
+        ? Math.round(patch.publishedAtMs)
+        : typeof existing.publishedAtMs === 'number'
+        ? existing.publishedAtMs
+        : Date.now();
+    const nextExcerpt = (patch.excerpt ?? existing.excerpt).trim().slice(0, 400);
+    const nextBody = (patch.body ?? existing.body).trim().slice(0, 8000);
+    const nextStatus = patch.status ?? existing.status ?? 'published';
+    const nextPinned = patch.isPinned !== undefined ? Boolean(patch.isPinned) : Boolean(existing.isPinned);
+    const nextFeatured = patch.isFeatured !== undefined ? Boolean(patch.isFeatured) : Boolean(existing.isFeatured);
+    const nextAuto =
+      patch.isAutoCollected !== undefined ? Boolean(patch.isAutoCollected) : Boolean(existing.isAutoCollected);
+    const nextFingerprint = (
+      patch.fingerprint ||
+      existing.fingerprint ||
+      computeNewsFingerprint(nextTitle, cleanExternalUrl)
+    ).slice(0, 220);
+
+    try {
+      await updateDoc(doc(db, 'news', id), {
+        title: nextTitle,
+        category: nextCategory,
+        source: nextSource,
+        sourceDomain,
+        publishedLabel: nextPublishedLabel,
+        publishedAtMs: nextPublishedAtMs,
+        excerpt: nextExcerpt,
+        body: nextBody,
+        externalUrl: cleanExternalUrl,
+        status: nextStatus,
+        isPinned: nextPinned,
+        isFeatured: nextFeatured,
+        isAutoCollected: nextAuto,
+        fingerprint: nextFingerprint,
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteNews((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                title: nextTitle,
+                category: nextCategory,
+                source: nextSource,
+                sourceDomain,
+                publishedLabel: nextPublishedLabel,
+                publishedAtMs: nextPublishedAtMs,
+                excerpt: nextExcerpt,
+                body: nextBody,
+                externalUrl: cleanExternalUrl,
+                status: nextStatus,
+                isPinned: nextPinned,
+                isFeatured: nextFeatured,
+                isAutoCollected: nextAuto,
+                fingerprint: nextFingerprint,
+              }
+            : item
+        )
+      );
+      showToast('সংবাদের তথ্য আপডেট হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `news/${id}`);
+      throw err;
+    }
+  }
+
+  async function handleSaveNewsConfig(nextConfig: NewsConfig) {
+    if (!isAdmin || !user) return;
+    const cleanConfig: NewsConfig = {
+      autoCollectEnabled: Boolean(nextConfig.autoCollectEnabled),
+      intervalHours: nextConfig.intervalHours === 6 || nextConfig.intervalHours === 24 ? nextConfig.intervalHours : 12,
+      requireApproval: true,
+      lastCollectedAt: (nextConfig.lastCollectedAt || '').slice(0, 60),
+      lastCollectedCount:
+        typeof nextConfig.lastCollectedCount === 'number' && Number.isFinite(nextConfig.lastCollectedCount)
+          ? Math.max(0, Math.round(nextConfig.lastCollectedCount))
+          : 0,
+    };
+    try {
+      await setDoc(doc(db, 'settings', 'newsConfig'), {
+        ...cleanConfig,
+        updatedAt: serverTimestamp(),
+      });
+      setNewsConfig(cleanConfig);
+      try {
+        const idToken = await user.getIdToken();
+        await fetch('/api/news/schedule-config', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            autoCollectEnabled: cleanConfig.autoCollectEnabled,
+            intervalHours: cleanConfig.intervalHours,
+          }),
+        });
+      } catch {
+        // Non-fatal if static/offline
+      }
+      showToast('সংবাদ অটো-কালেকশন সেটিংস সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/newsConfig');
+    }
+  }
+
+  async function handleCollectLatestNews(): Promise<NewsCollectResult> {
+    if (!isAdmin || !user) {
+      throw new Error('শুধুমাত্র সুপার এডমিন সংবাদ সংগ্রহ করতে পারবেন।');
+    }
+    const idToken = await user.getIdToken();
+    const existingFingerprints = allNews
+      .map((a) => a.fingerprint || computeNewsFingerprint(a.title, a.externalUrl))
+      .filter(Boolean)
+      .slice(0, 200);
+    const existingUrls = allNews.map((a) => a.externalUrl || '').filter(Boolean).slice(0, 200);
+    const existingTitles = allNews.map((a) => a.title).filter(Boolean).slice(0, 200);
+
+    const res = await fetch('/api/news/collect', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        existingFingerprints,
+        existingUrls,
+        existingTitles,
+        consumeBuffer: true,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      items?: Array<{
+        title: string;
+        category: NewsArticle['category'];
+        source: string;
+        sourceDomain?: string;
+        publishedLabel: string;
+        publishedAtMs?: number;
+        excerpt: string;
+        body: string;
+        externalUrl: string;
+        fingerprint?: string;
+      }>;
+      skippedDuplicates?: number;
+      collectedAt?: string;
+    };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || 'সর্বশেষ সংবাদ সংগ্রহ করা যায়নি।');
+    }
+
+    const drafts = Array.isArray(data.items) ? data.items : [];
+    let addedCount = 0;
+    const localSeenFp = new Set(existingFingerprints);
+
+    for (const draft of drafts) {
+      const fp = draft.fingerprint || computeNewsFingerprint(draft.title, draft.externalUrl);
+      if (localSeenFp.has(fp)) continue;
+      localSeenFp.add(fp);
+      await handleAddNews({
+        title: draft.title,
+        category: draft.category,
+        source: draft.source,
+        sourceDomain: draft.sourceDomain,
+        publishedLabel: draft.publishedLabel || 'সাম্প্রতিক',
+        publishedAtMs: draft.publishedAtMs || Date.now(),
+        excerpt: draft.excerpt,
+        body: draft.body,
+        externalUrl: draft.externalUrl,
+        status: 'pending',
+        isPinned: false,
+        isFeatured: false,
+        isAutoCollected: true,
+        fingerprint: fp,
+      });
+      addedCount++;
+    }
+
+    const skippedDuplicates = (data.skippedDuplicates || 0) + (drafts.length - addedCount);
+    const updatedCfg: NewsConfig = {
+      ...newsConfig,
+      lastCollectedAt: data.collectedAt || new Date().toISOString(),
+      lastCollectedCount: addedCount,
+      requireApproval: true,
+    };
+    setNewsConfig(updatedCfg);
+    try {
+      await setDoc(doc(db, 'settings', 'newsConfig'), {
+        ...updatedCfg,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // ignore metadata write failure
+    }
+
+    const msg =
+      addedCount > 0
+        ? `${toBengaliDigits(addedCount)}টি নতুন সংবাদ অনুমোদনের অপেক্ষায় যুক্ত হয়েছে (${toBengaliDigits(skippedDuplicates)}টি ডুপ্লিকেট বাদ)।`
+        : `কোনো নতুন সংবাদ পাওয়া যায়নি (${toBengaliDigits(skippedDuplicates)}টি ডুপ্লিকেট বাদ)।`;
+    showToast(msg);
+    return { addedCount, skippedDuplicates, message: msg };
   }
 
   async function handleDeleteNews(id: string) {
@@ -2690,8 +2971,11 @@ export default function App() {
       showToast('সংবাদটি মুছে ফেলা হয়েছে।');
       return;
     }
+    if (!isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন সংবাদ মুছতে পারবেন।');
+      return;
+    }
     if (id.startsWith('sample-')) {
-      if (!isAdmin) return;
       await hideSampleItem('news', id);
       return;
     }
@@ -3808,7 +4092,12 @@ export default function App() {
               user={user}
               isAdmin={isAdmin}
               onAddNews={handleAddNews}
+              onUpdateNews={handleUpdateNews}
               onDeleteNews={handleDeleteNews}
+              onOpenAdminNews={() => {
+                setAdminInitialTab('news');
+                setShowAdminPanel(true);
+              }}
               onRequireLogin={handleLogin}
             />
           )}
@@ -4076,6 +4365,13 @@ export default function App() {
             payments={payments}
             paymentSettings={paymentSettings}
             siteSettings={siteSettings}
+            newsArticles={allNews}
+            newsConfig={newsConfig}
+            onAddNews={handleAddNews}
+            onUpdateNews={handleUpdateNews}
+            onDeleteNews={handleDeleteNews}
+            onSaveNewsConfig={handleSaveNewsConfig}
+            onCollectLatestNews={handleCollectLatestNews}
             onClose={() => setShowAdminPanel(false)}
             onApproveInstitution={handleApproveInstitution}
             onRejectInstitution={handleRejectInstitution}

@@ -233,24 +233,122 @@ export type NewsCategory =
   | 'admission'
   | 'routine'
   | 'result'
+  | 'institution'
+  | 'recruitment'
   | 'scholarship'
+  | 'board'
+  | 'ministry'
   | 'campus'
   | 'notice';
+
+export type NewsStatus = 'published' | 'pending' | 'draft';
 
 export interface NewsArticle {
   id: string;
   title: string;
   category: NewsCategory;
   source: string;
+  sourceDomain?: string;
   publishedLabel?: string;
+  publishedAtMs?: number;
   excerpt: string;
   body: string;
   externalUrl?: string;
   imageKey?: string;
+  status?: NewsStatus;
+  isPinned?: boolean;
+  isFeatured?: boolean;
+  isAutoCollected?: boolean;
+  fingerprint?: string;
   authorId: string;
   isSample?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface NewsConfig {
+  autoCollectEnabled: boolean;
+  intervalHours: 6 | 12 | 24;
+  requireApproval: boolean;
+  lastCollectedAt?: string;
+  lastCollectedCount?: number;
+  updatedAt?: unknown;
+}
+
+export const DEFAULT_NEWS_CONFIG: NewsConfig = {
+  autoCollectEnabled: false,
+  intervalHours: 12,
+  requireApproval: true,
+  lastCollectedAt: '',
+  lastCollectedCount: 0,
+};
+
+export function normalizeNewsUrlForKey(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    parsed.hash = '';
+    const keepParams = new URLSearchParams();
+    parsed.searchParams.forEach((value, key) => {
+      const k = key.toLowerCase();
+      if (!k.startsWith('utm_') && k !== 'fbclid' && k !== 'gclid') {
+        keepParams.set(k, value);
+      }
+    });
+    const qs = keepParams.toString();
+    const path = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.hostname.replace(/^www\./i, '').toLowerCase()}${path.toLowerCase()}${qs ? `?${qs}` : ''}`;
+  } catch {
+    return '';
+  }
+}
+
+export function computeNewsFingerprint(title: string, url?: string): string {
+  const urlKey = normalizeNewsUrlForKey(url);
+  if (urlKey) return `u:${urlKey.slice(0, 180)}`;
+  const normTitle = (title || '')
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[।,:;!?()[\]{}"'“”‘’—–|/\\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  return `t:${normTitle}`;
+}
+
+export function getNewsTimestampMs(article: NewsArticle): number {
+  if (typeof article.publishedAtMs === 'number' && Number.isFinite(article.publishedAtMs) && article.publishedAtMs > 0) {
+    return article.publishedAtMs;
+  }
+  const ca = article.createdAt as { toMillis?: () => number; seconds?: number } | number | string | undefined;
+  if (typeof ca === 'number' && Number.isFinite(ca)) return ca;
+  if (typeof ca === 'string') {
+    const parsed = Date.parse(ca);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  if (ca && typeof ca === 'object') {
+    if (typeof ca.toMillis === 'function') return ca.toMillis();
+    if (typeof ca.seconds === 'number') return ca.seconds * 1000;
+  }
+  return 0;
+}
+
+export function isNewsPublished(article: NewsArticle): boolean {
+  return !article.status || article.status === 'published';
+}
+
+export function sortNewsArticles(list: NewsArticle[]): NewsArticle[] {
+  return [...list].sort((a, b) => {
+    const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
+    const featDiff = (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0);
+    if (featDiff !== 0) return featDiff;
+    const timeDiff = getNewsTimestampMs(b) - getNewsTimestampMs(a);
+    if (timeDiff !== 0) return timeDiff;
+    return 0;
+  });
 }
 
 export type QuestionSectionType = 'creative' | 'short' | 'descriptive' | 'diagram' | 'mcq';
@@ -611,6 +709,10 @@ export interface AdmissionCircular {
   feeMin?: number;
   officialUrl: string;
   officialDomain: string;
+  /** Verified direct online application form/portal URL. Empty string means no direct application link is verified yet. */
+  applyUrl?: string;
+  /** When true, Super Admin has explicitly disabled the "আবেদন করুন" button. */
+  applyDisabled?: boolean;
   portalNote: string;
   highlights: string[];
   unitSchedule?: { unit: string; date: string; fee?: string }[];
@@ -637,6 +739,8 @@ export interface AdmissionOverrideDoc {
   feeLabel: string;
   officialUrl: string;
   officialDomain: string;
+  applyUrl?: string;
+  applyDisabled?: boolean;
   portalNote?: string;
   admitCardNote?: string;
   highlights?: string[];
@@ -772,7 +876,11 @@ export const NEWS_LABELS: Record<NewsCategory, string> = {
   admission: 'ভর্তি বিজ্ঞপ্তি',
   routine: 'পরীক্ষার রুটিন',
   result: 'ফলাফল',
+  institution: 'শিক্ষাপ্রতিষ্ঠান',
+  recruitment: 'শিক্ষক নিয়োগ',
   scholarship: 'বৃত্তি',
+  board: 'শিক্ষা বোর্ড',
+  ministry: 'শিক্ষা মন্ত্রণালয়',
   campus: 'ক্যাম্পাস নিউজ',
   notice: 'নির্দেশিকা',
 };
