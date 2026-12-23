@@ -287,18 +287,18 @@
 }
 
 .board-page-break {
-  break-before: page;
-  page-break-before: always;
+  break-before: auto;
+  page-break-before: auto;
 }
 
 @page {
   size: A4 portrait;
-  margin: 7mm 8mm 8mm 8mm;
+  margin: 0.5in;
 }
 
 @page a3booklet {
   size: A3 landscape;
-  margin: 8mm 10mm 8mm 10mm;
+  margin: 0.5in;
 }
 
 @media print {

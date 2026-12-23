@@ -3,12 +3,11 @@ import {
   BorderStyle,
   Document,
   Footer,
+  Header,
   ImageRun,
   Packer,
-  PageBreak,
   PageNumber,
   Paragraph,
-  SectionType,
   Table,
   TableCell,
   TableRow,
@@ -615,23 +614,16 @@ function buildAnswerKeyNodes(
   mcqs: GeneratedQuestion[],
   setCode: string | undefined,
   font: ReturnType<typeof runFont>,
-  halfPt: number,
-  answerKeyNewPage: boolean
+  halfPt: number
 ): Paragraph[] {
   if (mcqs.length === 0) return [];
-  const nodes: Paragraph[] = [];
-
-  if (answerKeyNewPage) {
-    nodes.push(new Paragraph({ children: [new PageBreak()] }));
-  }
-
   const keyItems = mcqs
     .map((q, idx) => `${toBengaliDigits(idx + 1)}. ${getCorrectOptLabel(q)}`)
     .join(',  ');
 
-  nodes.push(
+  return [
     new Paragraph({
-      spacing: { before: answerKeyNewPage ? 0 : 120, after: 0, line: Math.round(halfPt * 12) },
+      spacing: { before: 120, after: 0, line: Math.round(halfPt * 12) },
       children: [
         new TextRun({
           text: `উত্তর${setCode ? ` (সেট: ${setCode})` : ''}: `,
@@ -645,10 +637,8 @@ function buildAnswerKeyNodes(
           size: halfPt,
         }),
       ],
-    })
-  );
-
-  return nodes;
+    }),
+  ];
 }
 
 export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<void> {
@@ -658,12 +648,10 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
     columnLayout,
     fontFamily,
     fontSizePt,
-    marginMm,
     setCode,
     subjectCode,
     showStudentLine,
     includeAnswerKey,
-    answerKeyNewPage,
     footerNote,
   } = opts;
 
@@ -674,7 +662,8 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
 
   const font = runFont(fontFamily || 'Bornomala');
   const halfPt = Math.round(fontSizePt * 2);
-  const marginTwip = mmToTwip(isA3Booklet ? Math.min(marginMm, 10) : marginMm);
+  // Strict 0.5 inch (720 twip) margin on all 4 sides for A4 (and clean A3 booklet)
+  const marginTwip = isA3Booklet ? mmToTwip(Math.min(opts.marginMm || 12.7, 12.7)) : 720;
   const pageSize = isA3Booklet
     ? { width: 23811, height: 16838 } // A3 landscape: 420mm × 297mm
     : { width: 11906, height: 16838 }; // A4 portrait: 210mm × 297mm
@@ -957,178 +946,121 @@ export async function exportQuestionPaperDocx(opts: DocxExportOptions): Promise<
     .filter((s) => s.questions.length > 0);
 
   const isMultiSection = activeSections.length > 1;
-  const docxSections: {
-    properties: Record<string, unknown>;
-    footers: { default: Footer };
-    children: (Paragraph | Table)[];
-  }[] = [];
+  // Single unified Word section — ZERO section breaks anywhere in the document!
+  const useTwoColumns = isA3Booklet || defaultCols === 2;
+  const bodyChildren: (Paragraph | Table)[] = [];
 
-  if (isA3Booklet) {
-    // A3 Booklet: single 2-column A3 landscape flow separated by a subtle center fold divider
-    const allBookletChildren: (Paragraph | Table)[] = [...headerChildren];
-    for (let sIdx = 0; sIdx < activeSections.length; sIdx++) {
-      const sec = activeSections[sIdx];
-      const meta = paper.sectionMeta?.[sec.type];
-      const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
-      const secInst =
-        meta?.instruction ??
-        defaultSectionInstruction(sec.type, sec.questions.length, meta?.answerCount);
-      const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
-      if (isMultiSection) {
-        allBookletChildren.push(
-          ...buildSectionHeading(
-            deptLabel,
-            secTitle,
-            secInst,
-            sec.questions.map((q) => q.marks || 1),
-            font,
-            halfPt,
-            meta?.answerCount,
-            meta?.sectionMarks
-          )
-        );
-      }
-      for (let i = 0; i < sec.questions.length; i++) {
-        const qNodes = await buildQuestionNodes(
-          sec.questions[i],
-          i + 1,
+  // For single-column layout, keep masthead directly in editable body flow.
+  // For 2-column layout, place full-width masthead in Page 1 header (titlePage: true) so NO section break is needed!
+  if (!useTwoColumns) {
+    bodyChildren.push(...headerChildren);
+  }
+
+  for (let sIdx = 0; sIdx < activeSections.length; sIdx++) {
+    const sec = activeSections[sIdx];
+    const meta = paper.sectionMeta?.[sec.type];
+    const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
+    const secInst =
+      meta?.instruction ??
+      defaultSectionInstruction(sec.type, sec.questions.length, meta?.answerCount);
+    const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
+
+    if (isMultiSection) {
+      bodyChildren.push(
+        ...buildSectionHeading(
+          deptLabel,
+          secTitle,
+          secInst,
+          sec.questions.map((q) => q.marks || 1),
           font,
           halfPt,
-          2,
-          includeAnswerKey && sec.questions[i].type !== 'mcq'
-        );
-        allBookletChildren.push(...qNodes);
-      }
-    }
-    const mcqs = paper.questions.filter(
-      (q) => q.type === 'mcq' && Array.isArray(q.options) && q.options.length > 0
-    );
-    if (includeAnswerKey && mcqs.length > 0) {
-      allBookletChildren.push(...buildAnswerKeyNodes(mcqs, setCode, font, halfPt, false));
+          meta?.answerCount,
+          meta?.sectionMarks
+        )
+      );
     }
 
-    docxSections.push({
-      properties: {
-        page: {
-          size: pageSize,
-          margin: { top: marginTwip, right: marginTwip, bottom: marginTwip, left: marginTwip },
-        },
-        column: {
-          count: 2,
-          space: 720,
-          equalWidth: true,
-          separate: true,
-        },
-      },
-      footers: baseFooter,
-      children: allBookletChildren,
-    });
-  } else {
-    // Standard A4 Portrait (1 or 2 page, 1 or 2 column)
-    docxSections.push({
-      properties: {
-        page: {
-          size: pageSize,
-          margin: { top: marginTwip, right: marginTwip, bottom: marginTwip, left: marginTwip },
-        },
-      },
-      footers: baseFooter,
-      children: headerChildren,
-    });
-
-    for (let sIdx = 0; sIdx < activeSections.length; sIdx++) {
-      const sec = activeSections[sIdx];
-      const meta = paper.sectionMeta?.[sec.type];
-      const secCols: 1 | 2 = meta?.columns || defaultSectionCols(sec.type, defaultCols);
-      const secTitle = meta?.title || SECTION_DEFAULT_TITLES[sec.type];
-      const secInst =
-        meta?.instruction ??
-        defaultSectionInstruction(sec.type, sec.questions.length, meta?.answerCount);
-      const deptLabel = SECTION_DEPT_LETTERS[sIdx] || `${toBengaliDigits(sIdx + 1)}-বিভাগ`;
-      const shouldPageBreak =
-        effectiveLayout.includes('2p') &&
-        sIdx > 0 &&
-        paper.pageBreakBeforeSection &&
-        paper.pageBreakBeforeSection === sec.type;
-
-      if (isMultiSection || shouldPageBreak) {
-        docxSections.push({
-          properties: {
-            type: shouldPageBreak ? SectionType.NEXT_PAGE : SectionType.CONTINUOUS,
-            page: {
-              size: pageSize,
-              margin: { top: marginTwip, right: marginTwip, bottom: marginTwip, left: marginTwip },
-            },
-          },
-          footers: baseFooter,
-          children: buildSectionHeading(
-            deptLabel,
-            secTitle,
-            secInst,
-            sec.questions.map((q) => q.marks || 1),
-            font,
-            halfPt,
-            meta?.answerCount,
-            meta?.sectionMarks
-          ),
-        });
-      }
-
-      const qChildren: (Paragraph | Table)[] = [];
-      for (let i = 0; i < sec.questions.length; i++) {
-        const q = sec.questions[i];
-        const qNodes = await buildQuestionNodes(
-          q,
-          i + 1,
-          font,
-          halfPt,
-          secCols,
-          includeAnswerKey && q.type !== 'mcq'
-        );
-        qChildren.push(...qNodes);
-      }
-
-      docxSections.push({
-        properties: {
-          type: SectionType.CONTINUOUS,
-          page: {
-            size: pageSize,
-            margin: { top: marginTwip, right: marginTwip, bottom: marginTwip, left: marginTwip },
-          },
-          ...(secCols === 2
-            ? {
-                column: {
-                  count: 2,
-                  space: 320,
-                  equalWidth: true,
-                  separate: true,
-                },
-              }
-            : {}),
-        },
-        footers: baseFooter,
-        children: qChildren,
-      });
-    }
-
-    const mcqs = paper.questions.filter(
-      (q) => q.type === 'mcq' && Array.isArray(q.options) && q.options.length > 0
-    );
-
-    if (includeAnswerKey && mcqs.length > 0) {
-      docxSections.push({
-        properties: {
-          type: answerKeyNewPage && !effectiveLayout.includes('1p') ? SectionType.NEXT_PAGE : SectionType.CONTINUOUS,
-          page: {
-            size: pageSize,
-            margin: { top: marginTwip, right: marginTwip, bottom: marginTwip, left: marginTwip },
-          },
-        },
-        footers: baseFooter,
-        children: buildAnswerKeyNodes(mcqs, setCode, font, halfPt, false),
-      });
+    for (let i = 0; i < sec.questions.length; i++) {
+      const q = sec.questions[i];
+      const qNodes = await buildQuestionNodes(
+        q,
+        i + 1,
+        font,
+        halfPt,
+        useTwoColumns ? 2 : 1,
+        includeAnswerKey && q.type !== 'mcq'
+      );
+      bodyChildren.push(...qNodes);
     }
   }
+
+  const mcqs = paper.questions.filter(
+    (q) => q.type === 'mcq' && Array.isArray(q.options) && q.options.length > 0
+  );
+  if (includeAnswerKey && mcqs.length > 0) {
+    bodyChildren.push(...buildAnswerKeyNodes(mcqs, setCode, font, halfPt));
+  }
+
+  const singleSection: {
+    properties: Record<string, unknown>;
+    headers?: { first: Header; default: Header };
+    footers: { default: Footer; first?: Footer };
+    children: (Paragraph | Table)[];
+  } = {
+    properties: {
+      ...(useTwoColumns ? { titlePage: true } : {}),
+      page: {
+        size: pageSize,
+        margin: useTwoColumns
+          ? {
+              top: marginTwip,
+              right: marginTwip,
+              bottom: marginTwip,
+              left: marginTwip,
+              header: 360,
+              footer: 360,
+            }
+          : {
+              top: marginTwip,
+              right: marginTwip,
+              bottom: marginTwip,
+              left: marginTwip,
+              footer: 360,
+            },
+      },
+      ...(useTwoColumns
+        ? {
+            column: {
+              count: 2,
+              space: isA3Booklet ? 720 : 360,
+              equalWidth: true,
+              separate: true,
+            },
+          }
+        : {}),
+    },
+    ...(useTwoColumns
+      ? {
+          headers: {
+            first: new Header({
+              children: headerChildren,
+            }),
+            default: new Header({
+              children: [],
+            }),
+          },
+          footers: {
+            default: baseFooter.default,
+            first: baseFooter.default,
+          },
+        }
+      : {
+          footers: baseFooter,
+        }),
+    children: bodyChildren,
+  };
+
+  const docxSections = [singleSection];
 
   const doc = new Document({
     creator: 'Rajshahi Edu Hub — প্রশ্নপত্র জেনারেটর',

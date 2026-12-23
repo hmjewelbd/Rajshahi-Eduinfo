@@ -591,10 +591,7 @@ export function buildOfflineQuestionPaper(params: OfflinePaperParams): QuestionP
     totalMarks,
     includeAnswerKey,
     sectionOrder: order,
-    pageBreakBeforeSection:
-      activeKinds > 1 && totalMcq > 0 && (cqCount > 0 || shortCount > 0 || descriptiveCount > 0 || diagramCount > 0)
-        ? 'mcq'
-        : '',
+    pageBreakBeforeSection: '',
     questions,
   };
 }
