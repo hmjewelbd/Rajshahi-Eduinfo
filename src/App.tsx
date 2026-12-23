@@ -20,7 +20,6 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  SlidersHorizontal,
   Star,
   Sun,
   UserCheck,
@@ -764,14 +763,35 @@ export default function App() {
   const [selectedSubject, setSelectedSubject] = useState('সকল বিষয়');
   const [selectedStudyType, setSelectedStudyType] = useState('সকল ধরন');
   const [maxFee, setMaxFee] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc'>('default');
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [sortBy, setSortBy] = useState<'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc'>('rating_desc');
 
   // Compare list (up to 3)
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
   // Modals & toast
   const [selectedInstitution, setSelectedInstitution] = useState<Institution | null>(null);
+  const [instViews, setInstViews] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = localStorage.getItem('rajshahi_inst_views');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const handleSelectInstitution = useCallback((inst: Institution) => {
+    setSelectedInstitution(inst);
+    setInstViews((prev) => {
+      const next = { ...prev, [inst.id]: (prev[inst.id] || 0) + 1 };
+      try {
+        localStorage.setItem('rajshahi_inst_views', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const [instFormState, setInstFormState] = useState<{
     open: boolean;
     mode: InstitutionFormMode;
@@ -1526,10 +1546,11 @@ export default function App() {
     () =>
       [...localInstitutions, ...remoteInstitutions, ...visibleSampleInstitutions].map((inst) => ({
         ...inst,
+        viewCount: (instViews[inst.id] || 0) + (inst.viewCount || inst.views || 0),
         area: normalizeLocationSpelling(inst.area),
         address: normalizeLocationSpelling(inst.address),
       })),
-    [localInstitutions, remoteInstitutions, visibleSampleInstitutions]
+    [localInstitutions, remoteInstitutions, visibleSampleInstitutions, instViews]
   );
 
   // Publicly visible institutions (ONLY approved + legacy records missing status)
@@ -3498,10 +3519,7 @@ export default function App() {
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedCategory !== 'all' ||
-    selectedArea !== 'সকল এলাকা' ||
-    selectedSubject !== 'সকল বিষয়' ||
-    selectedStudyType !== 'সকল ধরন' ||
-    maxFee > 0;
+    selectedArea !== 'সকল এলাকা';
 
   return (
     <div
@@ -3772,14 +3790,15 @@ export default function App() {
                   setSelectedArea(area);
                   setSelectedCategory('all');
                 }}
-                onSelectInstitution={(inst) => setSelectedInstitution(inst)}
+                onSelectInstitution={(inst) => handleSelectInstitution(inst)}
               />
             )}
 
             {/* Smart Search & Filters */}
+            {/* Search Box & Area Filter */}
             <div className="space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div className="relative md:col-span-6">
+                <div className="relative md:col-span-8">
                   <Search className="w-4 h-4 text-teal-700 dark:text-teal-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
@@ -3799,108 +3818,23 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                <AreaSelect
-                  value={selectedArea}
-                  onChange={setSelectedArea}
-                  areas={mergedAreas}
-                  includeAllOption
-                  commitOnButton
-                  ariaLabel="এলাকা নির্বাচন করুন"
-                  wrapperClassName="md:col-span-2"
-                  className="w-full min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  inputClassName="w-full min-w-0 min-h-[48px] rounded-xl border border-teal-500 bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  placeholder="যেকোনো এলাকা লিখুন..."
-                />
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as 'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc')}
-                  aria-label="সাজানোর ধরন"
-                  className="md:col-span-2 min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
-                >
-                  <option value="default">স্মার্ট মিল আগে</option>
-                  <option value="fee_asc">কম মাসিক ফি</option>
-                  <option value="hourly_asc">কম ঘণ্টা রেট</option>
-                  <option value="rating_desc">সর্বোচ্চ রেটিং</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setShowMoreFilters((v) => !v)}
-                  className={`md:col-span-2 min-h-[48px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    showMoreFilters
-                      ? 'border-teal-700 bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-300'
-                      : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] text-slate-700 dark:text-slate-200'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  স্মার্ট ফিল্টার
-                </button>
-              </div>
-
-              {/* Natural Query Quick Chips */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                {SMART_QUERY_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setSearchQuery(preset.query)}
-                    className="min-h-[34px] px-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-900/50 text-teal-900 dark:text-teal-200 text-[11px] font-semibold whitespace-nowrap shrink-0 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Expanded Smart Filters */}
-              {showMoreFilters && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      বিষয় অনুযায়ী খুঁজুন
-                    </label>
-                    <select
-                      value={selectedSubject}
-                      onChange={(e) => setSelectedSubject(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
-                    >
-                      {SUBJECT_FILTERS.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      পড়াশোনার ধরন
-                    </label>
-                    <select
-                      value={selectedStudyType}
-                      onChange={(e) => setSelectedStudyType(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
-                    >
-                      {STUDY_TYPE_FILTERS.map((t) => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                      সর্বোচ্চ বাজেট (কোর্স/মাসিক ফি)
-                    </label>
-                    <select
-                      value={maxFee}
-                      onChange={(e) => setMaxFee(Number(e.target.value))}
-                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50 dark:bg-[#0F1817] px-3 text-sm"
-                    >
-                      <option value={0}>সকল বাজেট</option>
-                      <option value={1000}>৳১,০০০ এর মধ্যে</option>
-                      <option value={2000}>৳২,০০০ এর মধ্যে</option>
-                      <option value={3500}>৳৩,৫০০ এর মধ্যে</option>
-                      <option value={6000}>৳৬,০০০ এর মধ্যে</option>
-                    </select>
-                  </div>
+                <div className="md:col-span-4">
+                  <AreaSelect
+                    value={selectedArea}
+                    onChange={setSelectedArea}
+                    areas={mergedAreas}
+                    includeAllOption
+                    commitOnButton
+                    ariaLabel="এলাকা নির্বাচন করুন"
+                    wrapperClassName="w-full"
+                    className="w-full min-h-[48px] rounded-xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    inputClassName="w-full min-w-0 min-h-[48px] rounded-xl border border-teal-500 bg-white dark:bg-[#131E1C] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    placeholder="যেকোনো এলাকা লিখুন..."
+                  />
                 </div>
-              )}
+              </div>
 
-              {/* Category Tabs */}
+              {/* Category Tabs: সকল, কোচিং সেন্টার, প্রাইভেট শিক্ষক, স্কুল, কলেজ, মাদ্রাসা, বিশ্ববিদ্যালয়, অন্যান্য */}
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                 {CATEGORY_LIST.map((cat) => (
                   <button
@@ -3941,10 +3875,6 @@ export default function App() {
                       setSearchQuery('');
                       setSelectedCategory('all');
                       setSelectedArea('সকল এলাকা');
-                      setSelectedSubject('সকল বিষয়');
-                      setSelectedStudyType('সকল ধরন');
-                      setMaxFee(0);
-                      setSortBy('default');
                     }}
                     className="font-semibold text-rose-600 dark:text-rose-400 hover:underline"
                   >
@@ -3976,10 +3906,6 @@ export default function App() {
                   setSearchQuery('');
                   setSelectedCategory('all');
                   setSelectedArea('সকল এলাকা');
-                  setSelectedSubject('সকল বিষয়');
-                  setSelectedStudyType('সকল ধরন');
-                  setMaxFee(0);
-                  setSortBy('default');
                 }}
               />
             ) : (
@@ -3998,7 +3924,7 @@ export default function App() {
                         reviewCount={revs.length}
                         isCompared={compareIds.includes(inst.id)}
                         isAdmin={isAdmin}
-                        onSelect={() => setSelectedInstitution(inst)}
+                        onSelect={() => handleSelectInstitution(inst)}
                         onToggleCompare={() => handleToggleCompare(inst.id)}
                       />
                     );
@@ -4049,7 +3975,7 @@ export default function App() {
               reviewsByInst={reviewsByInst}
               onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
               onClearAll={() => setCompareIds([])}
-              onSelectInstitution={(inst) => setSelectedInstitution(inst)}
+              onSelectInstitution={(inst) => handleSelectInstitution(inst)}
               onGoToDirectory={() => setActiveTab('directory')}
             />
           )}
@@ -4067,7 +3993,7 @@ export default function App() {
                 const found = institutions.find((i) => i.id === id);
                 if (found) {
                   setActiveTab('directory');
-                  setSelectedInstitution(found);
+                  handleSelectInstitution(found);
                 } else {
                   showToast('প্রতিষ্ঠানটি খুঁজে পাওয়া যায়নি।');
                 }

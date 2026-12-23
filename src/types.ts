@@ -47,6 +47,8 @@ export interface Institution {
   headTeacherPhoto?: string;
   status?: ListingStatus;
   isFeatured?: boolean;
+  viewCount?: number;
+  views?: number;
   ownerId: string;
   createdByName?: string;
   isSample?: boolean;

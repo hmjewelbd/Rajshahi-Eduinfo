@@ -230,6 +230,10 @@ export function runSmartSearch(
     return revs.reduce((s, r) => s + r.rating, 0) / revs.length;
   };
 
+  const getReviewCount = (id: string) => {
+    return (reviewsByInst[id] || []).length;
+  };
+
   const matchCountByType = { phone: 0, fee: 0, teacher: 0, name: 0 };
 
   if (!q && !qDigits) {
@@ -238,12 +242,29 @@ export function runSmartSearch(
       sorted.sort((a, b) => (a.courseFee || 9999999) - (b.courseFee || 9999999));
     } else if (sortBy === 'hourly_asc') {
       sorted.sort((a, b) => (a.hourlyFee || 9999999) - (b.hourlyFee || 9999999));
-    } else if (sortBy === 'rating_desc') {
-      sorted.sort((a, b) => getAvgRating(b.id) - getAvgRating(a.id));
     } else {
+      // Normal/Default & rating_desc:
+      // Featured first, then highest rated, then most reviews, then most views
       sorted.sort((a, b) => {
-        if (Boolean(a.isFeatured) !== Boolean(b.isFeatured)) return a.isFeatured ? -1 : 1;
-        return 0;
+        if (Boolean(a.isFeatured) !== Boolean(b.isFeatured)) {
+          return a.isFeatured ? -1 : 1;
+        }
+        const rA = getAvgRating(a.id);
+        const rB = getAvgRating(b.id);
+        if (Math.abs(rB - rA) > 0.05) {
+          return rB - rA;
+        }
+        const cA = getReviewCount(a.id);
+        const cB = getReviewCount(b.id);
+        if (cB !== cA) {
+          return cB - cA;
+        }
+        const vA = a.viewCount || a.views || 0;
+        const vB = b.viewCount || b.views || 0;
+        if (vB !== vA) {
+          return vB - vA;
+        }
+        return a.name.localeCompare(b.name, 'bn');
       });
     }
     return { results: sorted, intentHint: '', detectedSubjects: [], matchCountByType };
@@ -509,9 +530,13 @@ export function runSmartSearch(
     if (matchedTeacher) matchCountByType.teacher++;
     if (matchedName) matchCountByType.name++;
 
-    // Quality & value tie-breakers
-    score += wantsBest ? avg * 6 : avg * 2;
-    if (inst.isFeatured) score += 3;
+    // Quality, featured & views tie-breakers
+    if (inst.isFeatured) score += 25;
+    score += wantsBest ? avg * 6 : avg * 3;
+    const revCount = (reviewsByInst[inst.id] || []).length;
+    score += Math.min(revCount * 2, 20);
+    const views = inst.viewCount || inst.views || 0;
+    score += Math.min(views * 0.25, 15);
 
     if (wantsLowFee) {
       const effectiveFee = wantsTutor || wantsHourly
@@ -535,9 +560,6 @@ export function runSmartSearch(
     if (sortBy === 'hourly_asc') {
       return (a.inst.hourlyFee || 9999999) - (b.inst.hourlyFee || 9999999);
     }
-    if (sortBy === 'rating_desc') {
-      return b.avg - a.avg || b.score - a.score;
-    }
     if (wantsLowFee && tokenGroups.length === 0 && !isPhoneLike) {
       const feeA = wantsTutor || wantsHourly
         ? a.inst.hourlyFee || a.inst.courseFee || 9999999
@@ -550,7 +572,22 @@ export function runSmartSearch(
     if (feeQuery.maxFee !== null && detectedSubjects.length === 0 && detectedAreas.length === 0) {
       return (a.inst.courseFee || 9999999) - (b.inst.courseFee || 9999999);
     }
+    // Normal / default & rating_desc:
+    // 1. Featured first
+    if (Boolean(a.inst.isFeatured) !== Boolean(b.inst.isFeatured)) {
+      return a.inst.isFeatured ? -1 : 1;
+    }
+    if (sortBy === 'rating_desc') {
+      if (Math.abs(b.avg - a.avg) > 0.05) {
+        return b.avg - a.avg;
+      }
+    }
     if (a.matchedAll !== b.matchedAll) return a.matchedAll ? -1 : 1;
+    const viewsA = a.inst.viewCount || a.inst.views || 0;
+    const viewsB = b.inst.viewCount || b.inst.views || 0;
+    if (Math.abs(b.score - a.score) <= 5 && viewsB !== viewsA) {
+      return viewsB - viewsA;
+    }
     return b.score - a.score;
   });
 
