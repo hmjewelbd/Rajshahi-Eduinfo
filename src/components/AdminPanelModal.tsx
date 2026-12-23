@@ -162,6 +162,7 @@ export function AdminPanelModal({
     heroImageUrl: siteSettings.heroImageUrl || '',
     menuLabels: { ...(siteSettings.menuLabels || {}) },
     customAreas: normalizeCustomAreas(siteSettings.customAreas),
+    showSmartQuickAccess: siteSettings.showSmartQuickAccess !== false,
   }));
   const [newAreaInput, setNewAreaInput] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -813,6 +814,42 @@ export function AdminPanelModal({
                     className={inputCls}
                   />
                 </div>
+              </div>
+
+              {/* Smart Quick Access Visibility Toggle (Super Admin) */}
+              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/50 dark:bg-teal-950/20 p-4 flex items-center justify-between gap-4">
+                <div className="space-y-0.5 min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-teal-100">
+                    স্মার্ট কুইক এক্সেস (১৪টি উইজেট)
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {draftSite.showSmartQuickAccess !== false
+                      ? 'বর্তমানে চালু — হোমপেজে স্মার্ট কুইক এক্সেস দেখানো হচ্ছে।'
+                      : 'বর্তমানে বন্ধ — হোমপেজ থেকে সম্পূর্ণ লুকানো রয়েছে।'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draftSite.showSmartQuickAccess !== false}
+                  onClick={() =>
+                    setDraftSite((prev) => ({
+                      ...prev,
+                      showSmartQuickAccess: prev.showSmartQuickAccess === false,
+                    }))
+                  }
+                  className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+                    draftSite.showSmartQuickAccess !== false
+                      ? 'bg-teal-600'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                      draftSite.showSmartQuickAccess !== false ? 'translate-x-7' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
               </div>
 
               {/* Hero Cover Banner Customization */}

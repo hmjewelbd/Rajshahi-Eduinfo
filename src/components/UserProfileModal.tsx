@@ -67,6 +67,7 @@ interface Props {
   onOpenAdmin: () => void;
   onOpenPayment: () => void;
   onOpenSupportChat?: () => void;
+  onOpenLearningDashboard?: () => void;
   onNavigateTab?: (tab: AppTab) => void;
   unreadSupportCount?: number;
   onRequestEdit: (inst: Institution) => void;
@@ -122,6 +123,7 @@ export function UserProfileModal({
   onOpenAdmin,
   onOpenPayment,
   onOpenSupportChat,
+  onOpenLearningDashboard,
   onNavigateTab,
   unreadSupportCount = 0,
   onRequestEdit,
@@ -448,6 +450,19 @@ export function UserProfileModal({
                     {toBengaliDigits(unreadSupportCount)}
                   </span>
                 )}
+              </button>
+            )}
+            {onOpenLearningDashboard && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLearningDashboard();
+                }}
+                className="min-h-[40px] px-3.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                লার্নিং ড্যাশবোর্ড
               </button>
             )}
             <button

@@ -30,6 +30,7 @@ import {
   type SiteSettings,
 } from '../types';
 import { FooterInfoModal, type FooterInfoPage } from './FooterInfoModal';
+import { QuickShareBar } from './QuickShareBar';
 
 const NEWSLETTER_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NEWSLETTER_CACHE_KEY = 'reh_newsletter_subscribed_v1';
@@ -69,6 +70,7 @@ interface Props {
   onOpenPayment: () => void;
   onOpenEditSiteSettings: () => void;
   onOpenSupportChat?: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export function SiteFooter({
@@ -84,6 +86,7 @@ export function SiteFooter({
   onOpenPayment,
   onOpenEditSiteSettings,
   onOpenSupportChat,
+  onNotify,
 }: Props) {
   const waHref = buildWhatsAppUrl(
     settings.supportWhatsapp || settings.supportPhone,
@@ -245,11 +248,11 @@ export function SiteFooter({
           <div className="space-y-3.5">
             <div className="flex items-center gap-3">
               <img
-                src={`${import.meta.env.BASE_URL}logo.png`}
+                src={`${import.meta.env.BASE_URL}logo-transparent.png`}
                 alt={`${APP_BRAND_NAME} লোগো`}
                 loading="lazy"
                 decoding="async"
-                className="w-11 h-11 rounded-2xl bg-white object-contain p-0.5 shadow-md ring-1 ring-white/25 shrink-0"
+                className="w-12 h-11 object-contain shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
               />
               <div className="min-w-0">
                 <p className="font-display text-xl font-bold tracking-tight text-white">
@@ -641,6 +644,17 @@ export function SiteFooter({
               </p>
             )}
           </form>
+        </div>
+
+        {/* Quick Share Strip (WhatsApp, Facebook, Copy Link) */}
+        <div
+          className={`rounded-2xl border px-4 py-3 ${
+            isAdmin
+              ? 'bg-amber-500/6 border-amber-400/20'
+              : 'bg-white/4 border-white/10'
+          }`}
+        >
+          <QuickShareBar tone="dark" onCopied={onNotify} />
         </div>
 
         {/* Bottom Legal, Info Links & Copyright Row */}

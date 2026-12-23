@@ -120,6 +120,7 @@ export interface SiteSettings {
   heroImageUrl?: string;
   menuLabels?: Partial<Record<AppTab, string>>;
   customAreas?: string[];
+  showSmartQuickAccess?: boolean;
 }
 
 export interface UserProfileData {
@@ -941,6 +942,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroImageUrl: '',
   menuLabels: {},
   customAreas: [],
+  showSmartQuickAccess: true,
 };
 
 export const STATUS_LABELS: Record<ListingStatus, string> = {
@@ -1012,6 +1014,7 @@ export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteS
     ...(raw || {}),
     menuLabels: raw?.menuLabels && typeof raw.menuLabels === 'object' ? { ...raw.menuLabels } : {},
     customAreas: normalizeCustomAreas(raw?.customAreas),
+    showSmartQuickAccess: raw?.showSmartQuickAccess !== false,
   };
   const email = (merged.supportEmail || '').trim().toLowerCase();
   if (!email || email === ADMIN_EMAIL.toLowerCase()) {

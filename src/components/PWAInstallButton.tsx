@@ -117,9 +117,9 @@ export function PWAInstallButton({
       <div className="no-print lg:hidden fixed bottom-[70px] left-3 right-3 z-30 rounded-2xl bg-gradient-to-r from-teal-800 to-emerald-800 text-white shadow-xl border border-teal-400/35 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src={`${import.meta.env.BASE_URL}logo.png`}
+            src={`${import.meta.env.BASE_URL}logo-transparent.png`}
             alt={`${APP_BRAND_NAME} আইকন`}
-            className="w-9 h-9 rounded-xl bg-white object-contain p-0.5 shadow-sm shrink-0"
+            className="w-10 h-9 object-contain shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)]"
           />
           <div className="min-w-0">
             <p className="text-xs font-bold truncate">{APP_BRAND_NAME} অ্যাপ</p>
@@ -177,9 +177,9 @@ export function PWAInstallButton({
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <img
-                  src={`${import.meta.env.BASE_URL}logo.png`}
+                  src={`${import.meta.env.BASE_URL}logo-transparent.png`}
                   alt={`${APP_BRAND_NAME} আইকন`}
-                  className="w-11 h-11 rounded-2xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0"
+                  className="w-12 h-11 object-contain shrink-0"
                 />
                 <div>
                   <h3 className="text-base font-bold">Android মোবাইলে অ্যাপ ইনস্টল করুন</h3>

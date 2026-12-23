@@ -127,6 +127,7 @@
         "heroImageUrl": { "type": "string", "maxLength": 220000 },
         "menuLabels": { "type": "object" },
         "customAreas": { "type": "array", "description": "Super Admin permanently added Rajshahi areas (max 100 entries)." },
+        "showSmartQuickAccess": { "type": "boolean", "description": "Super Admin toggle to show or completely hide the 14-widget Smart Quick Access panel on the homepage." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tagline", "aboutText", "updatedAt"]
@@ -390,6 +391,23 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "source", "createdAt"]
+    },
+    "LearningProgress": {
+      "title": "LearningProgress",
+      "description": "Private owner-scoped Daily Quiz attempt history, streak, and bookmarked questions for the Personal Learning Dashboard.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "totalAttempts": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "lastQuizDateKey": { "type": "string", "maxLength": 20 },
+        "attempts": { "type": "array" },
+        "savedQuestions": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "totalAttempts", "totalScore", "totalQuestions", "streakDays", "attempts", "savedQuestions", "updatedAt"]
     }
   },
   "firestore": {
@@ -407,6 +425,7 @@
     "/savedPapers/{paperId}": { "schema": { "$ref": "#/entities/SavedPaper" }, "description": "Private saved generated exam papers." },
     "/supportChats/{chatId}": { "schema": { "$ref": "#/entities/SupportChat" }, "description": "Private real-time help chat threads for teachers and institution owners." },
     "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." },
-    "/newsletterSubscribers/{subscriberId}": { "schema": { "$ref": "#/entities/NewsletterSubscriber" }, "description": "Privacy-protected footer newsletter email subscriptions." }
+    "/newsletterSubscribers/{subscriberId}": { "schema": { "$ref": "#/entities/NewsletterSubscriber" }, "description": "Privacy-protected footer newsletter email subscriptions." },
+    "/learningProgress/{userId}": { "schema": { "$ref": "#/entities/LearningProgress" }, "description": "Private per-user Daily Quiz results, streaks, and saved questions." }
   }
 }

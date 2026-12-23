@@ -193,9 +193,9 @@ export function AuthModal({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src={`${import.meta.env.BASE_URL}logo.png`}
+              src={`${import.meta.env.BASE_URL}logo-transparent.png`}
               alt={`${APP_BRAND_NAME} লোগো`}
-              className="w-10 h-10 rounded-xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0"
+              className="w-11 h-10 object-contain shrink-0"
             />
             <div className="min-w-0">
               <h2 id="auth-modal-title" className="font-display text-xl font-bold leading-snug">

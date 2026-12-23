@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Home,
   LayoutGrid,
+  ListChecks,
   LogIn,
   MapPin,
   MessageCircle,
@@ -127,6 +128,14 @@ import { SiteFooter } from './components/SiteFooter';
 import { OffersTickerBar } from './components/OffersTickerBar';
 import { AreaSelect } from './components/AreaSelect';
 import { SmartWidgetsGrid } from './components/SmartWidgetsGrid';
+import { BackToTopButton, SkeletonCardGrid, SmartEmptyState } from './components/UxPolish';
+import {
+  getTodayDhakaKey,
+  loadLocalLearningProgress,
+  saveLocalLearningProgress,
+  type LearningProgressState,
+} from './data/dailyQuizBank';
+import type { DailyQuizModalTab } from './components/DailyQuizModal';
 
 // Code-split heavy views & modals for ultra-fast initial page load
 const InstitutionModal = lazy(() =>
@@ -178,11 +187,15 @@ const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
 );
 
+const DailyQuizModal = lazy(() =>
+  import('./components/DailyQuizModal').then((m) => ({ default: m.DailyQuizModal }))
+);
+
 function ViewLoadingFallback() {
   return (
-    <div className="rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-10 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
-      <div className="w-7 h-7 rounded-full border-3 border-teal-200 dark:border-teal-900 border-t-teal-700 dark:border-t-teal-400 animate-spin" />
-      <span className="text-xs font-semibold">দ্রুত লোড হচ্ছে...</span>
+    <div className="space-y-4 py-2" aria-busy="true" aria-label="পেজ লোড হচ্ছে">
+      <div className="reh-skeleton h-20 w-full rounded-2xl" />
+      <SkeletonCardGrid count={3} />
     </div>
   );
 }
@@ -775,6 +788,11 @@ export default function App() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showQuickFab, setShowQuickFab] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showDailyQuizModal, setShowDailyQuizModal] = useState(false);
+  const [dailyQuizInitialTab, setDailyQuizInitialTab] = useState<DailyQuizModalTab>('quiz');
+  const [learningProgress, setLearningProgress] = useState<LearningProgressState>(() =>
+    loadLocalLearningProgress()
+  );
   const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const mobileBottomNavRef = useRef<HTMLDivElement | null>(null);
   const [mobileVisibleCount, setMobileVisibleCount] = useState<number>(5);
@@ -805,6 +823,70 @@ export default function App() {
       // ignore storage errors on restricted mobile WebViews
     }
   }, [darkMode]);
+
+  // Sync Daily Quiz & Learning Dashboard progress with Firestore for signed-in users
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'learningProgress', user.uid));
+        if (!active || !snap.exists()) return;
+        const d = snap.data() as Partial<LearningProgressState>;
+        const remote: LearningProgressState = {
+          totalAttempts: Math.max(0, Number(d.totalAttempts) || 0),
+          totalScore: Math.max(0, Number(d.totalScore) || 0),
+          totalQuestions: Math.max(0, Number(d.totalQuestions) || 0),
+          streakDays: Math.max(0, Number(d.streakDays) || 0),
+          lastQuizDateKey: typeof d.lastQuizDateKey === 'string' ? d.lastQuizDateKey : '',
+          attempts: Array.isArray(d.attempts) ? d.attempts.slice(0, 90) : [],
+          savedQuestions: Array.isArray(d.savedQuestions) ? d.savedQuestions.slice(0, 120) : [],
+        };
+        setLearningProgress(remote);
+        saveLocalLearningProgress(remote);
+      } catch {
+        // Fallback to localStorage progress if offline or rules not yet active
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const handleUpdateLearningProgress = useCallback(
+    async (next: LearningProgressState) => {
+      const clamped: LearningProgressState = {
+        totalAttempts: Math.max(0, Math.min(100000, Math.floor(next.totalAttempts))),
+        totalScore: Math.max(0, Math.min(2000000, Math.floor(next.totalScore))),
+        totalQuestions: Math.max(0, Math.min(2000000, Math.floor(next.totalQuestions))),
+        streakDays: Math.max(0, Math.min(36500, Math.floor(next.streakDays))),
+        lastQuizDateKey: (next.lastQuizDateKey || '').slice(0, 20),
+        attempts: (next.attempts || []).slice(0, 90),
+        savedQuestions: (next.savedQuestions || []).slice(0, 120),
+      };
+      setLearningProgress(clamped);
+      saveLocalLearningProgress(clamped);
+      if (user) {
+        try {
+          await setDoc(doc(db, 'learningProgress', user.uid), {
+            userId: user.uid,
+            ...clamped,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Keeps working cleanly from localStorage if network unavailable
+        }
+      }
+    },
+    [user]
+  );
+
+  const hasProAccess = Boolean(
+    isAdmin ||
+      (subscription?.status === 'active' &&
+        new Date(subscription.expiresAt).getTime() > Date.now())
+  );
+  const todayQuizDone = learningProgress.lastQuizDateKey === getTodayDhakaKey();
 
   // Load private editable user profile (cached locally for instant paint)
   useEffect(() => {
@@ -2358,6 +2440,7 @@ export default function App() {
       heroImageUrl: safeHeroImg,
       menuLabels: cleanMenu,
       customAreas: normalizeCustomAreas(nextSettings.customAreas),
+      showSmartQuickAccess: nextSettings.showSmartQuickAccess !== false,
     });
     try {
       await setDoc(doc(db, 'settings', 'site'), {
@@ -3423,14 +3506,14 @@ export default function App() {
   return (
     <div
       data-admin-mode={isAdmin ? 'true' : 'false'}
-      className={`min-h-[100dvh] flex flex-col transition-colors ${
+      className={`min-h-[100dvh] w-full overflow-x-clip flex flex-col transition-colors ${
         isAdmin
           ? 'bg-[#14100B] text-slate-900 dark:text-amber-50'
           : 'bg-[#0F2421] text-slate-900 dark:text-slate-100'
       }`}
     >
       <div
-        className={`flex-1 flex flex-col ${
+        className={`flex-1 w-full overflow-x-clip flex flex-col ${
           isAdmin ? 'bg-[#FAF5E9] dark:bg-[#120F0A]' : 'bg-[#F6F9F8] dark:bg-[#0B1211]'
         }`}
       >
@@ -3468,29 +3551,29 @@ export default function App() {
 
       {/* Top Bar Contract: distinct Dark-Gold header in Admin mode, clean Teal/White for normal users */}
       <header
-        className={`no-print sticky top-0 z-30 backdrop-blur-md border-b transition-colors ${
+        className={`no-print sticky top-0 z-30 w-full backdrop-blur-md border-b transition-colors ${
           isAdmin
             ? 'bg-[#1D1710]/95 border-amber-500/55 text-amber-50'
             : 'bg-white/95 dark:bg-[#0E1715]/95 border-slate-200 dark:border-[#1E2E2B]'
         }`}
       >
-        <div className="max-w-7xl mx-auto h-14 md:h-16 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 md:gap-5">
-          {/* Brand Wordmark (lightweight CSS shine, immediately visible, zero ADMIN label beside menu) */}
+        <div className="max-w-7xl mx-auto h-14 md:h-16 px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-4 min-w-0">
+          {/* Brand Wordmark + Large Backgroundless Transparent Logo */}
           <button
             type="button"
             onClick={() => {
               setActiveTab('directory');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="group inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
+            className="group inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 shrink focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
           >
             <img
-              src={`${import.meta.env.BASE_URL}logo.png`}
+              src={`${import.meta.env.BASE_URL}logo-transparent.png`}
               alt={`${APP_BRAND_NAME} লোগো`}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white object-contain p-0.5 shadow-xs ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0 transition-transform duration-200 group-hover:scale-105"
+              className="w-10 h-9 sm:w-11 sm:h-10 md:w-12 md:h-11 object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-200 group-hover:scale-105"
             />
             <span
-              className={`font-display text-base sm:text-lg md:text-xl font-bold tracking-tight reh-brand-wordmark ${
+              className={`font-display text-[13.5px] min-[390px]:text-[15px] sm:text-lg md:text-xl font-bold tracking-tight truncate reh-brand-wordmark ${
                 isAdmin ? 'reh-brand-wordmark-admin' : ''
               }`}
             >
@@ -3552,13 +3635,13 @@ export default function App() {
             )}
           </nav>
 
-          {/* Right Actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Actions (compact on narrow phones so zero horizontal overflow) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowPaymentModal(true)}
               aria-label="প্রো প্ল্যান"
-              className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                 isAdmin
                   ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
                   : 'border-amber-400/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
@@ -3577,11 +3660,11 @@ export default function App() {
                 }}
                 aria-label="কন্ট্রোল প্যানেল"
                 title="কন্ট্রোল প্যানেল"
-                className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 shadow-sm"
+                className="relative min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] px-1.5 sm:px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 shadow-sm"
               >
                 <ShieldCheck className="w-4 h-4" />
                 {adminPendingCount > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-bold flex items-center justify-center tabular-nums">
                     {toBengaliDigits(adminPendingCount)}
                   </span>
                 )}
@@ -3592,7 +3675,7 @@ export default function App() {
               type="button"
               onClick={() => setDarkMode((v) => !v)}
               aria-label={darkMode ? 'ডে মোড চালু করুন' : 'নাইট মোড চালু করুন'}
-              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
+              className={`min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-xl shrink-0 transition-colors ${
                 isAdmin
                   ? 'text-amber-200 hover:bg-white/10'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28]'
@@ -3606,7 +3689,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShowProfileModal(true)}
                 title={effectiveDisplayName}
-                className={`min-h-[38px] px-2 sm:px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[34px] sm:min-h-[38px] px-1.5 sm:px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                   isAdmin
                     ? 'bg-amber-500/20 border border-amber-400/50 text-amber-100 hover:bg-amber-500/30'
                     : 'bg-slate-100 dark:bg-[#1C2B28] hover:bg-slate-200 dark:hover:bg-[#243734]'
@@ -3624,7 +3707,7 @@ export default function App() {
                     {effectiveDisplayName[0] || 'U'}
                   </span>
                 )}
-                <span className="max-w-[72px] sm:max-w-[96px] truncate">
+                <span className="hidden min-[400px]:inline max-w-[54px] sm:max-w-[96px] truncate">
                   {effectiveDisplayName.split(' ')[0] || 'প্রোফাইল'}
                 </span>
               </button>
@@ -3632,7 +3715,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleLogin}
-                className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="btn-cta-hover min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 লগিন
@@ -3681,34 +3764,32 @@ export default function App() {
               </div>
             </section>
 
-            {/* Premium Minimal 14-Widget Smart Dashboard (100% Live Data) */}
-            <SmartWidgetsGrid
-              institutions={institutions}
-              reviews={allReviews}
-              notes={allNotes}
-              news={allNews}
-              offers={allOffers}
-              admissionOverrides={admissionOverrides}
-              compareCount={compareIds.length}
-              hasProAccess={Boolean(
-                isAdmin ||
-                  (subscription?.status === 'active' &&
-                    new Date(subscription.expiresAt).getTime() > Date.now())
-              )}
-              onNavigateTab={(tab) => {
-                setActiveTab(tab);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onFilterCategory={(cat) => {
-                setSelectedCategory(cat);
-                setSelectedArea('সকল এলাকা');
-              }}
-              onFilterArea={(area) => {
-                setSelectedArea(area);
-                setSelectedCategory('all');
-              }}
-              onSelectInstitution={(inst) => setSelectedInstitution(inst)}
-            />
+            {/* Premium Minimal 14-Widget Smart Dashboard (Super Admin toggleable) */}
+            {siteSettings.showSmartQuickAccess !== false && (
+              <SmartWidgetsGrid
+                institutions={institutions}
+                reviews={allReviews}
+                notes={allNotes}
+                news={allNews}
+                offers={allOffers}
+                admissionOverrides={admissionOverrides}
+                compareCount={compareIds.length}
+                hasProAccess={hasProAccess}
+                onNavigateTab={(tab) => {
+                  setActiveTab(tab);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onFilterCategory={(cat) => {
+                  setSelectedCategory(cat);
+                  setSelectedArea('সকল এলাকা');
+                }}
+                onFilterArea={(area) => {
+                  setSelectedArea(area);
+                  setSelectedCategory('all');
+                }}
+                onSelectInstitution={(inst) => setSelectedInstitution(inst)}
+              />
+            )}
 
             {/* Smart Search & Filters */}
             <div className="space-y-3">
@@ -3897,29 +3978,25 @@ export default function App() {
               </div>
             </div>
 
-            {/* Directory Grid (Fast progressive infinite scroll) */}
-            {filteredInstitutions.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-12 text-center space-y-3">
-                <Building2 className="w-8 h-8 mx-auto text-slate-400" />
-                <p className="font-bold">কোনো প্রতিষ্ঠান বা শিক্ষক খুঁজে পাওয়া যায়নি</p>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  অন্য বিষয় বা এলাকা দিয়ে খুঁজুন অথবা নতুন আবেদন জমা দিন।
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('all');
-                    setSelectedArea('সকল এলাকা');
-                    setSelectedSubject('সকল বিষয়');
-                    setSelectedStudyType('সকল ধরন');
-                    setMaxFee(0);
-                  }}
-                  className="min-h-[40px] px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold"
-                >
-                  সব ফিল্টার মুছুন
-                </button>
-              </div>
+            {/* Directory Grid (Skeleton Loading + Smart Empty State + Fast progressive infinite scroll) */}
+            {loadingCatalog && institutions.length === 0 ? (
+              <SkeletonCardGrid count={6} />
+            ) : filteredInstitutions.length === 0 ? (
+              <SmartEmptyState
+                icon={<Building2 className="w-6 h-6" />}
+                title="কোনো প্রতিষ্ঠান বা শিক্ষক খুঁজে পাওয়া যায়নি"
+                description="ভিন্ন বিষয়, এলাকা বা কীওয়ার্ড দিয়ে অনুসন্ধান করুন অথবা আপনার প্রতিষ্ঠানটি নতুনভাবে যুক্ত করার আবেদন জমা দিন।"
+                actionLabel="সব ফিল্টার মুছুন"
+                onAction={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('all');
+                  setSelectedArea('সকল এলাকা');
+                  setSelectedSubject('সকল বিষয়');
+                  setSelectedStudyType('সকল ধরন');
+                  setMaxFee(0);
+                  setSortBy('default');
+                }}
+              />
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -4144,6 +4221,7 @@ export default function App() {
           setShowAdminPanel(true);
         }}
         onOpenSupportChat={() => setShowSupportChat(true)}
+        onNotify={showToast}
       />
 
       {/* Mobile / App Fixed Bottom Navigation Bar (dynamic overflow pushes extra items into "আরও") */}
@@ -4435,6 +4513,10 @@ export default function App() {
             onOpenAdmin={() => setShowAdminPanel(true)}
             onOpenPayment={() => setShowPaymentModal(true)}
             onOpenSupportChat={() => setShowSupportChat(true)}
+            onOpenLearningDashboard={() => {
+              setDailyQuizInitialTab('dashboard');
+              setShowDailyQuizModal(true);
+            }}
             onNavigateTab={(tab) => {
               setActiveTab(tab);
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -4446,6 +4528,19 @@ export default function App() {
               setAuthRevision((v) => v + 1);
             }}
             onLogout={handleLogout}
+          />
+        )}
+
+        {/* Daily Quiz (20 NCTB MCQs) & Personal Learning Dashboard Modal */}
+        {showDailyQuizModal && (
+          <DailyQuizModal
+            initialTab={dailyQuizInitialTab}
+            progress={learningProgress}
+            hasProAccess={hasProAccess}
+            onClose={() => setShowDailyQuizModal(false)}
+            onUpdateProgress={handleUpdateLearningProgress}
+            onOpenPayment={() => setShowPaymentModal(true)}
+            onNotify={showToast}
           />
         )}
 
@@ -4689,6 +4784,33 @@ export default function App() {
           <Plus className="w-5 h-5" />
         </button>
       </div>
+
+      {/* Floating Minimal Icon-Only Daily Quiz Trigger (Bottom-Left) */}
+      <button
+        type="button"
+        onClick={() => {
+          setDailyQuizInitialTab('quiz');
+          setShowDailyQuizModal(true);
+        }}
+        aria-label="আজকের কুইজ (২০টি MCQ)"
+        title="আজকের কুইজ (২০টি MCQ)"
+        className={`no-print fixed bottom-[calc(4.65rem+env(safe-area-inset-bottom))] lg:bottom-4 left-3.5 lg:left-4 z-30 w-11 h-11 rounded-full shadow-lg border flex items-center justify-center transition-all duration-200 ${
+          isAdmin
+            ? 'bg-[#1D1710] hover:bg-[#2F2418] text-amber-300 border-amber-400/60'
+            : 'bg-gradient-to-br from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white border-emerald-300/40'
+        }`}
+      >
+        <ListChecks className="w-5 h-5" />
+        {!todayQuizDone && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#0B1211]"
+          />
+        )}
+      </button>
+
+      {/* Floating Back to Top Button (above Right Quick Menu FAB when scrolled) */}
+      <BackToTopButton isAdmin={isAdmin} />
 
       {/* Offline Mode Indicator */}
       <OfflineIndicator />

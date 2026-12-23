@@ -21,6 +21,7 @@ export default defineConfig(() => {
           'favicon-32x32.png',
           'favicon-48x48.png',
           'logo.png',
+          'logo-transparent.png',
           'apple-touch-icon.png',
           'icon.svg',
           'pwa-192x192.png',

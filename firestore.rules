@@ -173,7 +173,7 @@ service cloud.firestore {
           'officeAddress', 'officeHours', 'facebookUrl', 'youtubeUrl',
           'noticeText', 'copyrightText',
           'heroTitle', 'heroSubtitle', 'heroImageUrl', 'menuLabels', 'customAreas',
-          'updatedAt'
+          'showSmartQuickAccess', 'updatedAt'
         ])
         && data.tagline is string && data.tagline.size() <= 160
         && data.aboutText is string && data.aboutText.size() <= 600
@@ -191,6 +191,25 @@ service cloud.firestore {
         && (!('heroImageUrl' in data) || isSafeImage(data.heroImageUrl, 220000))
         && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 10))
         && isOptionalStringList(data, 'customAreas', 100)
+        && (!('showSmartQuickAccess' in data) || data.showSmartQuickAccess is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: LearningProgress (private per-user quiz history & saved questions)
+    function isValidLearningProgress(data) {
+      return data.keys().hasAll(['userId', 'totalAttempts', 'totalScore', 'totalQuestions', 'streakDays', 'attempts', 'savedQuestions', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'totalAttempts', 'totalScore', 'totalQuestions',
+          'streakDays', 'lastQuizDateKey', 'attempts', 'savedQuestions', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_-]+$')
+        && data.totalAttempts is number && data.totalAttempts >= 0 && data.totalAttempts <= 100000
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 2000000
+        && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 2000000
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 36500
+        && isOptionalString(data, 'lastQuizDateKey', 20)
+        && data.attempts is list && data.attempts.size() <= 90
+        && data.savedQuestions is list && data.savedQuestions.size() <= 120
         && data.updatedAt is timestamp;
     }
 
@@ -805,6 +824,19 @@ service cloud.firestore {
         && isValidNewsletterSubscriber(incoming())
         && incoming().createdAt == request.time;
       allow get, list, update, delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    // Personal Daily Quiz & Learning Dashboard progress (strictly owner-scoped)
+    match /learningProgress/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidLearningProgress(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }
   }
 }
