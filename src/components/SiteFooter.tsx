@@ -30,7 +30,7 @@ import {
   type SiteSettings,
 } from '../types';
 import { FooterInfoModal, type FooterInfoPage } from './FooterInfoModal';
-import { QuickShareBar } from './QuickShareBar';
+
 
 const NEWSLETTER_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NEWSLETTER_CACHE_KEY = 'reh_newsletter_subscribed_v1';
@@ -646,16 +646,7 @@ export function SiteFooter({
           </form>
         </div>
 
-        {/* Quick Share Strip (WhatsApp, Facebook, Copy Link) */}
-        <div
-          className={`rounded-2xl border px-4 py-3 ${
-            isAdmin
-              ? 'bg-amber-500/6 border-amber-400/20'
-              : 'bg-white/4 border-white/10'
-          }`}
-        >
-          <QuickShareBar tone="dark" onCopied={onNotify} />
-        </div>
+
 
         {/* Bottom Legal, Info Links & Copyright Row */}
         <div className="pt-5 border-t border-white/10 space-y-3">
