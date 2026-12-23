@@ -3565,7 +3565,7 @@ export default function App() {
               setActiveTab('directory');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="group inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 shrink focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
+            className="group inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
           >
             <img
               src={`${import.meta.env.BASE_URL}logo-transparent.png`}
