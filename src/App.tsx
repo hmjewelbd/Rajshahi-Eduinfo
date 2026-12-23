@@ -3484,6 +3484,11 @@ export default function App() {
             }}
             className="group inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
           >
+            <img
+              src={`${import.meta.env.BASE_URL}logo.png`}
+              alt={`${APP_BRAND_NAME} লোগো`}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white object-contain p-0.5 shadow-xs ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0 transition-transform duration-200 group-hover:scale-105"
+            />
             <span
               className={`font-display text-base sm:text-lg md:text-xl font-bold tracking-tight reh-brand-wordmark ${
                 isAdmin ? 'reh-brand-wordmark-admin' : ''

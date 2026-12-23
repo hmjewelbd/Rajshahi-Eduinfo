@@ -17,6 +17,10 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
+          'logo.png',
           'apple-touch-icon.png',
           'icon.svg',
           'pwa-192x192.png',
@@ -32,7 +36,7 @@ export default defineConfig(() => {
           lang: 'bn',
           dir: 'ltr',
           theme_color: '#0A7267',
-          background_color: '#0A7267',
+          background_color: '#FFFFFF',
           display: 'standalone',
           orientation: 'portrait-primary',
           prefer_related_applications: false,

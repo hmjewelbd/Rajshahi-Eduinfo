@@ -243,13 +243,22 @@ export function SiteFooter({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
           {/* Col 1: Brand & Live Stats */}
           <div className="space-y-3.5">
-            <div>
-              <p className="font-display text-xl font-bold tracking-tight text-white">
-                {APP_BRAND_NAME}
-              </p>
-              <p className={`text-xs font-medium mt-0.5 ${isAdmin ? 'text-amber-300' : 'text-teal-300'}`}>
-                {settings.tagline}
-              </p>
+            <div className="flex items-center gap-3">
+              <img
+                src={`${import.meta.env.BASE_URL}logo.png`}
+                alt={`${APP_BRAND_NAME} লোগো`}
+                loading="lazy"
+                decoding="async"
+                className="w-11 h-11 rounded-2xl bg-white object-contain p-0.5 shadow-md ring-1 ring-white/25 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="font-display text-xl font-bold tracking-tight text-white">
+                  {APP_BRAND_NAME}
+                </p>
+                <p className={`text-xs font-medium mt-0.5 ${isAdmin ? 'text-amber-300' : 'text-teal-300'}`}>
+                  {settings.tagline}
+                </p>
+              </div>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed">
               {settings.aboutText}

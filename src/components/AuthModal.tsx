@@ -191,13 +191,20 @@ export function AuthModal({
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="auth-modal-title" className="font-display text-xl font-bold leading-snug">
-              {APP_BRAND_NAME}-এ প্রবেশ করুন
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              কোনো ব্রাউজারে না গিয়েই সরাসরি অ্যাপের ভেতর থেকে লগইন করুন
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={`${import.meta.env.BASE_URL}logo.png`}
+              alt={`${APP_BRAND_NAME} লোগো`}
+              className="w-10 h-10 rounded-xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0"
+            />
+            <div className="min-w-0">
+              <h2 id="auth-modal-title" className="font-display text-xl font-bold leading-snug">
+                {APP_BRAND_NAME}-এ প্রবেশ করুন
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                কোনো ব্রাউজারে না গিয়েই সরাসরি অ্যাপের ভেতর থেকে লগইন করুন
+              </p>
+            </div>
           </div>
           <button
             type="button"

@@ -116,9 +116,11 @@ export function PWAInstallButton({
     ) : variant === 'banner' ? (
       <div className="no-print lg:hidden fixed bottom-[70px] left-3 right-3 z-30 rounded-2xl bg-gradient-to-r from-teal-800 to-emerald-800 text-white shadow-xl border border-teal-400/35 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-            <Smartphone className="w-5 h-5 text-amber-300" />
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}logo.png`}
+            alt={`${APP_BRAND_NAME} আইকন`}
+            className="w-9 h-9 rounded-xl bg-white object-contain p-0.5 shadow-sm shrink-0"
+          />
           <div className="min-w-0">
             <p className="text-xs font-bold truncate">{APP_BRAND_NAME} অ্যাপ</p>
             <p className="text-[10.5px] text-teal-100 truncate">
@@ -174,9 +176,11 @@ export function PWAInstallButton({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-11 h-11 rounded-2xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
-                  <Smartphone className="w-5 h-5" />
-                </div>
+                <img
+                  src={`${import.meta.env.BASE_URL}logo.png`}
+                  alt={`${APP_BRAND_NAME} আইকন`}
+                  className="w-11 h-11 rounded-2xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/15 shrink-0"
+                />
                 <div>
                   <h3 className="text-base font-bold">Android মোবাইলে অ্যাপ ইনস্টল করুন</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
