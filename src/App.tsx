@@ -3581,13 +3581,13 @@ export default function App() {
             </span>
           </button>
 
-          {/* Desktop Smart Interactive Pill Navigation with Dynamic Sliding Indicator */}
+          {/* Desktop Smart Interactive Pill Navigation (Clean solid fill, zero golden borders, tight-fit non-truncating) */}
           <nav
             ref={desktopNavRef}
             aria-label="প্রধান নেভিগেশন"
-            className={`relative hidden lg:flex items-center gap-1 p-1 pb-1.5 rounded-2xl border overflow-x-auto no-scrollbar max-w-full ${
+            className={`relative hidden lg:flex items-center gap-0.5 xl:gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar max-w-full ${
               isAdmin
-                ? 'bg-black/30 border-amber-500/30'
+                ? 'bg-black/30 border-amber-500/20'
                 : 'bg-slate-100/90 dark:bg-[#142220] border-slate-200/80 dark:border-[#223532]'
             }`}
           >
@@ -3595,9 +3595,7 @@ export default function App() {
               const Icon = item.icon;
               const active = activeTab === item.id;
               const theme = NAV_THEME[item.id];
-              const activeCls = isAdmin
-                ? `${theme.desktopActive} ring-1 ring-amber-300/75`
-                : theme.desktopActive;
+              const activeCls = theme.desktopActive;
               const idleCls = isAdmin ? theme.adminIdle : theme.desktopIdle;
               return (
                 <button
@@ -3611,28 +3609,15 @@ export default function App() {
                     setActiveTab(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative px-2 xl:px-2.5 py-1.5 rounded-xl text-[12px] xl:text-[13px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                     active ? activeCls : idleCls
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="whitespace-nowrap shrink-0">{item.label}</span>
                 </button>
               );
             })}
-            {/* Dynamic sliding active indicator (follows active menu smoothly, zero layout shift) */}
-            {desktopIndicator.ready && (
-              <span
-                aria-hidden="true"
-                className="reh-nav-slider absolute left-0 bottom-[2px] h-[3px] rounded-full"
-                style={{
-                  transform: `translate3d(${desktopIndicator.left}px, 0, 0)`,
-                  width: `${desktopIndicator.width}px`,
-                  backgroundImage: activeNavIndicator.gradient,
-                  boxShadow: activeNavIndicator.glow,
-                }}
-              />
-            )}
           </nav>
 
           {/* Right Actions (compact on narrow phones so zero horizontal overflow) */}
@@ -4237,19 +4222,6 @@ export default function App() {
           ref={mobileBottomNavRef}
           className="relative flex items-stretch justify-around px-1 pt-1.5 pb-1 min-h-[58px]"
         >
-          {/* Dynamic sliding active indicator for Mobile Bottom Bar */}
-          {mobileIndicator.ready && (
-            <span
-              aria-hidden="true"
-              className="reh-nav-slider absolute left-0 top-0 h-[3px] rounded-full"
-              style={{
-                transform: `translate3d(${mobileIndicator.left}px, 0, 0)`,
-                width: `${mobileIndicator.width}px`,
-                backgroundImage: activeNavIndicator.gradient,
-                boxShadow: activeNavIndicator.glow,
-              }}
-            />
-          )}
           {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
