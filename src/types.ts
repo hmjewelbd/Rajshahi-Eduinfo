@@ -717,7 +717,7 @@ const RAW_RAJSHAHI_AREAS = [
   'সাহেব বাজার',
   'সোনাদীঘি',
   'হড়গ্রাম',
-  'হেতমখাঁ',
+  'হেতেমখাঁ',
 ];
 
 export const RAJSHAHI_AREAS = [
@@ -870,13 +870,18 @@ export const APP_BRAND_NAME = 'Rajshahi Edu Hub';
 
 export const CUSTOM_AREA_OPTION = '__custom_area__';
 
+export function normalizeLocationSpelling(value?: string): string {
+  if (!value) return '';
+  return value.replace(/হেতমখাঁ/g, 'হেতেমখাঁ').replace(/হেতমখা/g, 'হেতেমখা');
+}
+
 export function normalizeCustomAreas(raw?: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>(RAJSHAHI_AREAS.map((a) => a.trim().toLowerCase()));
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== 'string') continue;
-    const clean = item.trim().replace(/\s+/g, ' ').slice(0, 100);
+    const clean = normalizeLocationSpelling(item.trim().replace(/\s+/g, ' ').slice(0, 100));
     if (clean.length < 2) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;

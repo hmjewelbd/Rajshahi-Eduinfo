@@ -102,6 +102,7 @@ const AREA_SYNONYMS: { canonical: string; terms: string[] }[] = [
   { canonical: 'কাদিরগঞ্জ', terms: ['কাদিরগঞ্জ', 'kadirganj', 'kadirgonj'] },
   { canonical: 'বড়কুঠি', terms: ['বড়কুঠি', 'boro kuthi', 'borokuthi'] },
   { canonical: 'সাগরপাড়া', terms: ['সাগরপাড়া', 'sagorpara', 'sagarpara'] },
+  { canonical: 'হেতেমখাঁ', terms: ['হেতেমখাঁ', 'হেতেমখা', 'হেতমখাঁ', 'হেতমখা', 'hetemkha', 'hetemkhan', 'hetomkha'] },
 ];
 
 const CATEGORY_SYNONYMS: { category: Institution['category']; label: string; terms: string[] }[] = [

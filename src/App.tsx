@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building,
@@ -73,6 +73,7 @@ import {
   getMenuLabel,
   getMergedAreas,
   normalizeCustomAreas,
+  normalizeLocationSpelling,
   normalizeSiteSettings,
   RAJSHAHI_AREAS,
   STUDY_TYPE_FILTERS,
@@ -508,8 +509,139 @@ const InstitutionCard = memo(function InstitutionCard({
   );
 });
 
+const VALID_APP_TABS: readonly AppTab[] = [
+  'directory',
+  'offers',
+  'compare',
+  'admission',
+  'notes',
+  'generator',
+  'mess',
+  'house',
+  'food',
+  'news',
+];
+
+const NAV_INDICATOR_STYLE: Record<AppTab, { gradient: string; glow: string }> = {
+  directory: {
+    gradient: 'linear-gradient(90deg, #0f766e, #10b981)',
+    glow: '0 2px 10px rgba(16, 185, 129, 0.45)',
+  },
+  offers: {
+    gradient: 'linear-gradient(90deg, #7e22ce, #d946ef)',
+    glow: '0 2px 10px rgba(217, 70, 239, 0.45)',
+  },
+  compare: {
+    gradient: 'linear-gradient(90deg, #4f46e5, #8b5cf6)',
+    glow: '0 2px 10px rgba(139, 92, 246, 0.45)',
+  },
+  admission: {
+    gradient: 'linear-gradient(90deg, #0F3D5E, #06b6d4)',
+    glow: '0 2px 10px rgba(6, 182, 212, 0.45)',
+  },
+  notes: {
+    gradient: 'linear-gradient(90deg, #047857, #22c55e)',
+    glow: '0 2px 10px rgba(34, 197, 94, 0.45)',
+  },
+  generator: {
+    gradient: 'linear-gradient(90deg, #1d4ed8, #6366f1)',
+    glow: '0 2px 10px rgba(99, 102, 241, 0.45)',
+  },
+  mess: {
+    gradient: 'linear-gradient(90deg, #0369a1, #06b6d4)',
+    glow: '0 2px 10px rgba(6, 182, 212, 0.45)',
+  },
+  house: {
+    gradient: 'linear-gradient(90deg, #334155, #f59e0b)',
+    glow: '0 2px 10px rgba(245, 158, 11, 0.45)',
+  },
+  food: {
+    gradient: 'linear-gradient(90deg, #ea580c, #fbbf24)',
+    glow: '0 2px 10px rgba(245, 158, 11, 0.45)',
+  },
+  news: {
+    gradient: 'linear-gradient(90deg, #be123c, #ec4899)',
+    glow: '0 2px 10px rgba(236, 72, 153, 0.45)',
+  },
+};
+
+function isValidAppTab(val: string | null | undefined): val is AppTab {
+  return Boolean(val && VALID_APP_TABS.includes(val as AppTab));
+}
+
+function getInitialTabFromUrl(): AppTab {
+  if (typeof window === 'undefined') return 'directory';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qTab = params.get('tab');
+    if (isValidAppTab(qTab)) return qTab;
+    const hTab = window.location.hash.replace(/^#/, '');
+    if (isValidAppTab(hTab)) return hTab;
+  } catch {
+    // ignore URL parsing errors
+  }
+  return 'directory';
+}
+
+function buildTabUrl(tab: AppTab): string {
+  if (typeof window === 'undefined') return '/';
+  try {
+    const url = new URL(window.location.href);
+    if (tab === 'directory') {
+      url.searchParams.delete('tab');
+    } else {
+      url.searchParams.set('tab', tab);
+    }
+    if (url.hash && isValidAppTab(url.hash.replace(/^#/, ''))) {
+      url.hash = '';
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return tab === 'directory' ? '/' : `/?tab=${tab}`;
+  }
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('directory');
+  const [activeTab, setActiveTabState] = useState<AppTab>(() => getInitialTabFromUrl());
+  const activeTabRef = useRef<AppTab>(activeTab);
+  const tabHistoryRef = useRef<AppTab[]>([]);
+  const allowRealExitRef = useRef(false);
+  const lastBackPressRef = useRef(0);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const desktopTabBtnRefs = useRef<Partial<Record<AppTab, HTMLButtonElement | null>>>({});
+  const [desktopIndicator, setDesktopIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+  const mobileTabBtnRefs = useRef<Partial<Record<AppTab | '__more__', HTMLButtonElement | null>>>({});
+  const [mobileIndicator, setMobileIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  const setActiveTab = useCallback((nextTab: AppTab) => {
+    const current = activeTabRef.current;
+    if (nextTab === current) return;
+    const stack = tabHistoryRef.current;
+    if (stack[stack.length - 1] !== current) {
+      stack.push(current);
+      if (stack.length > 30) stack.shift();
+    }
+    activeTabRef.current = nextTab;
+    setActiveTabState(nextTab);
+    try {
+      window.history.pushState({ rehTab: nextTab, rehNav: true }, '', buildTabUrl(nextTab));
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -889,44 +1021,101 @@ export default function App() {
     showExitConfirm,
   ]);
 
-  // Mobile Back Button + Browser Popstate Exit Confirmation Guard
+  // Mobile Back Button + Browser Popstate Step-by-Step History & Exit Confirmation Guard
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    let allowRealExit = false;
+    allowRealExitRef.current = false;
 
-    const handleBackAction = () => {
-      const state = backStateRef.current;
-      if (state.hasModal) {
-        state.closeTopModal();
+    const pushGuard = (tab: AppTab, replace = false) => {
+      try {
+        const nextUrl = buildTabUrl(tab);
+        if (replace) {
+          window.history.replaceState({ rehTab: tab, rehExitGuard: true }, '', nextUrl);
+        } else {
+          window.history.pushState({ rehTab: tab, rehExitGuard: true }, '', nextUrl);
+        }
+      } catch {
+        // ignore history errors
+      }
+    };
+
+    const handleBackAction = (incomingStateTab?: AppTab | null) => {
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 180) {
+        pushGuard(activeTabRef.current);
         return;
       }
-      if (state.activeTab !== 'directory') {
-        setActiveTab('directory');
+      lastBackPressRef.current = now;
+
+      const state = backStateRef.current;
+      // 1. Close top-most modal / sheet / menu first
+      if (state.hasModal) {
+        state.closeTopModal();
+        pushGuard(state.activeTab);
+        return;
+      }
+
+      // 2. Respect browser history entry if moving between internal tabs (Back / Forward)
+      if (incomingStateTab && incomingStateTab !== state.activeTab) {
+        const stack = tabHistoryRef.current;
+        if (stack.length > 0 && stack[stack.length - 1] === incomingStateTab) {
+          stack.pop();
+        }
+        activeTabRef.current = incomingStateTab;
+        setActiveTabState(incomingStateTab);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
+
+      // 3. Step back through internal tab history stack (e.g. Question Generator -> Institution -> Home)
+      if (tabHistoryRef.current.length > 0) {
+        const prevTab = tabHistoryRef.current.pop()!;
+        activeTabRef.current = prevTab;
+        setActiveTabState(prevTab);
+        pushGuard(prevTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // 4. Non-home tab without prior stack: return to Home before asking to exit
+      if (state.activeTab !== 'directory') {
+        activeTabRef.current = 'directory';
+        setActiveTabState('directory');
+        pushGuard('directory');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // 5. Home page: NEVER exit directly — show confirmation dialog
       setShowExitConfirm(true);
+      pushGuard('directory');
     };
 
-    // Push guard history entry for mobile browsers / WebViews without Capacitor App plugin
+    // Initialize root entry and guard entry so Home back press always triggers confirmation
+    const initTab = activeTabRef.current;
     try {
-      if (!window.history.state?.rehExitGuard) {
-        window.history.pushState({ rehExitGuard: true }, '', window.location.href);
+      if (!window.history.state?.rehExitGuard && !window.history.state?.rehNav) {
+        pushGuard(initTab, true);
+        pushGuard(initTab, false);
       }
     } catch {
       // ignore history errors
     }
 
-    const onPopState = () => {
-      if (allowRealExit) return;
-      handleBackAction();
-      try {
-        window.history.pushState({ rehExitGuard: true }, '', window.location.href);
-      } catch {
-        // ignore history errors
-      }
+    const onPopState = (ev: PopStateEvent) => {
+      if (allowRealExitRef.current) return;
+      const rawTab = (ev.state as { rehTab?: string } | null)?.rehTab;
+      const stateTab = isValidAppTab(rawTab) ? rawTab : null;
+      handleBackAction(stateTab);
     };
     window.addEventListener('popstate', onPopState);
+
+    // WebView / Cordova legacy backbutton event support
+    const onWebViewBack = (ev: Event) => {
+      ev.preventDefault?.();
+      handleBackAction(null);
+    };
+    document.addEventListener('backbutton', onWebViewBack);
 
     // Capacitor Android native hardware backButton listener
     const capApp = (
@@ -946,7 +1135,7 @@ export default function App() {
 
     let capRemove: (() => void) | null = null;
     if (capApp?.addListener) {
-      Promise.resolve(capApp.addListener('backButton', handleBackAction))
+      Promise.resolve(capApp.addListener('backButton', () => handleBackAction(null)))
         .then((handle) => {
           capRemove = () => handle?.remove?.();
         })
@@ -954,8 +1143,9 @@ export default function App() {
     }
 
     return () => {
-      allowRealExit = true;
+      allowRealExitRef.current = true;
       window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('backbutton', onWebViewBack);
       capRemove?.();
     };
   }, []);
@@ -1232,7 +1422,12 @@ export default function App() {
   }, [sampleOverrides.hiddenIds.institutions, sampleOverrides.edited.institutions]);
 
   const allManagedInstitutions = useMemo(
-    () => [...localInstitutions, ...remoteInstitutions, ...visibleSampleInstitutions],
+    () =>
+      [...localInstitutions, ...remoteInstitutions, ...visibleSampleInstitutions].map((inst) => ({
+        ...inst,
+        area: normalizeLocationSpelling(inst.area),
+        address: normalizeLocationSpelling(inst.address),
+      })),
     [localInstitutions, remoteInstitutions, visibleSampleInstitutions]
   );
 
@@ -2874,6 +3069,62 @@ export default function App() {
   const mobileOverflowItems = navItems.slice(mobileVisibleCount);
   const isOverflowTabActive = mobileOverflowItems.some((i) => i.id === activeTab);
   const activeOverflowTheme = isOverflowTabActive ? NAV_THEME[activeTab] : null;
+  const activeNavIndicator = NAV_INDICATOR_STYLE[activeTab];
+
+  // Dynamic sliding indicator measurement for Desktop Navigation Bar
+  useLayoutEffect(() => {
+    const updateDesktopIndicator = () => {
+      const navEl = desktopNavRef.current;
+      const btnEl = desktopTabBtnRefs.current[activeTab];
+      if (!navEl || !btnEl || navEl.offsetParent === null) return;
+      const navRect = navEl.getBoundingClientRect();
+      const btnRect = btnEl.getBoundingClientRect();
+      const left = Math.round(btnRect.left - navRect.left + navEl.scrollLeft + 8);
+      const width = Math.max(20, Math.round(btnRect.width - 16));
+      setDesktopIndicator({ left, width, ready: true });
+    };
+    updateDesktopIndicator();
+    const raf = window.requestAnimationFrame(updateDesktopIndicator);
+    window.addEventListener('resize', updateDesktopIndicator);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && desktopNavRef.current
+        ? new ResizeObserver(updateDesktopIndicator)
+        : null;
+    if (ro && desktopNavRef.current) ro.observe(desktopNavRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateDesktopIndicator);
+      ro?.disconnect();
+    };
+  }, [activeTab, compareIds.length, siteSettings.menuLabels, isAdmin]);
+
+  // Dynamic sliding indicator measurement for Mobile Bottom Navigation Bar
+  useLayoutEffect(() => {
+    const updateMobileIndicator = () => {
+      const navEl = mobileBottomNavRef.current;
+      const targetKey: AppTab | '__more__' = isOverflowTabActive ? '__more__' : activeTab;
+      const btnEl = mobileTabBtnRefs.current[targetKey];
+      if (!navEl || !btnEl || navEl.offsetParent === null) return;
+      const navRect = navEl.getBoundingClientRect();
+      const btnRect = btnEl.getBoundingClientRect();
+      const left = Math.round(btnRect.left - navRect.left + 10);
+      const width = Math.max(18, Math.round(btnRect.width - 20));
+      setMobileIndicator({ left, width, ready: true });
+    };
+    updateMobileIndicator();
+    const raf = window.requestAnimationFrame(updateMobileIndicator);
+    window.addEventListener('resize', updateMobileIndicator);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && mobileBottomNavRef.current
+        ? new ResizeObserver(updateMobileIndicator)
+        : null;
+    if (ro && mobileBottomNavRef.current) ro.observe(mobileBottomNavRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateMobileIndicator);
+      ro?.disconnect();
+    };
+  }, [activeTab, isOverflowTabActive, mobileVisibleCount, siteSettings.menuLabels]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -2938,30 +3189,29 @@ export default function App() {
         }`}
       >
         <div className="max-w-7xl mx-auto h-14 md:h-16 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 md:gap-5">
-          {/* Brand Wordmark */}
+          {/* Brand Wordmark (lightweight CSS shine, immediately visible, zero ADMIN label beside menu) */}
           <button
             type="button"
-            onClick={() => setActiveTab('directory')}
-            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+            onClick={() => {
+              setActiveTab('directory');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="group inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
           >
             <span
-              className={`font-display text-base sm:text-lg md:text-xl font-bold tracking-tight ${
-                isAdmin ? 'text-amber-300' : 'text-teal-800 dark:text-teal-300'
+              className={`font-display text-base sm:text-lg md:text-xl font-bold tracking-tight reh-brand-wordmark ${
+                isAdmin ? 'reh-brand-wordmark-admin' : ''
               }`}
             >
               {APP_BRAND_NAME}
             </span>
-            {isAdmin && (
-              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold tracking-wide uppercase">
-                ADMIN
-              </span>
-            )}
           </button>
 
-          {/* Desktop Smart Interactive Pill Navigation */}
+          {/* Desktop Smart Interactive Pill Navigation with Dynamic Sliding Indicator */}
           <nav
+            ref={desktopNavRef}
             aria-label="প্রধান নেভিগেশন"
-            className={`hidden lg:flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar max-w-full ${
+            className={`relative hidden lg:flex items-center gap-1 p-1 pb-1.5 rounded-2xl border overflow-x-auto no-scrollbar max-w-full ${
               isAdmin
                 ? 'bg-black/30 border-amber-500/30'
                 : 'bg-slate-100/90 dark:bg-[#142220] border-slate-200/80 dark:border-[#223532]'
@@ -2971,7 +3221,6 @@ export default function App() {
               const Icon = item.icon;
               const active = activeTab === item.id;
               const theme = NAV_THEME[item.id];
-              const isOffers = item.id === 'offers';
               const activeCls = isAdmin
                 ? `${theme.desktopActive} ring-1 ring-amber-300/75`
                 : theme.desktopActive;
@@ -2979,23 +3228,37 @@ export default function App() {
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    desktopTabBtnRefs.current[item.id] = el;
+                  }}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => {
                     setActiveTab(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     active ? activeCls : idleCls
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.label}</span>
-                  {isOffers && !active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 animate-pulse" />
-                  )}
                 </button>
               );
             })}
+            {/* Dynamic sliding active indicator (follows active menu smoothly, zero layout shift) */}
+            {desktopIndicator.ready && (
+              <span
+                aria-hidden="true"
+                className="reh-nav-slider absolute left-0 bottom-[2px] h-[3px] rounded-full"
+                style={{
+                  transform: `translate3d(${desktopIndicator.left}px, 0, 0)`,
+                  width: `${desktopIndicator.width}px`,
+                  backgroundImage: activeNavIndicator.gradient,
+                  boxShadow: activeNavIndicator.glow,
+                }}
+              />
+            )}
           </nav>
 
           {/* Right Actions */}
@@ -3021,10 +3284,11 @@ export default function App() {
                   setAdminInitialTab('pending');
                   setShowAdminPanel(true);
                 }}
-                className="relative min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-sm"
+                aria-label="কন্ট্রোল প্যানেল"
+                title="কন্ট্রোল প্যানেল"
+                className="relative min-h-[38px] min-w-[38px] px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 shadow-sm"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">এডমিন</span>
+                <ShieldCheck className="w-4 h-4" />
                 {adminPendingCount > 0 && (
                   <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                     {toBengaliDigits(adminPendingCount)}
@@ -3600,8 +3864,21 @@ export default function App() {
       >
         <div
           ref={mobileBottomNavRef}
-          className="flex items-stretch justify-around px-1 pt-1 pb-1 min-h-[58px]"
+          className="relative flex items-stretch justify-around px-1 pt-1.5 pb-1 min-h-[58px]"
         >
+          {/* Dynamic sliding active indicator for Mobile Bottom Bar */}
+          {mobileIndicator.ready && (
+            <span
+              aria-hidden="true"
+              className="reh-nav-slider absolute left-0 top-0 h-[3px] rounded-full"
+              style={{
+                transform: `translate3d(${mobileIndicator.left}px, 0, 0)`,
+                width: `${mobileIndicator.width}px`,
+                backgroundImage: activeNavIndicator.gradient,
+                boxShadow: activeNavIndicator.glow,
+              }}
+            />
+          )}
           {mobilePrimaryItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -3609,13 +3886,17 @@ export default function App() {
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  mobileTabBtnRefs.current[item.id] = el;
+                }}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   setActiveTab(item.id);
                   setShowQuickFab(false);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative flex-1 min-w-0 max-w-[84px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all ${
+                className={`relative flex-1 min-w-0 max-w-[84px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-colors ${
                   active
                     ? isAdmin
                       ? `${theme.desktopActive} ring-1 ring-amber-300/75`
@@ -3640,13 +3921,16 @@ export default function App() {
 
           {mobileOverflowItems.length > 0 && (
             <button
+              ref={(el) => {
+                mobileTabBtnRefs.current.__more__ = el;
+              }}
               type="button"
               onClick={() => {
                 setShowQuickFab(false);
                 setShowMoreMenu(true);
               }}
               aria-label="আরও মেনু দেখুন"
-              className={`relative flex-1 min-w-0 max-w-[74px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all ${
+              className={`relative flex-1 min-w-0 max-w-[74px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-colors ${
                 isOverflowTabActive && activeOverflowTheme
                   ? isAdmin
                     ? `${activeOverflowTheme.desktopActive} ring-1 ring-amber-300/75`
@@ -3971,21 +4255,21 @@ export default function App() {
             <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 flex items-center justify-center font-display font-bold text-xl">
               ?
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                 অ্যাপ থেকে বের হতে চান?
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                আপনি কি নিশ্চিত যে {APP_BRAND_NAME} অ্যাপ থেকে বের হয়ে যেতে চান?
+                আপনি কি সত্যিই Rajshahi Education Hub থেকে বের হতে চান?
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setShowExitConfirm(false)}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-sm font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
+                className="min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
               >
-                না, থাকুন
+                না, অ্যাপে থাকুন
               </button>
               <button
                 type="button"
@@ -4002,13 +4286,33 @@ export default function App() {
                   ).Capacitor?.Plugins?.App;
                   if (typeof capApp?.exitApp === 'function') {
                     capApp.exitApp();
-                  } else {
-                    window.history.go(-2);
+                    return;
                   }
+                  allowRealExitRef.current = true;
+                  try {
+                    if (window.history.length > 2) {
+                      window.history.go(-2);
+                    } else {
+                      window.history.back();
+                    }
+                  } catch {
+                    allowRealExitRef.current = false;
+                  }
+                  window.setTimeout(() => {
+                    if (document.visibilityState === 'visible') {
+                      allowRealExitRef.current = false;
+                      try {
+                        window.history.pushState({ rehTab: 'directory', rehExitGuard: true }, '', buildTabUrl('directory'));
+                      } catch {
+                        // ignore
+                      }
+                      showToast('ট্যাবটি বন্ধ করতে ব্রাউজারের ক্লোজ বাটন ব্যবহার করুন।');
+                    }
+                  }, 320);
                 }}
-                className="min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold"
+                className="min-h-[44px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold"
               >
-                হ্যাঁ, বের হোন
+                হ্যাঁ, বের হতে চাই
               </button>
             </div>
           </div>
