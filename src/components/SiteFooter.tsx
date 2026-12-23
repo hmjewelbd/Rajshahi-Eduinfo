@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Crown,
   Edit3,
   ExternalLink,
+  Loader2,
   Mail,
   MapPin,
   MessageCircle,
@@ -13,8 +16,10 @@ import {
   Phone,
   Plus,
   Search,
+  Send,
   ShieldCheck,
 } from 'lucide-react';
+import { db } from '../firebase';
 import {
   APP_BRAND_NAME,
   buildWhatsAppUrl,
@@ -24,6 +29,32 @@ import {
   type AppTab,
   type SiteSettings,
 } from '../types';
+import { FooterInfoModal, type FooterInfoPage } from './FooterInfoModal';
+
+const NEWSLETTER_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NEWSLETTER_CACHE_KEY = 'reh_newsletter_subscribed_v1';
+
+async function hashEmailToDocId(email: string): Promise<string> {
+  const normalized = email.trim().toLowerCase();
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const encoded = new TextEncoder().encode(normalized);
+      const buf = await crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // fallback below
+  }
+  // Safe deterministic fallback matching ^[a-zA-Z0-9_-]+$
+  let h = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    h ^= normalized.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `sub_${(h >>> 0).toString(16)}_${normalized.length}`;
+}
 
 interface Props {
   settings: SiteSettings;
@@ -61,6 +92,11 @@ export function SiteFooter({
 
   const [footerAreaQuery, setFooterAreaQuery] = useState('');
   const [showAllAreas, setShowAllAreas] = useState(false);
+  const [infoPage, setInfoPage] = useState<FooterInfoPage | null>(null);
+
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [newsletterMessage, setNewsletterMessage] = useState('');
 
   const allAreas = useMemo(
     () => areas.filter((a) => a && a !== 'সকল এলাকা'),
@@ -103,6 +139,70 @@ export function SiteFooter({
     onQuickSearch(exact || clean, '');
     setFooterAreaQuery('');
   }
+
+  async function handleNewsletterSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = newsletterEmail.trim().toLowerCase();
+    if (!clean || clean.length > 160 || !NEWSLETTER_EMAIL_REGEX.test(clean)) {
+      setNewsletterStatus('error');
+      setNewsletterMessage('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।');
+      return;
+    }
+    try {
+      const savedListRaw = localStorage.getItem(NEWSLETTER_CACHE_KEY);
+      const savedList: string[] = savedListRaw ? JSON.parse(savedListRaw) : [];
+      if (Array.isArray(savedList) && savedList.includes(clean)) {
+        setNewsletterStatus('success');
+        setNewsletterMessage('এই ইমেইলটি ইতিমধ্যেই শিক্ষা আপডেট তালিকায় যুক্ত আছে।');
+        setNewsletterEmail('');
+        return;
+      }
+    } catch {
+      // ignore storage read error
+    }
+
+    setNewsletterStatus('loading');
+    setNewsletterMessage('');
+    try {
+      const subId = await hashEmailToDocId(clean);
+      await setDoc(doc(db, 'newsletterSubscribers', subId), {
+        email: clean,
+        source: 'footer',
+        createdAt: serverTimestamp(),
+      });
+      try {
+        const prevRaw = localStorage.getItem(NEWSLETTER_CACHE_KEY);
+        const prev: string[] = prevRaw ? JSON.parse(prevRaw) : [];
+        const next = Array.from(new Set([...(Array.isArray(prev) ? prev : []), clean])).slice(-10);
+        localStorage.setItem(NEWSLETTER_CACHE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage write error
+      }
+      setNewsletterStatus('success');
+      setNewsletterMessage('ধন্যবাদ! আপনি সফলভাবে শিক্ষা আপডেট নিউজলেটারে যুক্ত হয়েছেন।');
+      setNewsletterEmail('');
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        // Deterministic ID already exists (updates are locked for privacy)
+        setNewsletterStatus('success');
+        setNewsletterMessage('আপনার ইমেইলটি ইতিমধ্যেই আমাদের আপডেট তালিকায় সংরক্ষিত রয়েছে।');
+        setNewsletterEmail('');
+      } else {
+        setNewsletterStatus('error');
+        setNewsletterMessage('এখনই সাবস্ক্রাইব করা যায়নি। একটু পর আবার চেষ্টা করুন।');
+      }
+    }
+  }
+
+  const footerInfoLinks: Array<{ id: FooterInfoPage; label: string }> = [
+    { id: 'about', label: 'আমাদের সম্পর্কে' },
+    { id: 'terms', label: 'নীতি ও শর্তাবলী' },
+    { id: 'privacy', label: 'গোপনীয়তা নীতি' },
+    { id: 'faq', label: 'সাধারণ প্রশ্ন (FAQ)' },
+    { id: 'guide', label: 'ব্যবহার নির্দেশিকা' },
+    { id: 'contact', label: 'যোগাযোগ' },
+  ];
 
   return (
     <footer
@@ -476,12 +576,94 @@ export function SiteFooter({
           </div>
         </div>
 
-        {/* Bottom Copyright Row */}
-        <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span>{settings.copyrightText}</span>
-          <span>তৈরি ও পরিচালনায়: {APP_BRAND_NAME} · রাজশাহী, বাংলাদেশ</span>
+        {/* Newsletter Subscription Strip */}
+        <div
+          className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+            isAdmin
+              ? 'bg-amber-500/8 border-amber-400/25'
+              : 'bg-white/5 border-white/10'
+          }`}
+        >
+          <div className="space-y-1 max-w-xl">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Mail className="w-4 h-4 text-amber-300 shrink-0" />
+              শিক্ষা আপডেট ও ভর্তি বিজ্ঞপ্তি নিউজলেটার
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              রাজশাহীর গুরুত্বপূর্ণ ভর্তি বিজ্ঞপ্তি, পরীক্ষার রুটিন, ফলাফল ও নতুন নোটস আপডেট সরাসরি জানতে ইমেইল যুক্ত করুন।
+            </p>
+          </div>
+
+          <form onSubmit={handleNewsletterSubmit} className="w-full md:w-auto md:min-w-[340px] space-y-1.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="email"
+                maxLength={160}
+                value={newsletterEmail}
+                onChange={(e) => {
+                  setNewsletterEmail(e.target.value);
+                  if (newsletterStatus !== 'idle') setNewsletterStatus('idle');
+                }}
+                placeholder="আপনার ইমেইল ঠিকানা লিখুন..."
+                aria-label="নিউজলেটার ইমেইল ঠিকানা"
+                className="flex-1 min-w-0 min-h-[40px] px-3.5 rounded-xl bg-white/10 focus:bg-white/15 border border-white/15 focus:border-teal-400 text-xs text-white placeholder:text-slate-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={newsletterStatus === 'loading'}
+                className="min-h-[40px] px-4 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              >
+                {newsletterStatus === 'loading' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                সাবস্ক্রাইব
+              </button>
+            </div>
+            {newsletterMessage && (
+              <p
+                className={`text-[11px] flex items-center gap-1.5 ${
+                  newsletterStatus === 'success' ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {newsletterStatus === 'success' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                <span>{newsletterMessage}</span>
+              </p>
+            )}
+          </form>
+        </div>
+
+        {/* Bottom Legal, Info Links & Copyright Row */}
+        <div className="pt-5 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-xs text-slate-300">
+            {footerInfoLinks.map((link) => (
+              <button
+                key={link.id}
+                type="button"
+                onClick={() => setInfoPage(link.id)}
+                className="hover:text-amber-300 transition-colors font-medium"
+              >
+                {link.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span>{settings.copyrightText}</span>
+            <span>তৈরি ও পরিচালনায়: {APP_BRAND_NAME} · রাজশাহী, বাংলাদেশ</span>
+          </div>
         </div>
       </div>
+
+      <FooterInfoModal
+        page={infoPage}
+        settings={settings}
+        institutionCount={institutionCount}
+        noteCount={noteCount}
+        reviewCount={reviewCount}
+        onClose={() => setInfoPage(null)}
+        onOpenSupportChat={onOpenSupportChat}
+      />
     </footer>
   );
 }

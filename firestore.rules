@@ -36,7 +36,15 @@ service cloud.firestore {
       return !(field in data) || (
         data[field] is list &&
         data[field].size() <= maxItems &&
-        (data[field].size() == 0 || (data[field][0] is string && data[field][0].size() <= 100))
+        (
+          data[field].size() == 0 || (
+            data[field][0] is string &&
+            data[field][0].size() <= 100 &&
+            data[field][data[field].size() - 1] is string &&
+            data[field][data[field].size() - 1].size() <= 100 &&
+            data[field].join('|').size() <= maxItems * 101
+          )
+        )
       );
     }
     function isSafeUrl(url) {
@@ -432,6 +440,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: NewsletterSubscriber (zero public read/list to protect email PII)
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['email', 'source', 'createdAt'])
+        && data.keys().hasOnly(['email', 'source', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.source is string && data.source in ['footer']
+        && data.createdAt is timestamp;
+    }
+
     // Admins collection (read-only self check; managed via Firebase console)
     match /admins/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -779,6 +797,14 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isAdmin() && isValidId(chatId) && isValidId(messageId);
       }
+    }
+
+    // Newsletter email subscriptions (write-only public create, Super Admin only read/list/delete)
+    match /newsletterSubscribers/{subscriberId} {
+      allow create: if isValidId(subscriberId)
+        && isValidNewsletterSubscriber(incoming())
+        && incoming().createdAt == request.time;
+      allow get, list, update, delete: if isAdmin() && isValidId(subscriberId);
     }
   }
 }

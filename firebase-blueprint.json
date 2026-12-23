@@ -379,6 +379,17 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Write-only public footer newsletter subscription record readable strictly by Super Admin.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "source": { "type": "string", "enum": ["footer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "source", "createdAt"]
     }
   },
   "firestore": {
@@ -395,6 +406,7 @@
     "/news/{newsId}": { "schema": { "$ref": "#/entities/NewsArticle" }, "description": "Education news articles." },
     "/savedPapers/{paperId}": { "schema": { "$ref": "#/entities/SavedPaper" }, "description": "Private saved generated exam papers." },
     "/supportChats/{chatId}": { "schema": { "$ref": "#/entities/SupportChat" }, "description": "Private real-time help chat threads for teachers and institution owners." },
-    "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." }
+    "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." },
+    "/newsletterSubscribers/{subscriberId}": { "schema": { "$ref": "#/entities/NewsletterSubscriber" }, "description": "Privacy-protected footer newsletter email subscriptions." }
   }
 }

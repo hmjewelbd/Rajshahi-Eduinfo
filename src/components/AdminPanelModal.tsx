@@ -358,7 +358,7 @@ export function AdminPanelModal({
                 >
                   <div className="flex items-start gap-3">
                     {inst.institutionPhoto ? (
-                      <img src={inst.institutionPhoto} alt={inst.name} className="w-16 h-16 rounded-2xl object-cover shrink-0" />
+                      <img src={inst.institutionPhoto} alt={inst.name} loading="lazy" decoding="async" className="w-16 h-16 rounded-2xl object-cover shrink-0" />
                     ) : (
                       <div className="w-16 h-16 rounded-2xl bg-teal-800/15 text-teal-800 dark:text-teal-300 flex items-center justify-center font-bold text-xs shrink-0">
                         ছবি নেই

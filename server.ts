@@ -1686,8 +1686,15 @@ app.post('/api/news/collect', newsCollectLimiter, verifyCsrfOrigin, async (req, 
   }
 });
 
-// Force refresh endpoint with stricter rate limiting
-app.post('/api/admissions/refresh', admissionForceLimiter, verifyCsrfOrigin, async (_req, res) => {
+// Force refresh endpoint restricted strictly to Super Admin with stricter rate limiting
+app.post('/api/admissions/refresh', admissionForceLimiter, verifyCsrfOrigin, async (req, res) => {
+  const adminCaller = await requireSuperAdminCaller(req);
+  if (!adminCaller) {
+    return res.status(403).json({
+      ok: false,
+      error: 'এই কার্যক্রম শুধুমাত্র সুপার এডমিনের জন্য সংরক্ষিত।',
+    });
+  }
   const now = Date.now();
   if (now - lastForcedAdmissionMs < ADMISSION_FORCE_COOLDOWN_MS && liveAdmissionCache) {
     return res.json({

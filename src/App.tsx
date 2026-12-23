@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building,
@@ -126,6 +126,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SiteFooter } from './components/SiteFooter';
 import { OffersTickerBar } from './components/OffersTickerBar';
 import { AreaSelect } from './components/AreaSelect';
+import { SmartWidgetsGrid } from './components/SmartWidgetsGrid';
 
 // Code-split heavy views & modals for ultra-fast initial page load
 const InstitutionModal = lazy(() =>
@@ -741,8 +742,9 @@ export default function App() {
     readLocal<QuestionPaper>(LOCAL_KEYS.papers)
   );
 
-  // Smart search & filters
+  // Smart search & filters (deferred search keeps mobile typing instant)
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCategory, setSelectedCategory] = useState<'all' | InstitutionCategory>('all');
   const [selectedArea, setSelectedArea] = useState('সকল এলাকা');
   const mergedAreas = useMemo(() => getMergedAreas(siteSettings), [siteSettings]);
@@ -1545,7 +1547,7 @@ export default function App() {
       return true;
     });
 
-    return runSmartSearch(preFiltered, searchQuery, reviewsByInst, sortBy);
+    return runSmartSearch(preFiltered, deferredSearchQuery, reviewsByInst, sortBy);
   }, [
     institutions,
     selectedCategory,
@@ -1553,7 +1555,7 @@ export default function App() {
     selectedSubject,
     selectedStudyType,
     maxFee,
-    searchQuery,
+    deferredSearchQuery,
     sortBy,
     reviewsByInst,
   ]);
@@ -1569,7 +1571,7 @@ export default function App() {
     selectedSubject,
     selectedStudyType,
     maxFee,
-    searchQuery,
+    deferredSearchQuery,
     sortBy,
   ]);
 
@@ -3674,37 +3676,34 @@ export default function App() {
               </div>
             </section>
 
-            {/* Quick Summary Strip */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 border-b border-slate-200 dark:border-[#1E2E2B] pb-5">
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">অনুমোদিত তালিকা</p>
-                <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                  {toBengaliDigits(institutions.length)}টি
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">শিক্ষার্থীর রিভিউ</p>
-                <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                  {toBengaliDigits(allReviews.length)}টি
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">লেকচার শীট ও নোটস</p>
-                <p className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                  {toBengaliDigits(allNotes.length)}টি
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">তুলনায় নির্বাচিত</p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('compare')}
-                  className="text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300 mt-0.5 hover:underline"
-                >
-                  {toBengaliDigits(compareIds.length)} / ৩
-                </button>
-              </div>
-            </div>
+            {/* Premium Minimal 14-Widget Smart Dashboard (100% Live Data) */}
+            <SmartWidgetsGrid
+              institutions={institutions}
+              reviews={allReviews}
+              notes={allNotes}
+              news={allNews}
+              offers={allOffers}
+              admissionOverrides={admissionOverrides}
+              compareCount={compareIds.length}
+              hasProAccess={Boolean(
+                isAdmin ||
+                  (subscription?.status === 'active' &&
+                    new Date(subscription.expiresAt).getTime() > Date.now())
+              )}
+              onNavigateTab={(tab) => {
+                setActiveTab(tab);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onFilterCategory={(cat) => {
+                setSelectedCategory(cat);
+                setSelectedArea('সকল এলাকা');
+              }}
+              onFilterArea={(area) => {
+                setSelectedArea(area);
+                setSelectedCategory('all');
+              }}
+              onSelectInstitution={(inst) => setSelectedInstitution(inst)}
+            />
 
             {/* Smart Search & Filters */}
             <div className="space-y-3">
