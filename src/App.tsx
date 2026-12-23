@@ -4785,7 +4785,7 @@ export default function App() {
         </button>
       </div>
 
-      {/* Floating Minimal Icon-Only Daily Quiz Trigger (Bottom-Left) */}
+      {/* Floating Minimal Icon-Only Daily Quiz Trigger (Bottom-Left with 3s Entrance Pulse) */}
       <button
         type="button"
         onClick={() => {
@@ -4794,7 +4794,7 @@ export default function App() {
         }}
         aria-label="আজকের কুইজ (২০টি MCQ)"
         title="আজকের কুইজ (২০টি MCQ)"
-        className={`no-print fixed bottom-[calc(4.65rem+env(safe-area-inset-bottom))] lg:bottom-4 left-3.5 lg:left-4 z-30 w-11 h-11 rounded-full shadow-lg border flex items-center justify-center transition-all duration-200 ${
+        className={`no-print reh-quiz-entrance fixed bottom-[calc(4.65rem+env(safe-area-inset-bottom))] lg:bottom-4 left-3.5 lg:left-4 z-30 w-11 h-11 rounded-full shadow-lg border flex items-center justify-center transition-all duration-200 ${
           isAdmin
             ? 'bg-[#1D1710] hover:bg-[#2F2418] text-amber-300 border-amber-400/60'
             : 'bg-gradient-to-br from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white border-emerald-300/40'
