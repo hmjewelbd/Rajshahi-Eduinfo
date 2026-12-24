@@ -42,8 +42,7 @@ service cloud.firestore {
             data[field][0] is string &&
             data[field][0].size() <= 100 &&
             data[field][data[field].size() - 1] is string &&
-            data[field][data[field].size() - 1].size() <= 100 &&
-            data[field].join('|').size() <= maxItems * 101
+            data[field][data[field].size() - 1].size() <= 100
           )
         )
       );
@@ -55,7 +54,12 @@ service cloud.firestore {
       return val is string && val.size() <= maxLen && (
         val == '' ||
         val.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$') ||
-        val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        (val.size() > 23 && (
+          val[0:23] == 'data:image/jpeg;base64,' ||
+          val[0:23] == 'data:image/webp;base64,' ||
+          val[0:22] == 'data:image/png;base64,' ||
+          val[0:22] == 'data:image/jpg;base64,'
+        ))
       );
     }
 
@@ -521,8 +525,8 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(institutionId)
         && isValidInstitution(incoming())
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
+        && (!('ownerId' in existing()) || incoming().ownerId == existing().ownerId)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(institutionId);
     }

@@ -210,7 +210,9 @@ export function AddInstitutionModal({
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+      if (msg.startsWith('INST_DIAG:')) {
+        setError(msg.slice('INST_DIAG:'.length));
+      } else if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
         setError(
           'সংরক্ষণের অনুমতি পাওয়া যায়নি। তথ্যগুলোর সীমা/ছবির সাইজ ঠিক আছে কিনা দেখুন অথবা লগআউট করে আবার Google লগইন করুন।'
         );

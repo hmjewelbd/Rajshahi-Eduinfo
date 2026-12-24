@@ -2122,7 +2122,7 @@ export default function App() {
   function sanitizeStringList(items?: string[]): string[] {
     if (!Array.isArray(items)) return [];
     return items
-      .map((s) => String(s || '').trim().slice(0, 100))
+      .map((s) => String(s || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 100))
       .filter(Boolean)
       .slice(0, 16);
   }
@@ -2253,6 +2253,80 @@ export default function App() {
         }
         showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
       } catch (err) {
+        // Inspect the live Firestore doc to surface exact validation/legacy-field cause (never leak secrets)
+        const allowedKeys = new Set([
+          'name', 'category', 'listingType', 'area', 'address', 'phone', 'whatsapp', 'mapUrl',
+          'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
+          'studyType', 'headTeacher', 'batchSize', 'schedule', 'batches',
+          'facilities', 'subjects', 'specialties', 'description',
+          'imageKey', 'institutionPhoto', 'headTeacherPhoto',
+          'status', 'isFeatured',
+          'ownerId', 'createdByName', 'createdAt', 'updatedAt',
+        ]);
+        try {
+          const snap = await getDoc(doc(db, 'institutions', target.id));
+          if (snap.exists()) {
+            const raw = snap.data() as Record<string, unknown>;
+            const extraKeys = Object.keys(raw).filter((k) => !allowedKeys.has(k));
+            const hasValidCreatedAt =
+              raw.createdAt &&
+              typeof raw.createdAt === 'object' &&
+              'seconds' in (raw.createdAt as Record<string, unknown>) &&
+              typeof (raw.createdAt as { toDate?: unknown }).toDate === 'function';
+            const hasValidOwner =
+              typeof raw.ownerId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.ownerId);
+
+            // Auto-heal legacy extra fields by rewriting only allowed schema keys when ownerId & createdAt are valid
+            if (extraKeys.length > 0 && hasValidCreatedAt && hasValidOwner) {
+              await setDoc(doc(db, 'institutions', target.id), {
+                ...payload,
+                ownerId: raw.ownerId,
+                createdAt: raw.createdAt,
+                ...(typeof raw.createdByName === 'string'
+                  ? { createdByName: raw.createdByName.slice(0, 100) }
+                  : {}),
+              });
+              setRemoteInstitutions((prev) =>
+                prev.map((i) =>
+                  i.id === target.id
+                    ? { ...i, ...clean, status: payload.status, isFeatured: payload.isFeatured }
+                    : i
+                )
+              );
+              if (selectedInstitution?.id === target.id) {
+                setSelectedInstitution({
+                  ...selectedInstitution,
+                  ...clean,
+                  status: payload.status,
+                  isFeatured: payload.isFeatured,
+                });
+              }
+              showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
+              return;
+            }
+
+            const reasons: string[] = [];
+            if (extraKeys.length > 0) reasons.push(`অতিরিক্ত ফিল্ড (${extraKeys.join(', ')})`);
+            if (!hasValidCreatedAt) reasons.push('createdAt সঠিক Timestamp নয়');
+            if (!hasValidOwner) reasons.push('ownerId অবৈধ');
+            if (payload.institutionPhoto.length > 220000) reasons.push('প্রতিষ্ঠানের ছবি বড়');
+            if (payload.headTeacherPhoto.length > 140000) reasons.push('শিক্ষকের ছবি বড়');
+            if (payload.mapUrl && !/^https?:\/\/[^\r\n]+$/i.test(payload.mapUrl)) {
+              reasons.push('ম্যাপ লিংক অবৈধ');
+            }
+            if (payload.facilities.length > 16) reasons.push('সুযোগ-সুবিধা ১৬টির বেশি');
+            if (payload.subjects.length > 16) reasons.push('বিষয় ১৬টির বেশি');
+            if (payload.specialties.length > 16) reasons.push('বিশেষত্ব ১৬টির বেশি');
+            if (payload.batches.length > 20) reasons.push('ব্যাচ ২০টির বেশি');
+            if (reasons.length > 0) {
+              throw new Error(`INST_DIAG:সংরক্ষণ ব্যর্থ — কারণ: ${reasons.join(' · ')}`);
+            }
+          }
+        } catch (diagErr) {
+          if (diagErr instanceof Error && diagErr.message.startsWith('INST_DIAG:')) {
+            throw diagErr;
+          }
+        }
         handleFirestoreError(err, OperationType.UPDATE, `institutions/${target.id}`);
       }
       return;
