@@ -167,6 +167,7 @@ export function NewsView({
     source: string;
     excerpt: string;
     body: string;
+    resolvedUrl?: string;
     editing: boolean;
   } | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -720,11 +721,13 @@ export function NewsView({
                         setPublishingDraft(true);
                         setEnhanceError('');
                         try {
+                          const nextUrl = draftForThis.resolvedUrl || activeArticle.externalUrl || '';
                           const patch = {
                             title: draftForThis.title.trim().slice(0, 200),
                             source: (draftForThis.source.trim() || cleaned.source).slice(0, 100),
                             excerpt: draftForThis.excerpt.trim().slice(0, 400),
                             body: draftForThis.body.trim().slice(0, 8000),
+                            ...(nextUrl && nextUrl !== activeArticle.externalUrl ? { externalUrl: nextUrl } : {}),
                             status: 'published' as const,
                             publishedAtMs: Date.now(),
                           };
@@ -935,6 +938,7 @@ export function NewsView({
                               source: data.source || cleaned.source,
                               excerpt: data.excerpt || cleaned.excerpt,
                               body: data.body,
+                              resolvedUrl: data.resolvedUrl || activeArticle.externalUrl || '',
                               editing: false,
                             });
                           } else {

@@ -90,10 +90,10 @@ function stripTrailingSource(text: string, source: string): string {
 }
 
 const GENERIC_BOILERPLATE_RE =
-  /^বিস্তারিত\s+মূল\s+প্রতিবেদন\s+পড়তে\s+নিচের\s+যাচাইকৃত\s+সূত্র\s+লিংকে\s+ভিজিট\s+করুন/i;
+  /^(?:বিস্তারিত\s+মূল\s+প্রতিবেদন|সম্পূর্ণ\s+বিবরণ\s+জানতে|মূল\s+প্রতিবেদনের\s+সম্পূর্ণ|আবেদনের\s+নির্ধারিত\s+সম[য়য়]\s+ও\s+প্রক্রিয়া\s+সম্পর্কিত\s+বিস্তারিত|.*(?:মূল\s+সূত্র\s+লিংকে\s+(?:গিয়ে|গিয়ে|ভিজিট|ক্লিক)|প্রতিবেদনটি\s+দেখার\s+জন্য\s+অনুরোধ|গুরুত্বপূর্ণ\s+তথ্যটি\s+জানানো\s+হয়েছে|গুরুত্বপূর্ণ\s+তথ্যটি\s+জানানো\s+হয়েছে))/i;
 
 /**
- * Cleans an article for pure, readable, repetition-free display even if older Firestore docs contain HTML entities or duplicated headlines.
+ * Cleans an article for pure, readable, repetition-free display even if older Firestore docs contain HTML entities, duplicated headlines, or vague filler.
  */
 export function cleanNewsForDisplay(article: NewsArticle): {
   title: string;
@@ -120,7 +120,8 @@ export function cleanNewsForDisplay(article: NewsArticle): {
     excerptWithoutDupTitle.length >= 24 &&
     excerptCmp !== titleCmp &&
     excerptCmp !== sourceCmp &&
-    !excerptCmp.includes(titleCmp + ' ' + sourceCmp);
+    !excerptCmp.includes(titleCmp + ' ' + sourceCmp) &&
+    !GENERIC_BOILERPLATE_RE.test(excerptWithoutDupTitle);
 
   const rawBody = stripNewsHtml(article.body || '');
   const rawParagraphs = rawBody
@@ -128,29 +129,54 @@ export function cleanNewsForDisplay(article: NewsArticle): {
     .map((p) => stripTrailingSource(p.replace(/\s+/g, ' ').trim(), source))
     .filter(Boolean);
 
-  const seenCmp = new Set<string>();
-  if (titleCmp) seenCmp.add(titleCmp);
+  const seenSentences = new Set<string>();
+  if (titleCmp) seenSentences.add(titleCmp);
   const bodyParagraphs: string[] = [];
 
   for (const para of rawParagraphs) {
-    if (GENERIC_BOILERPLATE_RE.test(para)) continue;
     let p = para;
-    // If paragraph starts with exact title followed by punctuation/space, strip that prefix
     if (title && p.startsWith(title) && p.length > title.length) {
       const rest = p.slice(title.length).replace(/^[—–\-:|\s]+/, '').trim();
       if (rest.length > 0) p = rest;
     }
     p = stripTrailingSource(p, source);
-    const pCmp = normalizeCmp(p);
-    if (!pCmp || pCmp.length < 12) continue;
-    if (pCmp === sourceCmp || pCmp === titleCmp) continue;
-    if (seenCmp.has(pCmp)) continue;
-    // Skip paragraphs that are merely "title + source"
-    if (titleCmp && sourceCmp && (pCmp === `${titleCmp} ${sourceCmp}` || pCmp === `${sourceCmp} ${titleCmp}`)) {
-      continue;
+
+    const sentences = p.split(/(?<=[।?!])\s+/).map((s) => s.trim()).filter(Boolean);
+    const keptSentences: string[] = [];
+    for (const s of sentences) {
+      if (GENERIC_BOILERPLATE_RE.test(s)) continue;
+      if (/^মূল\s+সূত্র\s*:/i.test(s)) continue;
+      const sCmp = normalizeCmp(s);
+      if (!sCmp || sCmp.length < 12) continue;
+      if (sCmp === sourceCmp || sCmp === titleCmp) continue;
+      if (titleCmp && sourceCmp && (sCmp === `${titleCmp} ${sourceCmp}` || sCmp === `${sourceCmp} ${titleCmp}`)) {
+        continue;
+      }
+      if (seenSentences.has(sCmp)) continue;
+      const tokens = new Set(sCmp.split(' ').filter((w) => w.length >= 2));
+      let nearDup = false;
+      if (tokens.size >= 4) {
+        for (const prev of seenSentences) {
+          if (prev === titleCmp && bodyParagraphs.length > 0) continue;
+          const prevToks = new Set(prev.split(' ').filter((w) => w.length >= 2));
+          if (prevToks.size < 4) continue;
+          let common = 0;
+          for (const t of tokens) {
+            if (prevToks.has(t)) common++;
+          }
+          if (common / Math.min(tokens.size, prevToks.size) >= 0.78) {
+            nearDup = true;
+            break;
+          }
+        }
+      }
+      if (nearDup) continue;
+      seenSentences.add(sCmp);
+      keptSentences.push(s);
     }
-    seenCmp.add(pCmp);
-    bodyParagraphs.push(p);
+    if (keptSentences.length > 0) {
+      bodyParagraphs.push(keptSentences.join(' '));
+    }
   }
 
   let finalExcerpt = '';

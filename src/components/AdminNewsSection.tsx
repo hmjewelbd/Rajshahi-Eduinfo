@@ -40,6 +40,7 @@ export interface NewsEnhanceResult {
   source: string;
   excerpt: string;
   body: string;
+  resolvedUrl?: string;
   error?: string;
 }
 
@@ -120,6 +121,7 @@ export function AdminNewsSection({
     source: string;
     excerpt: string;
     body: string;
+    resolvedUrl?: string;
     editing: boolean;
   } | null>(null);
   const [publishingPreview, setPublishingPreview] = useState(false);
@@ -184,6 +186,7 @@ export function AdminNewsSection({
         source: res.source || art.source,
         excerpt: res.excerpt || art.excerpt,
         body: res.body,
+        resolvedUrl: res.resolvedUrl || art.externalUrl || '',
         editing: false,
       });
     } catch (err) {
@@ -221,6 +224,7 @@ export function AdminNewsSection({
               source: res.source || prev.source,
               excerpt: res.excerpt || prev.excerpt,
               body: res.body,
+              externalUrl: res.resolvedUrl || prev.externalUrl,
             }
           : prev
       );
@@ -244,11 +248,13 @@ export function AdminNewsSection({
     setPublishingPreview(true);
     setEnhanceError('');
     try {
+      const nextUrl = enhancePreview.resolvedUrl || enhancePreview.article.externalUrl || '';
       await onUpdateNews(enhancePreview.article.id, {
         title,
         source,
         excerpt,
         body,
+        ...(nextUrl && nextUrl !== enhancePreview.article.externalUrl ? { externalUrl: nextUrl } : {}),
         status: publishNow ? 'published' : getStatus(enhancePreview.article),
         ...(publishNow ? { publishedAtMs: Date.now() } : {}),
       });

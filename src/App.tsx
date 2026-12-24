@@ -3543,6 +3543,7 @@ export default function App() {
       source?: string;
       excerpt?: string;
       body?: string;
+      resolvedUrl?: string;
       error?: string;
     };
     if (!resp.ok || !data.ok) {
@@ -3562,6 +3563,7 @@ export default function App() {
       source: data.source || input.source,
       excerpt: data.excerpt || input.excerpt,
       body: data.body || input.body,
+      resolvedUrl: data.resolvedUrl || input.externalUrl || '',
     };
   }
 

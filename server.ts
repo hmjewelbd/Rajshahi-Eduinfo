@@ -1320,6 +1320,35 @@ const NEWS_COLLECT_SCHEMA = {
   required: ['articles'],
 };
 
+const NEWS_ENHANCE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    excerpt: { type: 'string' },
+    body: { type: 'string' },
+  },
+  required: ['title', 'excerpt', 'body'],
+};
+
+const NEWS_BATCH_ENRICH_SCHEMA = {
+  type: 'object',
+  properties: {
+    summaries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          idx: { type: 'number' },
+          excerpt: { type: 'string' },
+          body: { type: 'string' },
+        },
+        required: ['idx', 'excerpt', 'body'],
+      },
+    },
+  },
+  required: ['summaries'],
+};
+
 function normalizeNewsUrlKeyServer(rawUrl?: string): string {
   const safe = rawUrl ? sanitizeSafeHttpsUrl(rawUrl) : null;
   if (!safe) return '';
@@ -1379,7 +1408,8 @@ async function requireSuperAdminCaller(req: express.Request): Promise<{ uid: str
   return { uid: caller.uid, email: caller.email };
 }
 
-let geminiNewsQuotaCooldownUntilMs = 0;
+let geminiSearchCooldownUntilMs = 0;
+let geminiTextCooldownUntilMs = 0;
 
 const SERVER_NAMED_ENTITIES: Record<string, string> = {
   nbsp: ' ',
@@ -1474,172 +1504,426 @@ function stripDuplicateTitleAndSource(rawText: string, title: string, sourceName
   return out;
 }
 
-const NEWS_ENHANCE_SCHEMA = {
-  type: 'object',
-  properties: {
-    title: { type: 'string' },
-    excerpt: { type: 'string' },
-    body: { type: 'string' },
-  },
-  required: ['title', 'excerpt', 'body'],
-} as const;
+const VAGUE_NEWS_LINE_RE =
+  /^(?:বিস্তারিত\s+মূল\s+প্রতিবেদন|সম্পূর্ণ\s+বিবরণ\s+জানতে|মূল\s+প্রতিবেদনের\s+সম্পূর্ণ|আবেদনের\s+নির্ধারিত\s+সময়\s+ও\s+প্রক্রিয়া\s+সম্পর্কিত\s+বিস্তারিত|.*(?:মূল\s+সূত্র\s+লিংকে\s+(?:গিয়ে|ভিজিট|ক্লিক)|প্রতিবেদনটি\s+দেখার\s+জন্য\s+অনুরোধ|গুরুত্বপূর্ণ\s+তথ্যটি\s+জানানো\s+হয়েছে))/i;
 
-const NEWS_BATCH_ENRICH_SCHEMA = {
-  type: 'object',
-  properties: {
-    summaries: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          idx: { type: 'number' },
-          excerpt: { type: 'string' },
-          body: { type: 'string' },
-        },
-        required: ['idx', 'excerpt', 'body'],
-      },
-    },
-  },
-  required: ['summaries'],
-} as const;
+function stripBoilerplateFillerLines(text: string): string {
+  const rawParas = stripHtmlPlainText(text)
+    .split(/\n+/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const kept: string[] = [];
+  for (const para of rawParas) {
+    const sentences = para
+      .split(/(?<=[।?!])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 10 && !VAGUE_NEWS_LINE_RE.test(s));
+    if (sentences.length > 0) {
+      kept.push(sentences.join(' '));
+    }
+  }
+  return kept.join('\n\n');
+}
+
+function deduplicateNewsBody(rawBody: string, title: string, source: string): string {
+  const cleaned = stripHtmlPlainText(rawBody)
+    .replace(/\*\*|__|##+|```/g, '')
+    .replace(/\r\n/g, '\n');
+  const titleCmp = normalizeNewsCmp(title);
+  const sourceCmp = normalizeNewsCmp(source);
+  const seenSentences = new Set<string>();
+  const paragraphs: string[] = [];
+
+  for (const para of cleaned.split(/\n+/)) {
+    const rawLine = para.replace(/\s+/g, ' ').trim();
+    if (!rawLine || rawLine.length < 14) continue;
+    const sentences = rawLine.split(/(?<=[।?!])\s+/).map((s) => s.trim()).filter(Boolean);
+    const outSentences: string[] = [];
+    for (const s of sentences) {
+      if (VAGUE_NEWS_LINE_RE.test(s)) continue;
+      const cmp = normalizeNewsCmp(s);
+      if (!cmp || cmp.length < 12) continue;
+      if (cmp === titleCmp || cmp === sourceCmp || cmp === `${titleCmp} ${sourceCmp}`) continue;
+      if (seenSentences.has(cmp)) continue;
+      // Check high token overlap (>= 78%) against already kept sentences to prevent paraphrased repetition
+      const sTokens = new Set(cmp.split(' ').filter((w) => w.length >= 2));
+      let nearDuplicate = false;
+      if (sTokens.size >= 4) {
+        for (const prev of seenSentences) {
+          const prevTokens = new Set(prev.split(' ').filter((w) => w.length >= 2));
+          if (prevTokens.size < 4) continue;
+          let common = 0;
+          for (const w of sTokens) {
+            if (prevTokens.has(w)) common++;
+          }
+          const overlap = common / Math.min(sTokens.size, prevTokens.size);
+          if (overlap >= 0.78) {
+            nearDuplicate = true;
+            break;
+          }
+        }
+      }
+      if (nearDuplicate) continue;
+      seenSentences.add(cmp);
+      outSentences.push(s);
+    }
+    if (outSentences.length > 0) {
+      paragraphs.push(outSentences.join(' '));
+    }
+  }
+  return paragraphs.join('\n\n').slice(0, 7500);
+}
 
 function isPrivateOrReservedIp(ip: string): boolean {
-  const family = net.isIP(ip);
-  if (family === 4) {
-    const parts = ip.split('.').map(Number);
+  const lower = (ip || '').trim().toLowerCase();
+  if (!lower) return true;
+  if (lower.startsWith('::ffff:')) {
+    const v4 = lower.slice(7);
+    if (net.isIPv4(v4)) return isPrivateOrReservedIp(v4);
+  }
+  if (net.isIPv4(lower)) {
+    const parts = lower.split('.').map((n) => Number(n));
     if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
     const [a, b] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 192 && b === 0 && parts[2] === 0) return true;
+    if (a === 192 && b === 0 && parts[2] === 2) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && parts[2] === 100) return true;
+    if (a === 203 && b === 0 && parts[2] === 113) return true;
     if (a >= 224) return true;
     return false;
   }
-  if (family === 6) {
-    const low = ip.toLowerCase();
-    if (low === '::' || low === '::1') return true;
-    if (low.startsWith('fc') || low.startsWith('fd') || low.startsWith('fe80:') || low.startsWith('ff')) {
-      return true;
-    }
-    if (low.startsWith('::ffff:')) {
-      return isPrivateOrReservedIp(low.slice(7));
-    }
+  if (net.isIPv6(lower)) {
+    const clean = lower.split('%')[0];
+    if (clean === '::' || clean === '::1' || /^0+:0+:0+:0+:0+:0+:0+:[01]$/.test(clean)) return true;
+    if (/^(?:fc|fd)[0-9a-f]{2}:/i.test(clean)) return true; // ULA fc00::/7
+    if (/^fe[89ab][0-9a-f]:/i.test(clean)) return true; // Link-local fe80::/10
+    if (/^ff[0-9a-f]{2}:/i.test(clean)) return true; // Multicast ff00::/8
+    if (clean.startsWith('2001:db8:')) return true; // Documentation
     return false;
   }
   return true;
 }
 
-async function fetchPublisherArticleText(rawUrl: string): Promise<string> {
-  if (!rawUrl) return '';
+async function assertPublicHttpsUrl(rawUrl: string): Promise<URL | null> {
+  if (!rawUrl) return null;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return '';
+    return null;
   }
-  if (parsed.protocol !== 'https:') return '';
+  if (parsed.protocol !== 'https:') return null;
   const host = parsed.hostname.toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-    return '';
+    return null;
   }
-  // Google News wrapper links don't return publisher HTML directly
-  if (host === 'news.google.com' || host.endsWith('.google.com')) {
-    return '';
+  if (net.isIP(host)) {
+    return isPrivateOrReservedIp(host) ? null : parsed;
   }
-  if (net.isIP(host) && isPrivateOrReservedIp(host)) return '';
   try {
     const records = await dns.lookup(host, { all: true });
     if (records.length === 0 || records.some((r) => isPrivateOrReservedIp(r.address))) {
-      return '';
+      return null;
     }
   } catch {
-    return '';
+    return null;
   }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5500);
-  try {
-    const resp = await fetch(parsed.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; RajshahiEduHubBot/1.0)',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-    });
-    if (!resp.ok || resp.status >= 300) return '';
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('text/html') && !ct.includes('application/xhtml')) return '';
-    const rawHtml = (await resp.text()).slice(0, 450_000);
-    // Focus on <article> or <main> when available to avoid nav/footer clutter
-    const mainMatch =
-      rawHtml.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) ||
-      rawHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
-    const scope = (mainMatch ? mainMatch[1] : rawHtml)
-      .replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|button|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
-
-    const paragraphs: string[] = [];
-    const pRe = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = pRe.exec(scope)) !== null) {
-      const text = stripHtmlPlainText(m[1] || '').replace(/\s+/g, ' ').trim();
-      if (text.length >= 35 && !paragraphs.includes(text)) {
-        paragraphs.push(text);
-      }
-      if (paragraphs.join('\n\n').length >= 6500) break;
-    }
-    if (paragraphs.length >= 2) {
-      return paragraphs.join('\n\n').slice(0, 6500);
-    }
-    return stripHtmlPlainText(scope).slice(0, 4500);
-  } catch {
-    return '';
-  } finally {
-    clearTimeout(timer);
-  }
+  return parsed;
 }
 
-async function enrichNewsWithGemini(
-  input: { title: string; source: string; snippet: string; externalUrl?: string }
-): Promise<{ title: string; excerpt: string; body: string; grounded: boolean } | null> {
-  if (!process.env.GEMINI_API_KEY || Date.now() < geminiNewsQuotaCooldownUntilMs) return null;
+const BROWSER_FETCH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-  const publisherText = input.externalUrl
-    ? await fetchPublisherArticleText(input.externalUrl)
-    : '';
-  const combinedEvidence = [
-    publisherText ? `মূল ওয়েবসাইট থেকে সংগৃহীত প্রতিবেদন:\n${publisherText}` : '',
-    input.snippet ? `সংবাদ ফিড / বর্তমান খসড়া:\n${input.snippet}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-    .slice(0, 6500);
+async function decodeGoogleNewsUrl(googleNewsUrl: string): Promise<string> {
+  try {
+    const parsed = await assertPublicHttpsUrl(googleNewsUrl);
+    if (!parsed || parsed.hostname.toLowerCase() !== 'news.google.com') return '';
+    const html = await fetch(parsed.toString(), {
+      headers: {
+        'User-Agent': BROWSER_FETCH_UA,
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: AbortSignal.timeout(5500),
+    }).then((r) => (r.ok ? r.text() : ''));
+    if (!html) return '';
+    const dataPMatch = html.match(/data-p="([^"]+)"/);
+    if (!dataPMatch?.[1]) return '';
+    const decodedAttr = decodeXmlEntities(dataPMatch[1]);
+    if (!decodedAttr.startsWith('%.@.')) return '';
+    const obj = JSON.parse(decodedAttr.replace('%.@.', '["garturlreq",')) as unknown[];
+    if (!Array.isArray(obj) || obj.length < 5) return '';
+    const gart = ['garturlreq', obj[1], obj[2], obj[obj.length - 2], obj[obj.length - 1]];
+    const form = new URLSearchParams({
+      'f.req': JSON.stringify([[['Fbv4je', JSON.stringify(gart), null, 'generic']]]),
+    });
+    const batch = await fetch('https://news.google.com/_/DotsSplashUi/data/batchexecute', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': BROWSER_FETCH_UA,
+      },
+      body: form.toString(),
+      signal: AbortSignal.timeout(5500),
+    }).then((r) => (r.ok ? r.text() : ''));
+    const urls = batch.match(/https?:\/\/[^"\\]+/g) || [];
+    for (const candidate of urls) {
+      const safe = await assertPublicHttpsUrl(candidate);
+      if (safe && !safe.hostname.endsWith('.google.com') && !safe.hostname.endsWith('.gstatic.com')) {
+        return safe.toString();
+      }
+    }
+  } catch {
+    // ignore Google News decode failure
+  }
+  return '';
+}
 
-  const buildPrompt = (withSearch: boolean) => `আপনি একজন অভিজ্ঞ ও দায়িত্বশীল বাংলা শিক্ষা সংবাদ সম্পাদক। নিচের সংবাদের ওপর ভিত্তি করে একটি **পরিপূর্ণ, বিস্তারিত, শুদ্ধ, জেনুইন ও পুনরাবৃত্তিহীন বাংলা সংবাদ প্রতিবেদন** তৈরি করুন — শুধু সারসংক্ষেপ নয়, পাঠক যেন সম্পূর্ণ খবরটি এখানেই স্পষ্টভাবে বুঝতে পারেন।
+async function resolveNewsPublisherUrl(
+  externalUrl: string,
+  title: string,
+  source: string
+): Promise<string> {
+  if (externalUrl) {
+    try {
+      const parsed = new URL(externalUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'news.google.com') {
+        const decoded = await decodeGoogleNewsUrl(externalUrl);
+        if (decoded) return decoded;
+      } else if (!host.endsWith('.google.com')) {
+        const safe = await assertPublicHttpsUrl(externalUrl);
+        if (safe) return safe.toString();
+      }
+    } catch {
+      // fall through to RSS lookup
+    }
+  }
+
+  // Fallback: locate matching news item via Google News Bangla RSS search and decode its publisher link
+  if (title.trim().length >= 8) {
+    try {
+      const query = `${title} ${source}`.trim().slice(0, 140);
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=bn&gl=BD&ceid=BD:bn`;
+      const xml = await fetch(rssUrl, {
+        headers: { 'User-Agent': BROWSER_FETCH_UA },
+        signal: AbortSignal.timeout(5000),
+      }).then((r) => (r.ok ? r.text() : ''));
+      const itemBlocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+      const targetTokens = new Set(tokenizeNewsTitle(title));
+      let bestLink = '';
+      let bestScore = 0;
+      for (const block of itemBlocks.slice(0, 6)) {
+        const rawT = stripHtmlPlainText((block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
+        const rawL = decodeXmlEntities((block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || '').trim();
+        if (!rawL) continue;
+        const candTokens = new Set(tokenizeNewsTitle(rawT));
+        let common = 0;
+        for (const t of targetTokens) {
+          if (candTokens.has(t)) common++;
+        }
+        const score = targetTokens.size > 0 ? common / targetTokens.size : 0;
+        if (score > bestScore) {
+          bestScore = score;
+          bestLink = rawL;
+        }
+      }
+      if (bestLink && bestScore >= 0.45) {
+        const decoded = await decodeGoogleNewsUrl(bestLink);
+        if (decoded) return decoded;
+      }
+    } catch {
+      // ignore search lookup failure
+    }
+  }
+
+  return '';
+}
+
+async function fetchPublisherArticleText(
+  rawUrl: string
+): Promise<{ text: string; finalUrl: string }> {
+  const safeInitial = await assertPublicHttpsUrl(rawUrl);
+  if (!safeInitial) return { text: '', finalUrl: '' };
+  const initialHost = safeInitial.hostname.toLowerCase();
+  if (initialHost === 'news.google.com' || initialHost.endsWith('.google.com')) {
+    return { text: '', finalUrl: '' };
+  }
+
+  let currentUrl = safeInitial;
+  for (let hop = 0; hop < 4; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': BROWSER_FETCH_UA,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'bn-BD,bn;q=0.9,en;q=0.8',
+        },
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location');
+        if (!loc) return { text: '', finalUrl: '' };
+        const nextResolved = new URL(loc, currentUrl).toString();
+        const safeNext = await assertPublicHttpsUrl(nextResolved);
+        if (!safeNext) return { text: '', finalUrl: '' };
+        currentUrl = safeNext;
+        continue;
+      }
+      if (!resp.ok) return { text: '', finalUrl: '' };
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
+        return { text: '', finalUrl: '' };
+      }
+      const rawHtml = (await resp.text()).slice(0, 600_000);
+      const mainMatch =
+        rawHtml.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i) ||
+        rawHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+      const scope = (mainMatch ? mainMatch[1] : rawHtml).replace(
+        /<(script|style|noscript|svg|nav|header|footer|aside|form|button|iframe|figure)\b[^>]*>[\s\S]*?<\/\1>/gi,
+        ' '
+      );
+
+      const paragraphs: string[] = [];
+      const seenPara = new Set<string>();
+      const pRe = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = pRe.exec(scope)) !== null) {
+        const text = stripHtmlPlainText(m[1] || '').replace(/\s+/g, ' ').trim();
+        if (text.length < 28) continue;
+        // Skip hashtag clouds, breadcrumbs, cookie notices, "read more" promos
+        if (/^#/.test(text) && (text.match(/#/g) || []).length >= 2) continue;
+        if (/^(?:আরও পড়ুন|আরও দেখুন|সংবাদটি শেয়ার|কপিরাইট|সর্বস্বত্ব|প্রকাশ\s*:|আপডেট\s*:|ছবি\s*:|Read More|Share)/i.test(text)) {
+          continue;
+        }
+        const cmp = normalizeNewsCmp(text);
+        if (!cmp || seenPara.has(cmp)) continue;
+        seenPara.add(cmp);
+        paragraphs.push(text);
+        if (paragraphs.join('\n\n').length >= 7500) break;
+      }
+      if (paragraphs.length >= 2) {
+        return { text: paragraphs.join('\n\n').slice(0, 7500), finalUrl: currentUrl.toString() };
+      }
+      const fallbackText = stripHtmlPlainText(scope).slice(0, 5000);
+      return { text: fallbackText, finalUrl: currentUrl.toString() };
+    } catch {
+      return { text: '', finalUrl: '' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { text: '', finalUrl: '' };
+}
+
+function pickBoundedPublisherUrl(candidate: string, fallback = ''): string {
+  const tryFit = (raw: string): string => {
+    const trimmed = String(raw || '').trim();
+    if (!/^https:\/\//i.test(trimmed)) return '';
+    try {
+      const u = new URL(trimmed);
+      for (const k of [...u.searchParams.keys()]) {
+        if (/^(?:utm_|fbclid|gclid|ref|mc_cid|mc_eid)/i.test(k)) {
+          u.searchParams.delete(k);
+        }
+      }
+      const clean = u.toString();
+      return clean.length <= 500 ? clean : '';
+    } catch {
+      return trimmed.length <= 500 ? trimmed : '';
+    }
+  };
+  return tryFit(candidate) || tryFit(fallback);
+}
+
+async function enrichNewsWithGemini(input: {
+  title: string;
+  source: string;
+  snippet: string;
+  externalUrl?: string;
+}): Promise<{
+  title: string;
+  excerpt: string;
+  body: string;
+  grounded: boolean;
+  resolvedUrl: string;
+} | null> {
+  // 1. Resolve Google News wrapper links / search fallback to the real publisher article URL
+  const resolvedUrl = await resolveNewsPublisherUrl(
+    input.externalUrl || '',
+    input.title,
+    input.source
+  );
+  const fetched = resolvedUrl ? await fetchPublisherArticleText(resolvedUrl) : { text: '', finalUrl: '' };
+  const publisherText = fetched.text;
+  const finalPublisherUrl = pickBoundedPublisherUrl(
+    fetched.finalUrl || resolvedUrl,
+    input.externalUrl || ''
+  );
+
+  const cleanExistingDraft = stripBoilerplateFillerLines(input.snippet || '');
+  const combinedEvidence = publisherText
+    ? [
+        `মূল প্রকাশিত প্রতিবেদন (${input.source}):\n${publisherText}`,
+        cleanExistingDraft && cleanExistingDraft.length >= 80
+          ? `বর্তমান খসড়া:\n${cleanExistingDraft.slice(0, 1200)}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, 7500)
+    : cleanExistingDraft.slice(0, 4000);
+
+  if (!process.env.GEMINI_API_KEY || Date.now() < geminiTextCooldownUntilMs) {
+    if (publisherText.length >= 100) {
+      const deduped = deduplicateNewsBody(publisherText, input.title, input.source);
+      const firstPara = deduped.split(/\n+/)[0] || '';
+      const excerpt = firstPara.length > 220 ? `${firstPara.slice(0, 217).trim()}…` : firstPara;
+      if (deduped.length >= 80) {
+        return {
+          title: input.title,
+          excerpt: excerpt || `${input.source} প্রকাশিত শিক্ষা সংবাদ।`,
+          body: deduped,
+          grounded: true,
+          resolvedUrl: finalPublisherUrl,
+        };
+      }
+    }
+    return null;
+  }
+
+  const buildPrompt = (withSearch: boolean) => `আপনি একজন অভিজ্ঞ, পেশাদার বাংলা শিক্ষা সংবাদ সম্পাদক। নিচের তথ্যের ভিত্তিতে একটি **স্বয়ংসম্পূর্ণ, পরিপূর্ণ, বিস্তারিত, শুদ্ধ ও পুনরাবৃত্তিহীন বাংলা সংবাদ প্রতিবেদন** তৈরি করুন — পাঠক যেন মূল ওয়েবসাইটে না গিয়েও এখান থেকেই সম্পূর্ণ খবর, সময়সূচি, নিয়ম ও তথ্য স্পষ্টভাবে জানতে পারেন।
 
 শিরোনাম: ${input.title}
 মূল সূত্র: ${input.source}
-${input.externalUrl ? `সূত্র লিংক: ${input.externalUrl}` : ''}
+${finalPublisherUrl ? `প্রকাশক লিংক: ${finalPublisherUrl}` : ''}
 ${combinedEvidence ? `\nপ্রাপ্ত তথ্য:\n${combinedEvidence}` : '\n(বর্তমানে শুধু শিরোনাম ও সূত্র রয়েছে)'}
 
 কঠোর নির্দেশনা:
-${withSearch ? '- Google Search ব্যবহার করে এই নির্দিষ্ট সংবাদটির পূর্ণাঙ্গ ও যাচাইকৃত তথ্য (তারিখ, স্থান, সংশ্লিষ্ট ব্যক্তি/প্রতিষ্ঠান, সংখ্যা, সিদ্ধান্ত, শর্ত, সময়সূচি, উদ্ধৃতি ও প্রেক্ষাপট) সংগ্রহ করে পরিপূর্ণ প্রতিবেদন লিখুন।' : '- প্রদত্ত মূল ওয়েবসাইটের প্রতিবেদন ও খসড়ার সব গুরুত্বপূর্ণ তথ্য পরিচ্ছন্ন, প্রাঞ্জল ও প্রমিত বাংলায় পরিপূর্ণভাবে সাজিয়ে লিখুন।'}
-- কোনো HTML কোড চিহ্ন (&nbsp;, &amp;, ট্যাগ, মার্কডাউন চিহ্ন **, ##, বুলেট ইত্যাদি) ব্যবহার করবেন না।
-- শিরোনাম বা সূত্রের নাম অকারণে বারবার রিপিট করবেন না।
-- যাচাইকৃত তথ্যে নেই এমন কোনো কাল্পনিক তারিখ, সংখ্যা, বক্তব্য বা গুজব কখনোই বানাবেন না।
-- **title**: পরিষ্কার, নির্ভুল বাংলা শিরোনাম (১৮০ অক্ষরের মধ্যে; সূত্রের নাম বাদ দিন)।
-- **excerpt**: সংক্ষিপ্ত কিন্তু তথ্যপূর্ণ ১–২ লাইন (সর্বোচ্চ ৩০০ অক্ষর), শিরোনামের হুবহু কপি নয়।
-- **body**: পরিপূর্ণ বিস্তারিত সংবাদ — সাধারণত ৪ থেকে ৭টি সুগঠিত ও তথ্যবহুল অনুচ্ছেদ (অনুচ্ছেদগুলোর মাঝে একটি ফাঁকা লাইন দিন)। মূল তথ্য, প্রেক্ষাপট, গুরুত্বপূর্ণ তারিখ/সংখ্যা/সিদ্ধান্ত এবং শিক্ষার্থী/অভিভাবক/সংশ্লিষ্টদের জন্য প্রয়োজনীয় দিকনির্দেশনা সুন্দরভাবে লিখুন। যদি সত্যিই অতিরিক্ত কোনো যাচাইকৃত তথ্য না পাওয়া যায়, তবে যতটুকু নিশ্চিত তথ্য পাওয়া গেছে ততটুকুই পরিচ্ছন্নভাবে লিখে শেষে এক লাইনে মূল সূত্র দেখার কথা উল্লেখ করুন।`;
+${withSearch ? '- Google Search ব্যবহার করে এই নির্দিষ্ট সংবাদটির পূর্ণাঙ্গ ও যাচাইকৃত তথ্য (তারিখ, আবেদন শুরু/শেষ, সময়সূচি, ফি, জরিমানা, আসন/আবেদন সংখ্যা, শর্ত ও প্রক্রিয়া) সংগ্রহ করে সম্পূর্ণ প্রতিবেদন লিখুন।' : '- উপরে প্রদত্ত মূল প্রকাশিত প্রতিবেদনের প্রতিটি গুরুত্বপূর্ণ ও সুনির্দিষ্ট তথ্য (তারিখ, সময়সীমা, ফি, জরিমানা, আবেদন সংখ্যা, ইউনিট/বিভাগভিত্তিক তথ্য, নিয়মাবলি ও প্রাসঙ্গিক প্রেক্ষাপট) পরিষ্কার, সহজ ও প্রমিত বাংলায় গুছিয়ে লিখুন।'}
+- কোনো সুনির্দিষ্ট তথ্য বাদ দেবেন না — তারিখ, সংখ্যা, টাকার অঙ্ক, সময়সীমা, প্রক্রিয়া ও শর্ত অবশ্যই স্পষ্টভাবে উল্লেখ করবেন।
+- কোনো অস্পষ্ট ফাঁকা বাক্য যেমন “বিস্তারিত মূল প্রতিবেদনে রয়েছে”, “মূল সূত্র লিংকে গিয়ে দেখুন”, “এই গুরুত্বপূর্ণ তথ্যটি জানানো হয়েছে” বা একই কথার পুনরাবৃত্তি কখনোই লিখবেন না।
+- শিরোনাম বা সূত্রের নাম বারবার লিখবেন না এবং কোনো HTML চিহ্ন (&nbsp; ইত্যাদি) বা মার্কডাউন চিহ্ন (**, ##, *) ব্যবহার করবেন না।
+- প্রদত্ত বা যাচাইকৃত তথ্যের বাইরে কোনো কাল্পনিক তারিখ, সংখ্যা বা গুজব যোগ করবেন না।
+- **title**: নির্ভুল বাংলা শিরোনাম (১৮০ অক্ষরের মধ্যে; সূত্রের নাম বাদ দিন)।
+- **excerpt**: খবরের মূল বিষয়বস্তু ধরে ১–২টি তথ্যপূর্ণ বাক্য (২৬০ অক্ষরের মধ্যে), শিরোনামের হুবহু কপি নয়।
+- **body**: পূর্ণাঙ্গ ও স্বয়ংসম্পূর্ণ বিস্তারিত সংবাদ — ৪ থেকে ৭টি পরিষ্কার, পুনরাবৃত্তিহীন অনুচ্ছেদে সাজানো (অনুচ্ছেদের মাঝে একটি ফাঁকা লাইন দিন)।`;
 
-  const tryGenerate = async (withSearch: boolean) => {
+  const tryGenerate = async (model: string, withSearch: boolean) => {
     const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
+      model,
       input: buildPrompt(withSearch),
       system_instruction:
-        'আপনি একজন জ্যেষ্ঠ বাংলা শিক্ষা সংবাদ সম্পাদক। যাচাইকৃত তথ্যের ভিত্তিতে পরিপূর্ণ, বিস্তারিত, নির্ভুল ও পুনরাবৃত্তিহীন বাংলা সংবাদ প্রতিবেদন JSON আকারে দিন। কখনোই অসত্য বা কাল্পনিক তথ্য তৈরি করবেন না।',
+        'আপনি একজন জ্যেষ্ঠ বাংলা শিক্ষা সংবাদ সম্পাদক। প্রদত্ত প্রতিবেদন বা যাচাইকৃত তথ্যের সব সুনির্দিষ্ট বিবরণ নিয়ে একটি স্বয়ংসম্পূর্ণ, বিস্তারিত ও পুনরাবৃত্তিহীন বাংলা সংবাদ JSON আকারে দিন। কখনোই অস্পষ্ট ফিলার বাক্য লিখবেন না বা অসত্য তথ্য বানাবেন না।',
       ...(withSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
       generation_config: { thinking_level: 'low' },
       store: false,
@@ -1659,42 +1943,74 @@ ${withSearch ? '- Google Search ব্যবহার করে এই নির
       body?: string;
     };
     const cleanTitle = cleanText(stripHtmlPlainText(parsed.title || ''), input.title, 200);
-    const cleanExcerpt = stripDuplicateTitleAndSource(parsed.excerpt || '', cleanTitle, input.source);
-    const cleanBody = stripHtmlPlainText(parsed.body || '')
-      .replace(/\r\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
-      .slice(0, 7500);
-    if (cleanExcerpt.length >= 16 && cleanBody.length >= 80) {
+    let cleanExcerpt = stripDuplicateTitleAndSource(parsed.excerpt || '', cleanTitle, input.source);
+    if (VAGUE_NEWS_LINE_RE.test(cleanExcerpt)) cleanExcerpt = '';
+    const cleanBody = deduplicateNewsBody(parsed.body || '', cleanTitle, input.source);
+    if (!cleanExcerpt && cleanBody) {
+      const firstLine = cleanBody.split(/\n+/)[0] || '';
+      cleanExcerpt = firstLine.length > 220 ? `${firstLine.slice(0, 217).trim()}…` : firstLine;
+    }
+    if (cleanExcerpt.length >= 16 && cleanBody.length >= 90) {
       return {
         title: cleanTitle,
         excerpt: cleanExcerpt.slice(0, 350),
         body: cleanBody,
         grounded: withSearch || Boolean(publisherText),
+        resolvedUrl: finalPublisherUrl,
       };
     }
     return null;
   };
 
-  try {
-    const groundedResult = await tryGenerate(true);
-    if (groundedResult) return groundedResult;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
-      geminiNewsQuotaCooldownUntilMs = Date.now() + 10 * 60 * 1000;
-      return null;
+  // Only burn Search Grounding quota if we could NOT scrape publisher article text
+  if (publisherText.length < 200 && Date.now() >= geminiSearchCooldownUntilMs) {
+    try {
+      const groundedResult = await tryGenerate('gemini-helium', true);
+      if (groundedResult) return groundedResult;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
+        geminiSearchCooldownUntilMs = Date.now() + 5 * 60 * 1000;
+      }
+      // Fall through cleanly to non-search text generation
     }
   }
 
-  try {
-    return await tryGenerate(false);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
-      geminiNewsQuotaCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+  // Regular text synthesis (separate quota; has full quota even when google_search is limited)
+  if (Date.now() >= geminiTextCooldownUntilMs) {
+    for (const model of ['gemini-helium', 'gemini-3.5-flash-lite']) {
+      try {
+        const res = await tryGenerate(model, false);
+        if (res) return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
+          if (model === 'gemini-3.5-flash-lite') {
+            geminiTextCooldownUntilMs = Date.now() + 2 * 60 * 1000;
+          }
+          continue;
+        }
+        break;
+      }
     }
   }
+
+  // Deterministic full-article fallback from fetched publisher paragraphs (zero repetition, zero vague filler)
+  if (publisherText.length >= 100) {
+    const deduped = deduplicateNewsBody(publisherText, input.title, input.source);
+    const firstPara = deduped.split(/\n+/)[0] || '';
+    const excerpt = firstPara.length > 220 ? `${firstPara.slice(0, 217).trim()}…` : firstPara;
+    if (deduped.length >= 80) {
+      return {
+        title: input.title,
+        excerpt: excerpt || `${input.source} প্রকাশিত শিক্ষা সংবাদ।`,
+        body: deduped,
+        grounded: true,
+        resolvedUrl: finalPublisherUrl,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -1702,7 +2018,7 @@ async function enrichRssBatchWithGemini(
   items: { title: string; source: string; snippet: string }[]
 ): Promise<Map<number, { excerpt: string; body: string }>> {
   const result = new Map<number, { excerpt: string; body: string }>();
-  if (items.length === 0 || !process.env.GEMINI_API_KEY || Date.now() < geminiNewsQuotaCooldownUntilMs) {
+  if (items.length === 0 || !process.env.GEMINI_API_KEY || Date.now() < geminiTextCooldownUntilMs) {
     return result;
   }
   try {
@@ -1712,22 +2028,23 @@ async function enrichRssBatchWithGemini(
           `[${idx}] শিরোনাম: ${it.title}\nসূত্র: ${it.source}\nতথ্য: ${it.snippet || '(শুধু শিরোনাম ও সূত্র)'}`
       )
       .join('\n\n');
-    const prompt = `নিচের প্রতিটি শিক্ষা সংবাদের জন্য শুদ্ধ, পুনরাবৃত্তিহীন ও জেনুইন বাংলা সংক্ষেপ (excerpt) এবং পরিচ্ছন্ন মূল অংশ (body) JSON আকারে দিন।
+    const prompt = `নিচের প্রতিটি শিক্ষা সংবাদের জন্য শুদ্ধ, পুনরাবৃত্তিহীন, স্বয়ংসম্পূর্ণ বাংলা সংক্ষেপ (excerpt) এবং বিস্তারিত মূল অংশ (body) JSON আকারে দিন।
 
 ${listText}
 
 কঠোর নিয়ম:
-- কোনো HTML কোড (&nbsp; ইত্যাদি) বা মার্কডাউন রাখবেন না।
-- শিরোনাম বা সূত্র হুবহু বারবার রিপিট করবেন না।
-- কোনো অসত্য তারিখ, সংখ্যা বা উদ্ধৃতি বানাবেন না; প্রদত্ত শিরোনাম ও তথ্যের বাইরে যাবেন না।
-- excerpt: ১–২ বাক্য (২২০ অক্ষরের মধ্যে), শিরোনামের হুবহু কপি নয়।
-- body: ১–২টি পরিচ্ছন্ন বাংলা অনুচ্ছেদ।`;
+- কোনো HTML কোড (&nbsp; ইত্যাদি) বা মার্কডাউন (**, ##) রাখবেন না।
+- শিরোনাম বা একই বাক্য বারবার রিপিট করবেন না।
+- কোনো অস্পষ্ট ফিলার বাক্য (“বিস্তারিত মূল প্রতিবেদনে রয়েছে”, “সূত্র লিংকে দেখুন”) লিখবেন না; প্রদত্ত প্রতিবেদনের সব সুনির্দিষ্ট তারিখ, ফি ও তথ্য পরিষ্কারভাবে উল্লেখ করুন।
+- প্রদত্ত তথ্যে না থাকা কোনো কাল্পনিক তারিখ, সংখ্যা বা বক্তব্য বানাবেন না।
+- excerpt: ১–২টি তথ্যপূর্ণ বাক্য (২৪০ অক্ষরের মধ্যে), শিরোনামের হুবহু কপি নয়।
+- body: ৩–৫টি সুগঠিত, পুনরাবৃত্তিহীন বাংলা অনুচ্ছেদ।`;
 
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
       input: prompt,
       system_instruction:
-        'আপনি একজন দায়িত্বশীল বাংলা শিক্ষা সংবাদ সম্পাদক। প্রদত্ত তথ্যের বাইরে কোনো কল্পিত তথ্য যোগ করবেন না।',
+        'আপনি একজন জ্যেষ্ঠ বাংলা শিক্ষা সংবাদ সম্পাদক। প্রদত্ত প্রতিবেদনের ভিত্তিতে বিস্তারিত, স্বয়ংসম্পূর্ণ ও পুনরাবৃত্তিহীন বাংলা সংবাদ JSON আকারে দিন।',
       generation_config: { thinking_level: 'low' },
       store: false,
       response_format: {
@@ -1748,8 +2065,8 @@ ${listText}
         if (typeof s.idx !== 'number' || !items[s.idx]) continue;
         const ref = items[s.idx];
         const excerpt = stripDuplicateTitleAndSource(s.excerpt || '', ref.title, ref.source);
-        const body = stripHtmlPlainText(s.body || '').slice(0, 3600);
-        if (excerpt.length >= 16 && body.length >= 30) {
+        const body = deduplicateNewsBody(s.body || '', ref.title, ref.source).slice(0, 6000);
+        if (excerpt.length >= 16 && body.length >= 50) {
           result.set(s.idx, { excerpt: excerpt.slice(0, 300), body });
         }
       }
@@ -1757,7 +2074,7 @@ ${listText}
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
-      geminiNewsQuotaCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+      geminiTextCooldownUntilMs = Date.now() + 2 * 60 * 1000;
     }
   }
   return result;
@@ -1906,14 +2223,57 @@ async function collectNewsFromLiveRssFeeds(existingInput?: {
     }
   }
 
-  // Enrich live RSS drafts in a single lightweight Gemini call for clean, authentic Bengali summaries
+  // Resolve real publisher URLs & fetch real article paragraphs in parallel so RSS drafts contain factual details
   const finalItems = items.slice(0, 10);
   if (finalItems.length > 0) {
+    const fetchedSnippets = await Promise.all(
+      finalItems.map(async (it) => {
+        try {
+          const decodedUrl = await decodeGoogleNewsUrl(it.externalUrl);
+          const targetUrl = decodedUrl || it.externalUrl;
+          const fetched = await fetchPublisherArticleText(targetUrl);
+          return {
+            resolvedUrl: fetched.finalUrl || decodedUrl || '',
+            articleText: fetched.text || '',
+          };
+        } catch {
+          return { resolvedUrl: '', articleText: '' };
+        }
+      })
+    );
+
+    fetchedSnippets.forEach((f, idx) => {
+      if (f.resolvedUrl && finalItems[idx]) {
+        const boundedUrl = pickBoundedPublisherUrl(f.resolvedUrl, finalItems[idx].externalUrl);
+        if (boundedUrl) {
+          finalItems[idx].externalUrl = boundedUrl;
+          try {
+            finalItems[idx].sourceDomain = new URL(boundedUrl).hostname.replace(/^www\./i, '');
+          } catch {
+            // ignore URL parse error
+          }
+        }
+      }
+      if (f.articleText && f.articleText.length >= 100 && finalItems[idx]) {
+        const deduped = deduplicateNewsBody(f.articleText, finalItems[idx].title, finalItems[idx].source);
+        if (deduped.length >= 80) {
+          finalItems[idx].body = deduped.slice(0, 6000);
+          const firstPara = deduped.split(/\n+/)[0] || '';
+          if (firstPara.length >= 24) {
+            finalItems[idx].excerpt =
+              firstPara.length > 220 ? `${firstPara.slice(0, 217).trim()}…` : firstPara;
+          }
+        }
+      }
+    });
+
     const aiSummaries = await enrichRssBatchWithGemini(
-      finalItems.map((it) => ({
+      finalItems.map((it, idx) => ({
         title: it.title,
         source: it.source,
-        snippet: stripDuplicateTitleAndSource(it.excerpt, it.title, it.source),
+        snippet:
+          fetchedSnippets[idx]?.articleText ||
+          stripDuplicateTitleAndSource(it.body || it.excerpt, it.title, it.source),
       }))
     );
     for (const [idx, enriched] of aiSummaries.entries()) {
@@ -1947,7 +2307,7 @@ async function collectLatestRajshahiEduNews(existingInput?: {
   sources: { url: string; title?: string }[];
   collectedAt: string;
 }> {
-  const canTryGemini = Boolean(process.env.GEMINI_API_KEY) && Date.now() >= geminiNewsQuotaCooldownUntilMs;
+  const canTryGemini = Boolean(process.env.GEMINI_API_KEY) && Date.now() >= geminiSearchCooldownUntilMs;
 
   if (canTryGemini) {
     try {
@@ -2098,7 +2458,7 @@ async function collectLatestRajshahiEduNews(existingInput?: {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
-        geminiNewsQuotaCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+        geminiSearchCooldownUntilMs = Date.now() + 5 * 60 * 1000;
       }
       console.warn('Gemini news search unavailable, falling back to live Bangla RSS:', msg);
     }
@@ -2267,10 +2627,12 @@ app.post('/api/news/enhance', newsCollectLimiter, verifyCsrfOrigin, async (req, 
   }
   const rawExternalUrl = String(body.externalUrl || '').trim();
   const safeExternalUrl = /^https:\/\//i.test(rawExternalUrl) ? rawExternalUrl.slice(0, 500) : '';
-  const rawSnippet = stripDuplicateTitleAndSource(
-    `${String(body.excerpt || '')}\n${String(body.body || '')}`,
-    title,
-    source
+  const rawSnippet = stripBoilerplateFillerLines(
+    stripDuplicateTitleAndSource(
+      `${String(body.excerpt || '')}\n${String(body.body || '')}`,
+      title,
+      source
+    )
   ).slice(0, 5000);
 
   const enriched = await enrichNewsWithGemini({
@@ -2287,25 +2649,30 @@ app.post('/api/news/enhance', newsCollectLimiter, verifyCsrfOrigin, async (req, 
       source,
       excerpt: enriched.excerpt,
       body: enriched.body,
+      resolvedUrl: enriched.resolvedUrl || safeExternalUrl,
     });
   }
 
-  const publisherText = safeExternalUrl ? await fetchPublisherArticleText(safeExternalUrl) : '';
-  const fallbackBodySource = publisherText || rawSnippet;
+  const resolvedFallbackUrl = await resolveNewsPublisherUrl(safeExternalUrl, title, source);
+  const fetched = resolvedFallbackUrl
+    ? await fetchPublisherArticleText(resolvedFallbackUrl)
+    : { text: '', finalUrl: '' };
+  const fallbackBodySource = deduplicateNewsBody(fetched.text || rawSnippet, title, source);
   const cleanFallbackExcerpt = fallbackBodySource
     ? (fallbackBodySource.length > 210 ? `${fallbackBodySource.slice(0, 207).trim()}…` : fallbackBodySource)
     : `${source} কর্তৃক প্রকাশিত গুরুত্বপূর্ণ শিক্ষা সংবাদ।`;
-  const cleanFallbackBody = fallbackBodySource
-    ? `${fallbackBodySource.slice(0, 7200)}\n\nমূল সূত্র: ${source}।`
-    : `এই প্রতিবেদনটি ${source} থেকে সংগৃহীত। মূল প্রতিবেদনের সম্পূর্ণ বিবরণ জানতে নিচের যাচাইকৃত সূত্র লিংকে ভিজিট করুন।`;
+  const cleanFallbackBody =
+    fallbackBodySource ||
+    `এই প্রতিবেদনটি ${source} থেকে সংগৃহীত। মূল প্রতিবেদনের সম্পূর্ণ বিবরণ জানতে নিচের যাচাইকৃত সূত্র লিংকে ভিজিট করুন।`;
 
   return res.json({
     ok: true,
-    mode: 'clean',
+    mode: fetched.text.length >= 100 ? 'ai_grounded' : 'clean',
     title,
     source,
     excerpt: cleanFallbackExcerpt,
     body: cleanFallbackBody,
+    resolvedUrl: pickBoundedPublisherUrl(fetched.finalUrl || resolvedFallbackUrl, safeExternalUrl),
   });
 });
 
