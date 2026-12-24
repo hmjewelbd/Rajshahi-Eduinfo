@@ -909,9 +909,16 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
     'Send Money করে নিচে আপনার পাঠানো নম্বর এবং Transaction ID (TrxID) লিখুন। সুপার এডমিন যাচাই করে অনুমোদন করলেই প্রো সুবিধা চালু হবে।',
 };
 
-export const DEFAULT_HERO_TITLE = 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই';
+export const LEGACY_DEFAULT_HERO_TITLE = 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই';
+export const DEFAULT_HERO_TITLE =
+  'রাজশাহীর কোচিং, স্কুল, কলেজ, ভর্তি প্রস্তুতি, মেস, বাসা, খাবার ও পড়াশোনার নোটস—সবকিছু এবার এক ঠিকানায়।';
 export const DEFAULT_HERO_SUBTITLE =
   '“গণিত কোথায় ভালো?”, “কোন স্যারের রেট কম?”, “কম খরচে পড়ুন”—লিখেই খুঁজে নিন WhatsApp, গুগল ম্যাপ, ফি ও অভিভাবকদের রিভিউসহ।';
+
+export const DEFAULT_SUPPORT_PHONE = '01609620060';
+export const DEFAULT_SUPPORT_WHATSAPP = '01609620060';
+export const DEFAULT_OFFICE_ADDRESS = 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬০০০';
+export const DEFAULT_OFFICE_HOURS = 'শনি–বৃহঃ, সকাল ৯:০০ – রাত ৯:০০';
 
 export const DEFAULT_MENU_LABELS: Record<AppTab, string> = {
   directory: 'প্রতিষ্ঠান',
@@ -930,11 +937,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   tagline: 'রাজশাহীর স্মার্ট শিক্ষা ডিরেক্টরি ও একাডেমিক সহায়িকা',
   aboutText:
     'রাজশাহীর কোচিং, প্রাইভেট শিক্ষক ও শিক্ষাপ্রতিষ্ঠান ডিরেক্টরি থেকে শুরু করে ভর্তি আপডেট, অফার, ফি-তুলনা, নোটস, প্রশ্নপত্র জেনারেটর, মেস, বাসা, খাবার এবং শিক্ষা সংবাদ—শিক্ষার্থী, অভিভাবক ও শিক্ষকদের জন্য এক ছাদের নিচে নির্ভরযোগ্য ডিজিটাল প্ল্যাটফর্ম।',
-  supportPhone: '01700-000000',
-  supportWhatsapp: '01700-000000',
+  supportPhone: DEFAULT_SUPPORT_PHONE,
+  supportWhatsapp: DEFAULT_SUPPORT_WHATSAPP,
   supportEmail: 'hmjewelbd@gmail.com',
-  officeAddress: 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ',
-  officeHours: 'শনি–বৃহঃ, সকাল ৯:০০ – রাত ৯:০০',
+  officeAddress: DEFAULT_OFFICE_ADDRESS,
+  officeHours: DEFAULT_OFFICE_HOURS,
   facebookUrl: '',
   youtubeUrl: '',
   noticeText: 'নতুন প্রতিষ্ঠান যুক্ত করতে বা তথ্য সংশোধনের জন্য সুপার এডমিন অনুমোদন প্রযোজ্য।',
@@ -1022,7 +1029,25 @@ export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteS
   if (!email || email === ADMIN_EMAIL.toLowerCase()) {
     merged.supportEmail = FOOTER_SUPPORT_EMAIL;
   }
-  if (!merged.heroTitle?.trim()) merged.heroTitle = DEFAULT_HERO_TITLE;
+  const phoneDigits = (merged.supportPhone || '').replace(/[^\d]/g, '');
+  if (!phoneDigits || phoneDigits === '01700000000') {
+    merged.supportPhone = DEFAULT_SUPPORT_PHONE;
+  }
+  const waDigits = (merged.supportWhatsapp || '').replace(/[^\d]/g, '');
+  if (!waDigits || waDigits === '01700000000') {
+    merged.supportWhatsapp = DEFAULT_SUPPORT_WHATSAPP;
+  }
+  const addrTrim = (merged.officeAddress || '').trim();
+  if (!addrTrim || addrTrim === 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ') {
+    merged.officeAddress = DEFAULT_OFFICE_ADDRESS;
+  }
+  if (!merged.officeHours?.trim()) {
+    merged.officeHours = DEFAULT_OFFICE_HOURS;
+  }
+  const heroTrim = (merged.heroTitle || '').trim();
+  if (!heroTrim || heroTrim === LEGACY_DEFAULT_HERO_TITLE) {
+    merged.heroTitle = DEFAULT_HERO_TITLE;
+  }
   if (!merged.heroSubtitle?.trim()) merged.heroSubtitle = DEFAULT_HERO_SUBTITLE;
   return merged;
 }

@@ -653,7 +653,7 @@ export default function App() {
     activeTabRef.current = nextTab;
     setActiveTabState(nextTab);
     try {
-      window.history.pushState({ rehTab: nextTab, rehNav: true }, '', buildTabUrl(nextTab));
+      window.history.pushState({ rehRole: 'tab', rehTab: nextTab, rehNav: true }, '', buildTabUrl(nextTab));
     } catch {
       // ignore history errors
     }
@@ -1047,6 +1047,7 @@ export default function App() {
     hasModal: false,
     closeTopModal: () => {},
   });
+  const ensureGuardRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const closeTopModal = () => {
@@ -1068,6 +1069,10 @@ export default function App() {
       }
       if (showApkLoginNotice) {
         setShowApkLoginNotice(false);
+        return;
+      }
+      if (showDailyQuizModal) {
+        setShowDailyQuizModal(false);
         return;
       }
       if (activeOffer) {
@@ -1105,6 +1110,7 @@ export default function App() {
         showMoreMenu ||
         showAuthModal ||
         showApkLoginNotice ||
+        showDailyQuizModal ||
         activeOffer ||
         showSupportChat ||
         showAdminPanel ||
@@ -1123,6 +1129,7 @@ export default function App() {
     showPaymentModal,
     showProfileModal,
     showSupportChat,
+    showDailyQuizModal,
     showQuickFab,
     showMoreMenu,
     showAuthModal,
@@ -1134,125 +1141,206 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     allowRealExitRef.current = false;
+    let disposed = false;
 
-    const pushGuard = (tab: AppTab, replace = false) => {
+    const pushRole = (tab: AppTab, role: 'root' | 'guard' | 'tab', replace = false) => {
       try {
         const nextUrl = buildTabUrl(tab);
+        const stateObj = { rehRole: role, rehTab: tab, rehExitGuard: role !== 'root', rehNav: role === 'tab' };
         if (replace) {
-          window.history.replaceState({ rehTab: tab, rehExitGuard: true }, '', nextUrl);
+          window.history.replaceState(stateObj, '', nextUrl);
         } else {
-          window.history.pushState({ rehTab: tab, rehExitGuard: true }, '', nextUrl);
+          window.history.pushState(stateObj, '', nextUrl);
         }
       } catch {
         // ignore history errors
       }
     };
 
-    const handleBackAction = (incomingStateTab?: AppTab | null) => {
+    const ensureGuardArmed = () => {
+      try {
+        const st = window.history.state as { rehRole?: string; rehExitGuard?: boolean; rehNav?: boolean } | null;
+        if (!st?.rehRole && !st?.rehExitGuard && !st?.rehNav) {
+          const tab = activeTabRef.current;
+          pushRole(tab, 'root', true);
+          pushRole(tab, 'guard', false);
+        } else if (st?.rehRole === 'root') {
+          pushRole(activeTabRef.current, 'guard', false);
+        }
+      } catch {
+        // ignore history errors
+      }
+    };
+    ensureGuardRef.current = ensureGuardArmed;
+
+    // Arm initial guard immediately
+    ensureGuardArmed();
+
+    // Re-arm on first real user gesture so Chrome Android Back Button Intervention never skips our guard
+    let gestureArmed = false;
+    const onFirstGesture = () => {
+      if (gestureArmed || disposed) return;
+      gestureArmed = true;
+      try {
+        const st = window.history.state as { rehRole?: string } | null;
+        if (st?.rehRole !== 'guard' && st?.rehRole !== 'tab') {
+          pushRole(activeTabRef.current, 'guard', false);
+        } else {
+          // Ensure at least one gesture-backed guard entry sits above root
+          pushRole(activeTabRef.current, 'guard', false);
+        }
+      } catch {
+        // ignore
+      }
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
+    };
+    window.addEventListener('pointerdown', onFirstGesture, true);
+    window.addEventListener('touchstart', onFirstGesture, true);
+    window.addEventListener('keydown', onFirstGesture, true);
+
+    const handleBackAction = (source: 'popstate' | 'native', incomingStateTab?: AppTab | null) => {
       const now = Date.now();
-      if (now - lastBackPressRef.current < 180) {
-        pushGuard(activeTabRef.current);
+      if (now - lastBackPressRef.current < 150) {
+        if (source === 'popstate') ensureGuardArmed();
         return;
       }
       lastBackPressRef.current = now;
 
       const state = backStateRef.current;
-      // 1. Close top-most modal / sheet / menu first
+
+      // 1. Close top-most modal / sheet / drawer / exit popup first
       if (state.hasModal) {
         state.closeTopModal();
-        pushGuard(state.activeTab);
+        if (source === 'popstate') pushRole(state.activeTab, 'guard', false);
         return;
       }
 
-      // 2. Respect browser history entry if moving between internal tabs (Back / Forward)
-      if (incomingStateTab && incomingStateTab !== state.activeTab) {
-        const stack = tabHistoryRef.current;
-        if (stack.length > 0 && stack[stack.length - 1] === incomingStateTab) {
-          stack.pop();
-        }
-        activeTabRef.current = incomingStateTab;
-        setActiveTabState(incomingStateTab);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-
-      // 3. Step back through internal tab history stack (e.g. Question Generator -> Institution -> Home)
+      // 2. Step back through internal tab history stack (e.g. Question Generator -> Notes -> Home)
       if (tabHistoryRef.current.length > 0) {
         const prevTab = tabHistoryRef.current.pop()!;
         activeTabRef.current = prevTab;
         setActiveTabState(prevTab);
-        pushGuard(prevTab);
+        if (source === 'popstate') {
+          ensureGuardArmed();
+        } else {
+          pushRole(prevTab, 'guard', true);
+        }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
-      // 4. Non-home tab without prior stack: return to Home before asking to exit
+      // 3. Respect browser history entry if it points to another internal tab
+      if (source === 'popstate' && incomingStateTab && incomingStateTab !== state.activeTab) {
+        activeTabRef.current = incomingStateTab;
+        setActiveTabState(incomingStateTab);
+        ensureGuardArmed();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // 4. Non-home tab with empty stack: return to Home before asking to exit
       if (state.activeTab !== 'directory') {
         activeTabRef.current = 'directory';
         setActiveTabState('directory');
-        pushGuard('directory');
+        pushRole('directory', 'guard', false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
-      // 5. Home page: NEVER exit directly — show confirmation dialog
+      // 5. Home page: NEVER exit directly — show confirmation dialog and keep guard armed
       setShowExitConfirm(true);
-      pushGuard('directory');
-    };
-
-    // Initialize root entry and guard entry so Home back press always triggers confirmation
-    const initTab = activeTabRef.current;
-    try {
-      if (!window.history.state?.rehExitGuard && !window.history.state?.rehNav) {
-        pushGuard(initTab, true);
-        pushGuard(initTab, false);
+      if (source === 'popstate') {
+        pushRole('directory', 'guard', false);
       }
-    } catch {
-      // ignore history errors
-    }
+    };
 
     const onPopState = (ev: PopStateEvent) => {
       if (allowRealExitRef.current) return;
       const rawTab = (ev.state as { rehTab?: string } | null)?.rehTab;
       const stateTab = isValidAppTab(rawTab) ? rawTab : null;
-      handleBackAction(stateTab);
+      handleBackAction('popstate', stateTab);
     };
     window.addEventListener('popstate', onPopState);
 
     // WebView / Cordova legacy backbutton event support
     const onWebViewBack = (ev: Event) => {
       ev.preventDefault?.();
-      handleBackAction(null);
+      handleBackAction('native', null);
     };
     document.addEventListener('backbutton', onWebViewBack);
 
-    // Capacitor Android native hardware backButton listener
-    const capApp = (
-      window as Window & {
-        Capacitor?: {
-          Plugins?: {
-            App?: {
-              addListener?: (
-                eventName: string,
-                cb: () => void
-              ) => Promise<{ remove: () => void }> | { remove: () => void };
-            };
+    // Capacitor Android native hardware backButton listener (with retry for cold APK boot timing)
+    type CapWindow = Window & {
+      Capacitor?: {
+        Plugins?: {
+          App?: {
+            addListener?: (
+              eventName: string,
+              cb: () => void
+            ) => Promise<{ remove: () => void }> | { remove: () => void };
           };
         };
-      }
-    ).Capacitor?.Plugins?.App;
+        registerPlugin?: (name: string) => {
+          addListener?: (
+            eventName: string,
+            cb: () => void
+          ) => Promise<{ remove: () => void }> | { remove: () => void };
+        };
+      };
+    };
 
     let capRemove: (() => void) | null = null;
-    if (capApp?.addListener) {
-      Promise.resolve(capApp.addListener('backButton', () => handleBackAction(null)))
-        .then((handle) => {
-          capRemove = () => handle?.remove?.();
-        })
-        .catch(() => {});
+    let capAttached = false;
+    let capRetryTimer: number | null = null;
+    let capRetryCount = 0;
+
+    const tryAttachCapacitorBack = () => {
+      if (disposed || capAttached) return true;
+      const cap = (window as CapWindow).Capacitor;
+      const capApp =
+        cap?.Plugins?.App || (typeof cap?.registerPlugin === 'function' ? cap.registerPlugin('App') : undefined);
+      if (!capApp || typeof capApp.addListener !== 'function') return false;
+      capAttached = true;
+      try {
+        Promise.resolve(capApp.addListener('backButton', () => handleBackAction('native', null)))
+          .then((handle) => {
+            if (disposed) {
+              handle?.remove?.();
+            } else {
+              capRemove = () => handle?.remove?.();
+            }
+          })
+          .catch(() => {
+            capAttached = false;
+          });
+      } catch {
+        capAttached = false;
+        return false;
+      }
+      return true;
+    };
+
+    if (!tryAttachCapacitorBack()) {
+      capRetryTimer = window.setInterval(() => {
+        capRetryCount += 1;
+        if (tryAttachCapacitorBack() || capRetryCount >= 32) {
+          if (capRetryTimer !== null) {
+            window.clearInterval(capRetryTimer);
+            capRetryTimer = null;
+          }
+        }
+      }, 250);
     }
 
     return () => {
+      disposed = true;
       allowRealExitRef.current = true;
+      if (capRetryTimer !== null) window.clearInterval(capRetryTimer);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('backbutton', onWebViewBack);
       capRemove?.();
@@ -1324,7 +1412,15 @@ export default function App() {
             : null;
         if (
           !rawSiteSettings?.supportEmail ||
-          rawSiteSettings.supportEmail.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()
+          rawSiteSettings.supportEmail.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase() ||
+          !rawSiteSettings?.supportPhone ||
+          rawSiteSettings.supportPhone.replace(/[^\d]/g, '') === '01700000000' ||
+          !rawSiteSettings?.supportWhatsapp ||
+          rawSiteSettings.supportWhatsapp.replace(/[^\d]/g, '') === '01700000000' ||
+          !rawSiteSettings?.officeAddress ||
+          rawSiteSettings.officeAddress.trim() === 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ' ||
+          !rawSiteSettings?.heroTitle ||
+          rawSiteSettings.heroTitle.trim() === 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই'
         ) {
           needsLegacyEmailHealRef.current = true;
         }
@@ -4540,7 +4636,10 @@ export default function App() {
           className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-5"
           role="alertdialog"
           aria-modal="true"
-          onClick={() => setShowExitConfirm(false)}
+          onClick={() => {
+            setShowExitConfirm(false);
+            ensureGuardRef.current();
+          }}
         >
           <div
             className="animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-center shadow-2xl"
@@ -4560,7 +4659,10 @@ export default function App() {
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setShowExitConfirm(false)}
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  ensureGuardRef.current();
+                }}
                 className="min-h-[44px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs sm:text-sm font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
               >
                 না, অ্যাপে থাকুন
@@ -4569,15 +4671,19 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShowExitConfirm(false);
-                  const capApp = (
+                  const cap = (
                     window as Window & {
                       Capacitor?: {
                         Plugins?: {
                           App?: { exitApp?: () => void };
                         };
+                        registerPlugin?: (name: string) => { exitApp?: () => void };
                       };
                     }
-                  ).Capacitor?.Plugins?.App;
+                  ).Capacitor;
+                  const capApp =
+                    cap?.Plugins?.App ||
+                    (typeof cap?.registerPlugin === 'function' ? cap.registerPlugin('App') : undefined);
                   if (typeof capApp?.exitApp === 'function') {
                     capApp.exitApp();
                     return;
@@ -4596,7 +4702,11 @@ export default function App() {
                     if (document.visibilityState === 'visible') {
                       allowRealExitRef.current = false;
                       try {
-                        window.history.pushState({ rehTab: 'directory', rehExitGuard: true }, '', buildTabUrl('directory'));
+                        window.history.pushState(
+                          { rehRole: 'guard', rehTab: 'directory', rehExitGuard: true },
+                          '',
+                          buildTabUrl('directory')
+                        );
                       } catch {
                         // ignore
                       }
