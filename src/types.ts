@@ -912,8 +912,10 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
 export const LEGACY_DEFAULT_HERO_TITLE = 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই';
 export const DEFAULT_HERO_TITLE =
   'রাজশাহীর কোচিং, স্কুল, কলেজ, ভর্তি প্রস্তুতি, মেস, বাসা, খাবার ও পড়াশোনার নোটস—সবকিছু এবার এক ঠিকানায়।';
-export const DEFAULT_HERO_SUBTITLE =
+export const LEGACY_DEFAULT_HERO_SUBTITLE =
   '“গণিত কোথায় ভালো?”, “কোন স্যারের রেট কম?”, “কম খরচে পড়ুন”—লিখেই খুঁজে নিন WhatsApp, গুগল ম্যাপ, ফি ও অভিভাবকদের রিভিউসহ।';
+export const DEFAULT_HERO_SUBTITLE =
+  "'গণিতের জন্য সেরা শিক্ষক', 'কম খরচে ভালো শিক্ষক', 'কাদিরগঞ্জে মেস বা বাসা', কিংবা 'সেরা মোমো'—আপনার প্রয়োজন লিখুন, মুহূর্তেই খুঁজে নিন কাঙ্ক্ষিত তথ্য!";
 
 export const DEFAULT_SUPPORT_PHONE = '01609620060';
 export const DEFAULT_SUPPORT_WHATSAPP = '01609620060';
@@ -1048,8 +1050,33 @@ export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteS
   if (!heroTrim || heroTrim === LEGACY_DEFAULT_HERO_TITLE) {
     merged.heroTitle = DEFAULT_HERO_TITLE;
   }
-  if (!merged.heroSubtitle?.trim()) merged.heroSubtitle = DEFAULT_HERO_SUBTITLE;
+  const heroSubTrim = (merged.heroSubtitle || '').trim();
+  if (!heroSubTrim || heroSubTrim === LEGACY_DEFAULT_HERO_SUBTITLE) {
+    merged.heroSubtitle = DEFAULT_HERO_SUBTITLE;
+  }
   return merged;
+}
+
+export type PromotionPlacement = 'top_banner' | 'inline_card' | 'floating_card';
+export type PromotionKind = 'admin_promo' | 'sponsored';
+export type PromotionTheme = 'teal' | 'amber' | 'indigo' | 'rose';
+
+export interface PromotionItem {
+  id: string;
+  title: string;
+  message: string;
+  ctaLabel: string;
+  ctaUrl?: string;
+  imageUrl?: string;
+  placement: PromotionPlacement;
+  kind: PromotionKind;
+  sponsorName?: string;
+  theme: PromotionTheme;
+  priority: number;
+  isActive: boolean;
+  startDate?: string;
+  endDate?: string;
+  updatedAt?: unknown;
 }
 
 export function getMenuLabel(settings: SiteSettings | undefined, tab: AppTab): string {

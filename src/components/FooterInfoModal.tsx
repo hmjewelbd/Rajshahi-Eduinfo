@@ -301,9 +301,7 @@ export function FooterInfoModal({
                     className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span className="tabular-nums">
-                      WhatsApp ({settings.supportWhatsapp || settings.supportPhone})
-                    </span>
+                    <span>WhatsApp সাপোর্ট</span>
                   </a>
                 )}
               </div>

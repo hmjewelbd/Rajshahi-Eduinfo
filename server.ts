@@ -24,7 +24,6 @@ import {
   verifyFirebaseIdToken,
   verifySessionToken,
   verifyTotpCode,
-  verifyTurnstileToken,
 } from './server/securityCore.ts';
 
 dotenv.config();
@@ -506,17 +505,9 @@ app.post('/api/generate-questions', questionGenMinuteLimiter, questionGenHourLim
       });
     }
 
-    const body = (req.body ?? {}) as GenerateQuestionRequest & { turnstileToken?: string };
+    const body = (req.body ?? {}) as GenerateQuestionRequest;
     if (typeof body !== 'object' || Array.isArray(body)) {
       return res.status(400).json({ error: 'অবৈধ অনুরোধ ফরম্যাট।' });
-    }
-
-    const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
-    if (!turnstileCheck.ok) {
-      return res.status(403).json({
-        error: 'বট সুরক্ষা (Cloudflare Turnstile) যাচাই সম্পন্ন হয়নি। অনুগ্রহ করে চ্যালেঞ্জটি পূরণ করুন।',
-        code: 'turnstile_failed',
-      });
     }
     const classLevel = cleanText(body.classLevel, '৯ম-১০ম (SSC)', 80);
     const subject = cleanText(body.subject, 'গণিত', 100);
@@ -1386,7 +1377,52 @@ async function requireSuperAdminCaller(req: express.Request): Promise<{ uid: str
   return { uid: caller.uid, email: caller.email };
 }
 
-async function collectLatestRajshahiEduNews(existingInput?: {
+let geminiNewsQuotaCooldownUntilMs = 0;
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code) || 32))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16) || 32));
+}
+
+function stripHtmlPlainText(raw: string): string {
+  return decodeXmlEntities(raw)
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function inferNewsCategory(title: string, desc: string): string {
+  const txt = `${title} ${desc}`.toLowerCase();
+  if (/ভর্তি|admission|আবেদন|সার্কুলার|রুয়েট|রাজশাহী বিশ্ববিদ্যালয়|জিএসটি|মেডিকেল/.test(txt)) return 'admission';
+  if (/রুটিন|routine|সূচি|পরীক্ষার তারিখ/.test(txt)) return 'routine';
+  if (/ফলাফল|ফল|result|জিপিএ|gpa/.test(txt)) return 'result';
+  if (/নিয়োগ|ntrca|শিক্ষক নিয়োগ|চাকরি/.test(txt)) return 'recruitment';
+  if (/বৃত্তি|উপবৃত্তি|scholarship/.test(txt)) return 'scholarship';
+  if (/শিক্ষা বোর্ড|বোর্ড|board/.test(txt)) return 'board';
+  if (/মন্ত্রণালয়|মাউশি|ministry|অধিদপ্তর/.test(txt)) return 'ministry';
+  if (/স্কুল|কলেজ|মাদ্রাসা|বিশ্ববিদ্যালয়|ক্যাম্পাস/.test(txt)) return 'institution';
+  return 'notice';
+}
+
+function formatBengaliPublishedLabel(dateStr: string): string {
+  const ms = Date.parse(dateStr);
+  if (!Number.isFinite(ms)) return 'সাম্প্রতিক';
+  const diffHours = Math.floor((Date.now() - ms) / (3600 * 1000));
+  if (diffHours <= 1) return 'এইমাত্র';
+  if (diffHours < 24) return `${diffHours} ঘণ্টা আগে`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays <= 7) return `${diffDays} দিন আগে`;
+  return new Date(ms).toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+async function collectNewsFromLiveRssFeeds(existingInput?: {
   existingFingerprints?: string[];
   existingUrls?: string[];
   existingTitles?: string[];
@@ -1396,73 +1432,14 @@ async function collectLatestRajshahiEduNews(existingInput?: {
   sources: { url: string; title?: string }[];
   collectedAt: string;
 }> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('MISSING_GEMINI_KEY');
-  }
-
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে রাজশাহী অঞ্চল এবং বাংলাদেশের সাম্প্রতিক ও যাচাইকৃত শিক্ষা সংবাদ সংগ্রহ করে নিচের JSON কাঠামোতে সর্বোচ্চ ৮টি সংবাদ ফিরিয়ে দিন।
-
-অবশ্যই নিচের বিষয়গুলো প্রাধান্য দিন:
-- ভর্তি বিজ্ঞপ্তি (admission): রাজশাহী বিশ্ববিদ্যালয়, রুয়েট, রাজশাহী কলেজ, মেডিকেল, GST, সরকারি স্কুল/কলেজ
-- পরীক্ষার রুটিন (routine): এসএসসি, এইচএসসি, রাজশাহী শিক্ষা বোর্ড, জাতীয় বিশ্ববিদ্যালয়
-- ফলাফল (result): বোর্ড পরীক্ষা, ভর্তি পরীক্ষা, বৃত্তি ফল
-- শিক্ষাপ্রতিষ্ঠান (institution): রাজশাহীর স্কুল, কলেজ ও মাদ্রাসার গুরুত্বপূর্ণ খবর
-- শিক্ষক নিয়োগ (recruitment): NTRCA, সরকারি/বেসরকারি শিক্ষক নিয়োগ বিজ্ঞপ্তি
-- বৃত্তি (scholarship): সরকারি/বেসরকারি মেধাবৃত্তি ও উপবৃত্তি
-- শিক্ষা বোর্ড (board): রাজশাহী শিক্ষা বোর্ডের নতুন নোটিশ
-- শিক্ষা মন্ত্রণালয় (ministry): মাধ্যমিক ও উচ্চশিক্ষা অধিদপ্তর বা শিক্ষা মন্ত্রণালয়ের ঘোষণা
-
-কঠোর নিয়ম:
-- প্রতিটি সংবাদ অবশ্যই Google Search-এ পাওয়া বাস্তব ও যাচাইকৃত সূত্র থেকে হতে হবে।
-- externalUrl অবশ্যই মূল প্রকাশিত প্রতিবেদনের বৈধ HTTPS লিংক হতে হবে (কল্পনা করে কোনো লিংক বানাবেন না)।
-- title, source, publishedLabel, excerpt, body শুদ্ধ বাংলায় লিখুন।
-- excerpt ২ লাইনের মধ্যে (সর্বোচ্চ ৩২০ অক্ষর) এবং body সংক্ষিপ্ত কিন্তু তথ্যপূর্ণ সারসংক্ষেপ (২–৩ অনুচ্ছেদ) হিসেবে লিখুন — হুবহু কপি-পেস্ট করবেন না।
-- পুরানো বা অপ্রাসঙ্গিক সংবাদ দেবেন না।`;
-
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: prompt,
-    system_instruction:
-      'আপনি রাজশাহী এডুকেশন হাবের একজন দায়িত্বশীল বাংলা শিক্ষা সংবাদ সম্পাদক। শুধুমাত্র Google Search থেকে যাচাইকৃত সাম্প্রতিক শিক্ষা সংবাদ ও বৈধ HTTPS সূত্র JSON আকারে প্রদান করুন।',
-    tools: [{ type: 'google_search' }],
-    generation_config: {
-      thinking_level: 'low',
-    },
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: NEWS_COLLECT_SCHEMA,
-    },
-  });
-
-  const sourceMap = new Map<string, { url: string; title?: string }>();
-  for (const step of interaction.steps ?? []) {
-    if (step.type === 'model_output') {
-      for (const block of step.content ?? []) {
-        if (block.type === 'text') {
-          for (const ann of block.annotations ?? []) {
-            if (ann.type === 'url_citation' && ann.url) {
-              const safe = sanitizeSafeHttpsUrl(ann.url);
-              if (safe && !sourceMap.has(safe.url)) {
-                sourceMap.set(safe.url, {
-                  url: safe.url,
-                  title: cleanText(ann.title, safe.hostname, 90),
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  let rawJson = (interaction.output_text || '').trim();
-  if (rawJson.startsWith('```')) {
-    rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  }
-  const parsed = JSON.parse(rawJson || '{"articles":[]}') as { articles?: unknown[] };
+  const feedQueries = [
+    'রাজশাহী শিক্ষা OR রাজশাহী বিশ্ববিদ্যালয় OR রুয়েট ভর্তি',
+    'বাংলাদেশ ভর্তি বিজ্ঞপ্তি OR এসএসসি OR এইচএসসি ফলাফল রুটিন',
+    'রাজশাহী শিক্ষা বোর্ড OR শিক্ষক নিয়োগ OR বৃত্তি নোটিশ',
+  ];
+  const feedUrls = feedQueries.map(
+    (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=bn&gl=BD&ceid=BD:bn`
+  );
 
   const seenFingerprints = new Set<string>(
     (existingInput?.existingFingerprints || []).map((f) => String(f || '').trim()).filter(Boolean)
@@ -1475,29 +1452,44 @@ async function collectLatestRajshahiEduNews(existingInput?: {
     .filter((s) => s.size >= 3);
 
   const items: NewsCollectedDraftPayload[] = [];
+  const sourceMap = new Map<string, { url: string; title?: string }>();
   let skippedDuplicates = 0;
-  const nowMs = Date.now();
 
-  if (Array.isArray(parsed.articles)) {
-    for (const rawEntry of parsed.articles) {
-      if (!rawEntry || typeof rawEntry !== 'object') continue;
-      const obj = rawEntry as Record<string, unknown>;
-      const title = cleanText(obj.title, '', 200);
-      const excerpt = cleanText(obj.excerpt, '', 380);
-      const body = cleanText(obj.body, '', 4000);
-      const source = cleanText(obj.source, 'শিক্ষা সংবাদ ডেস্ক', 100);
-      const rawCat = cleanText(obj.category, 'notice', 30);
-      const category = NEWS_VALID_CATEGORIES.has(rawCat) ? rawCat : 'notice';
-      const publishedLabel = cleanText(obj.publishedLabel, 'সাম্প্রতিক', 50);
-      const safeLink = sanitizeSafeHttpsUrl(String(obj.externalUrl || ''));
+  const responses = await Promise.allSettled(
+    feedUrls.map((url) =>
+      fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; RajshahiEduHub/1.0)',
+          Accept: 'application/rss+xml, application/xml, text/xml',
+        },
+        signal: AbortSignal.timeout(9000),
+      }).then((r) => (r.ok ? r.text() : ''))
+    )
+  );
 
-      if (title.length < 6 || excerpt.length < 8 || body.length < 20 || !safeLink) {
-        continue;
+  for (const res of responses) {
+    if (res.status !== 'fulfilled' || !res.value) continue;
+    const xml = res.value;
+    const itemBlocks = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+    for (const block of itemBlocks) {
+      if (items.length >= 10) break;
+      const rawTitle = (block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+      const rawLink = (block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || '';
+      const rawDesc = (block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i) || [])[1] || '';
+      const rawPubDate = (block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
+      const rawSourceName = (block.match(/<source\b[^>]*>([\s\S]*?)<\/source>/i) || [])[1] || '';
+      const rawSourceUrl = (block.match(/<source\b[^>]*url="([^"]+)"/i) || [])[1] || '';
+
+      let title = stripHtmlPlainText(rawTitle);
+      const sourceName = cleanText(stripHtmlPlainText(rawSourceName), 'শিক্ষা সংবাদ ডেস্ক', 100);
+      if (sourceName && title.endsWith(` - ${sourceName}`)) {
+        title = title.slice(0, -(sourceName.length + 3)).trim();
       }
+      const safeLink = sanitizeSafeHttpsUrl(decodeXmlEntities(rawLink).trim());
+      if (!safeLink || title.length < 6) continue;
 
       const urlKey = normalizeNewsUrlKeyServer(safeLink.url);
       const fp = computeServerNewsFingerprint(title, safeLink.url);
-
       if (
         seenFingerprints.has(fp) ||
         (urlKey && seenUrlKeys.has(urlKey)) ||
@@ -1507,18 +1499,40 @@ async function collectLatestRajshahiEduNews(existingInput?: {
         continue;
       }
 
+      const plainDesc = stripHtmlPlainText(rawDesc);
+      const cleanedDesc = plainDesc && plainDesc.length > 20 ? plainDesc : title;
+      const pubMs = Date.parse(decodeXmlEntities(rawPubDate).trim());
+      const publishedAtMs = Number.isFinite(pubMs) ? pubMs : Date.now() - items.length * 1000;
+      const publishedLabel = formatBengaliPublishedLabel(decodeXmlEntities(rawPubDate).trim());
+      const category = inferNewsCategory(title, cleanedDesc);
+      const excerpt = cleanText(
+        cleanedDesc.length > 200 ? `${cleanedDesc.slice(0, 197)}...` : `${cleanedDesc} — সূত্র: ${sourceName}।`,
+        title,
+        320
+      );
+      const body = cleanText(
+        `${title}\n\n${cleanedDesc}\n\nবিস্তারিত মূল প্রতিবেদন পড়তে নিচের যাচাইকৃত সূত্র লিংকে ভিজিট করুন (${sourceName})।`,
+        title,
+        3600
+      );
+
       seenFingerprints.add(fp);
       if (urlKey) seenUrlKeys.add(urlKey);
       const tokSet = new Set(tokenizeNewsTitle(title));
       if (tokSet.size >= 3) seenTokenSets.push(tokSet);
 
+      const safeSourceHost = sanitizeSafeHttpsUrl(rawSourceUrl)?.hostname || safeLink.hostname;
+      if (!sourceMap.has(safeLink.url)) {
+        sourceMap.set(safeLink.url, { url: safeLink.url, title: sourceName });
+      }
+
       items.push({
-        title,
-        category,
-        source,
-        sourceDomain: safeLink.hostname.replace(/^www\./i, ''),
+        title: cleanText(title, title, 200),
+        category: NEWS_VALID_CATEGORIES.has(category) ? category : 'notice',
+        source: sourceName,
+        sourceDomain: safeSourceHost.replace(/^www\./i, ''),
         publishedLabel,
-        publishedAtMs: nowMs - items.length * 1000,
+        publishedAtMs,
         excerpt,
         body,
         externalUrl: safeLink.url,
@@ -1544,6 +1558,175 @@ async function collectLatestRajshahiEduNews(existingInput?: {
   };
 }
 
+async function collectLatestRajshahiEduNews(existingInput?: {
+  existingFingerprints?: string[];
+  existingUrls?: string[];
+  existingTitles?: string[];
+}): Promise<{
+  items: NewsCollectedDraftPayload[];
+  skippedDuplicates: number;
+  sources: { url: string; title?: string }[];
+  collectedAt: string;
+}> {
+  const canTryGemini = Boolean(process.env.GEMINI_API_KEY) && Date.now() >= geminiNewsQuotaCooldownUntilMs;
+
+  if (canTryGemini) {
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const prompt = `আজকের তারিখ: ${todayIso}। Google Search ব্যবহার করে রাজশাহী অঞ্চল এবং বাংলাদেশের সাম্প্রতিক ও যাচাইকৃত শিক্ষা সংবাদ সংগ্রহ করে নিচের JSON কাঠামোতে সর্বোচ্চ ৮টি সংবাদ ফিরিয়ে দিন।
+
+অবশ্যই নিচের বিষয়গুলো প্রাধান্য দিন:
+- ভর্তি বিজ্ঞপ্তি (admission): রাজশাহী বিশ্ববিদ্যালয়, রুয়েট, রাজশাহী কলেজ, মেডিকেল, GST, সরকারি স্কুল/কলেজ
+- পরীক্ষার রুটিন (routine): এসএসসি, এইচএসসি, রাজশাহী শিক্ষা বোর্ড, জাতীয় বিশ্ববিদ্যালয়
+- ফলাফল (result): বোর্ড পরীক্ষা, ভর্তি পরীক্ষা, বৃত্তি ফল
+- শিক্ষাপ্রতিষ্ঠান (institution): রাজশাহীর স্কুল, কলেজ ও মাদ্রাসার গুরুত্বপূর্ণ খবর
+- শিক্ষক নিয়োগ (recruitment): NTRCA, সরকারি/বেসরকারি শিক্ষক নিয়োগ বিজ্ঞপ্তি
+- বৃত্তি (scholarship): সরকারি/বেসরকারি মেধাবৃত্তি ও উপবৃত্তি
+- শিক্ষা বোর্ড (board): রাজশাহী শিক্ষা বোর্ডের নতুন নোটিশ
+- শিক্ষা মন্ত্রণালয় (ministry): মাধ্যমিক ও উচ্চশিক্ষা অধিদপ্তর বা শিক্ষা মন্ত্রণালয়ের ঘোষণা
+
+কঠোর নিয়ম:
+- প্রতিটি সংবাদ অবশ্যই Google Search-এ পাওয়া বাস্তব ও যাচাইকৃত সূত্র থেকে হতে হবে।
+- externalUrl অবশ্যই মূল প্রকাশিত প্রতিবেদনের বৈধ HTTPS লিংক হতে হবে (কল্পনা করে কোনো লিংক বানাবেন না)।
+- title, source, publishedLabel, excerpt, body শুদ্ধ বাংলায় লিখুন।
+- excerpt ২ লাইনের মধ্যে (সর্বোচ্চ ৩২০ অক্ষর) এবং body সংক্ষিপ্ত কিন্তু তথ্যপূর্ণ সারসংক্ষেপ (২–৩ অনুচ্ছেদ) হিসেবে লিখুন — হুবহু কপি-পেস্ট করবেন না।
+- পুরানো বা অপ্রাসঙ্গিক সংবাদ দেবেন না।`;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'আপনি রাজশাহী এডুকেশন হাবের একজন দায়িত্বশীল বাংলা শিক্ষা সংবাদ সম্পাদক। শুধুমাত্র Google Search থেকে যাচাইকৃত সাম্প্রতিক শিক্ষা সংবাদ ও বৈধ HTTPS সূত্র JSON আকারে প্রদান করুন।',
+        tools: [{ type: 'google_search' }],
+        generation_config: {
+          thinking_level: 'low',
+        },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: NEWS_COLLECT_SCHEMA,
+        },
+      });
+
+      const sourceMap = new Map<string, { url: string; title?: string }>();
+      for (const step of interaction.steps ?? []) {
+        if (step.type === 'model_output') {
+          for (const block of step.content ?? []) {
+            if (block.type === 'text') {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === 'url_citation' && ann.url) {
+                  const safe = sanitizeSafeHttpsUrl(ann.url);
+                  if (safe && !sourceMap.has(safe.url)) {
+                    sourceMap.set(safe.url, {
+                      url: safe.url,
+                      title: cleanText(ann.title, safe.hostname, 90),
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      let rawJson = (interaction.output_text || '').trim();
+      if (rawJson.startsWith('```')) {
+        rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+      }
+      const parsed = JSON.parse(rawJson || '{"articles":[]}') as { articles?: unknown[] };
+
+      const seenFingerprints = new Set<string>(
+        (existingInput?.existingFingerprints || []).map((f) => String(f || '').trim()).filter(Boolean)
+      );
+      const seenUrlKeys = new Set<string>(
+        (existingInput?.existingUrls || []).map((u) => normalizeNewsUrlKeyServer(String(u || ''))).filter(Boolean)
+      );
+      const seenTokenSets: Set<string>[] = (existingInput?.existingTitles || [])
+        .map((t) => new Set(tokenizeNewsTitle(String(t || ''))))
+        .filter((s) => s.size >= 3);
+
+      const items: NewsCollectedDraftPayload[] = [];
+      let skippedDuplicates = 0;
+      const nowMs = Date.now();
+
+      if (Array.isArray(parsed.articles)) {
+        for (const rawEntry of parsed.articles) {
+          if (!rawEntry || typeof rawEntry !== 'object') continue;
+          const obj = rawEntry as Record<string, unknown>;
+          const title = cleanText(obj.title, '', 200);
+          const excerpt = cleanText(obj.excerpt, '', 380);
+          const body = cleanText(obj.body, '', 4000);
+          const source = cleanText(obj.source, 'শিক্ষা সংবাদ ডেস্ক', 100);
+          const rawCat = cleanText(obj.category, 'notice', 30);
+          const category = NEWS_VALID_CATEGORIES.has(rawCat) ? rawCat : 'notice';
+          const publishedLabel = cleanText(obj.publishedLabel, 'সাম্প্রতিক', 50);
+          const safeLink = sanitizeSafeHttpsUrl(String(obj.externalUrl || ''));
+
+          if (title.length < 6 || excerpt.length < 8 || body.length < 20 || !safeLink) {
+            continue;
+          }
+
+          const urlKey = normalizeNewsUrlKeyServer(safeLink.url);
+          const fp = computeServerNewsFingerprint(title, safeLink.url);
+
+          if (
+            seenFingerprints.has(fp) ||
+            (urlKey && seenUrlKeys.has(urlKey)) ||
+            isLikelyDuplicateTitle(title, seenTokenSets)
+          ) {
+            skippedDuplicates++;
+            continue;
+          }
+
+          seenFingerprints.add(fp);
+          if (urlKey) seenUrlKeys.add(urlKey);
+          const tokSet = new Set(tokenizeNewsTitle(title));
+          if (tokSet.size >= 3) seenTokenSets.push(tokSet);
+
+          items.push({
+            title,
+            category,
+            source,
+            sourceDomain: safeLink.hostname.replace(/^www\./i, ''),
+            publishedLabel,
+            publishedAtMs: nowMs - items.length * 1000,
+            excerpt,
+            body,
+            externalUrl: safeLink.url,
+            status: 'pending',
+            isPinned: false,
+            isFeatured: false,
+            isAutoCollected: true,
+            fingerprint: fp,
+          });
+        }
+      }
+
+      if (items.length > 0 || skippedDuplicates > 0) {
+        const collectedAt = new Date().toISOString();
+        newsScheduleState.lastCollectedAt = collectedAt;
+        newsScheduleState.lastCollectedCount = items.length;
+        newsScheduleState.lastSkippedDuplicates = skippedDuplicates;
+        return {
+          items: items.slice(0, 10),
+          skippedDuplicates,
+          sources: Array.from(sourceMap.values()).slice(0, 12),
+          collectedAt,
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('quota')) {
+        geminiNewsQuotaCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+      }
+      console.warn('Gemini news search unavailable, falling back to live Bangla RSS:', msg);
+    }
+  }
+
+  return collectNewsFromLiveRssFeeds(existingInput);
+}
+
 function reconfigureNewsScheduler(enabled: boolean, intervalHours: 6 | 12 | 24) {
   if (newsSchedulerTimer) {
     clearInterval(newsSchedulerTimer);
@@ -1559,7 +1742,7 @@ function reconfigureNewsScheduler(enabled: boolean, intervalHours: 6 | 12 | 24) 
   newsScheduleState.nextRunAtMs = Date.now() + intervalMs;
   newsSchedulerTimer = setInterval(() => {
     newsScheduleState.nextRunAtMs = Date.now() + intervalMs;
-    if (inFlightNewsCollect || !process.env.GEMINI_API_KEY) return;
+    if (inFlightNewsCollect) return;
     const existingFp = newsScheduleState.bufferedDrafts.map((d) => d.fingerprint);
     const existingUrls = newsScheduleState.bufferedDrafts.map((d) => d.externalUrl);
     const existingTitles = newsScheduleState.bufferedDrafts.map((d) => d.title);
@@ -1667,21 +1850,19 @@ app.post('/api/news/collect', newsCollectLimiter, verifyCsrfOrigin, async (req, 
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
     console.error('News collect error:', msg);
-    if (msg === 'MISSING_GEMINI_KEY') {
-      return res.status(503).json({
-        ok: false,
-        error: 'সংবাদ সংগ্রহ চালু করতে সার্ভারে GEMINI_API_KEY সেট থাকা প্রয়োজন।',
-      });
-    }
-    if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
-      return res.status(429).json({
-        ok: false,
-        error: 'অনুসন্ধান কোটা সাময়িকভাবে পূর্ণ। একটু পর আবার চেষ্টা করুন।',
+    if (newsScheduleState.bufferedDrafts.length > 0) {
+      return res.json({
+        ok: true,
+        items: newsScheduleState.bufferedDrafts.slice(0, 10),
+        skippedDuplicates: 0,
+        sources: [],
+        collectedAt: new Date().toISOString(),
+        schedulerMode: 'in-memory',
       });
     }
     return res.status(502).json({
       ok: false,
-      error: 'এই মুহূর্তে সর্বশেষ সংবাদ সংগ্রহ করা যায়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন।',
+      error: 'এই মুহূর্তে সংবাদ ফিডে সংযোগ করা যায়নি। অনুগ্রহ করে একটু পর আবার চেষ্টা করুন।',
     });
   }
 });
@@ -1730,7 +1911,6 @@ app.post('/api/admissions/refresh', admissionForceLimiter, verifyCsrfOrigin, asy
 
 // Public safe security status summary (never leaks secrets or env values)
 app.get('/api/security/status', (_req, res) => {
-  const turnstileConfigured = Boolean(process.env.TURNSTILE_SECRET_KEY?.trim());
   const sessionSecretConfigured = Boolean(process.env.SESSION_SECRET?.trim());
   res.json({
     headersHardened: true,
@@ -1738,7 +1918,7 @@ app.get('/api/security/status', (_req, res) => {
     rateLimitingActive: true,
     bruteForceProtection: true,
     httpOnlySessionCookie: true,
-    turnstileEnforced: turnstileConfigured,
+    turnstileEnforced: false,
     sessionSecretConfigured,
     totpEngine: 'RFC-6238 (SHA-1, 6-digit, 30s, replay-protected)',
     recoveryCodeHash: 'scrypt',
@@ -1754,21 +1934,12 @@ app.get('/api/security/status', (_req, res) => {
   });
 });
 
-// Standalone Cloudflare Turnstile verification route for forms
-app.post('/api/security/verify-turnstile', turnstileCheckLimiter, verifyCsrfOrigin, async (req, res) => {
-  const token = (req.body as { token?: unknown } | undefined)?.token;
-  const result = await verifyTurnstileToken(token, getClientIp(req));
-  if (!result.ok) {
-    return res.status(403).json({
-      ok: false,
-      enforced: result.enforced,
-      error: 'বট যাচাই (Turnstile) ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
-    });
-  }
+// Turnstile verification endpoint retained as pass-through for backwards compatibility
+app.post('/api/security/verify-turnstile', turnstileCheckLimiter, verifyCsrfOrigin, (_req, res) => {
   return res.json({
     ok: true,
-    enforced: result.enforced,
-    status: result.reason,
+    enforced: false,
+    status: 'disabled',
   });
 });
 
@@ -1776,15 +1947,6 @@ app.post('/api/security/verify-turnstile', turnstileCheckLimiter, verifyCsrfOrig
 app.post('/api/auth/session', authBruteForceLimiter, verifyCsrfOrigin, async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
-    const body = (req.body ?? {}) as { turnstileToken?: string };
-
-    const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
-    if (!turnstileCheck.ok) {
-      return res.status(403).json({
-        error: 'লগইনের আগে Cloudflare Turnstile যাচাই সম্পন্ন করুন।',
-        code: 'turnstile_failed',
-      });
-    }
 
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'লগইন টোকেন পাওয়া যায়নি।' });
@@ -1838,14 +2000,7 @@ app.post('/api/auth/logout', verifyCsrfOrigin, (_req, res) => {
 });
 
 // Rate-limited OTP request guard (strict 429 on spam; honestly notes SMS provider/Blaze needed)
-app.post('/api/otp/request', otpRequestLimiter, verifyCsrfOrigin, async (req, res) => {
-  const body = (req.body ?? {}) as { turnstileToken?: string };
-  const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
-  if (!turnstileCheck.ok) {
-    return res.status(403).json({
-      error: 'OTP পাঠানোর আগে Cloudflare Turnstile বট যাচাই সম্পন্ন করুন।',
-    });
-  }
+app.post('/api/otp/request', otpRequestLimiter, verifyCsrfOrigin, async (_req, res) => {
   return res.status(503).json({
     error: 'SMS OTP গেটওয়ে এখনো সংযুক্ত নয়। সম্পূর্ণ ফ্রিতে Google Authenticator (TOTP) ২FA চালু করতে পারেন।',
   });
@@ -1856,11 +2011,6 @@ app.post('/api/2fa/enroll', authBruteForceLimiter, verifyCsrfOrigin, async (req,
   const caller = await resolveAuthenticatedUser(req);
   if (!caller) {
     return res.status(401).json({ error: '২FA চালু করতে আগে লগইন করুন।' });
-  }
-  const body = (req.body ?? {}) as { turnstileToken?: string };
-  const turnstileCheck = await verifyTurnstileToken(body.turnstileToken, getClientIp(req));
-  if (!turnstileCheck.ok) {
-    return res.status(403).json({ error: 'Turnstile যাচাই ব্যর্থ হয়েছে।' });
   }
 
   const secret = generateTotpSecret();

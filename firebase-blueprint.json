@@ -408,6 +408,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "totalAttempts", "totalScore", "totalQuestions", "streakDays", "attempts", "savedQuestions", "updatedAt"]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Publicly readable non-intrusive Super Admin announcements and paid client sponsored ad slots.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 300 },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "ctaUrl": { "type": "string", "maxLength": 300 },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "placement": { "type": "string", "enum": ["top_banner", "inline_card", "floating_card"] },
+        "kind": { "type": "string", "enum": ["admin_promo", "sponsored"] },
+        "sponsorName": { "type": "string", "maxLength": 100 },
+        "theme": { "type": "string", "enum": ["teal", "amber", "indigo", "rose"] },
+        "priority": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "placement", "kind", "theme", "priority", "isActive", "updatedAt"]
     }
   },
   "firestore": {
@@ -426,6 +448,7 @@
     "/supportChats/{chatId}": { "schema": { "$ref": "#/entities/SupportChat" }, "description": "Private real-time help chat threads for teachers and institution owners." },
     "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." },
     "/newsletterSubscribers/{subscriberId}": { "schema": { "$ref": "#/entities/NewsletterSubscriber" }, "description": "Privacy-protected footer newsletter email subscriptions." },
-    "/learningProgress/{userId}": { "schema": { "$ref": "#/entities/LearningProgress" }, "description": "Private per-user Daily Quiz results, streaks, and saved questions." }
+    "/learningProgress/{userId}": { "schema": { "$ref": "#/entities/LearningProgress" }, "description": "Private per-user Daily Quiz results, streaks, and saved questions." },
+    "/promotions/{promoId}": { "schema": { "$ref": "#/entities/Promotion" }, "description": "Publicly readable Super Admin promotions and paid sponsored ad placements." }
   }
 }

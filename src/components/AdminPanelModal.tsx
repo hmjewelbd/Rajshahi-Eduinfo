@@ -12,6 +12,7 @@ import {
   Globe,
   GraduationCap,
   MapPin,
+  Megaphone,
   MessageCircle,
   MessageSquareText,
   Newspaper,
@@ -47,6 +48,7 @@ import {
   type NewsConfig,
   type PaymentRequest,
   type PaymentSettings,
+  type PromotionItem,
   type SampleCategoryKey,
   type SampleOverrides,
   type SiteSettings,
@@ -67,9 +69,10 @@ import {
 } from '../utils/admissionMerge';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 import { AdminNewsSection, type NewsCollectResult } from './AdminNewsSection';
+import { AdminPromotionsSection, type NewPromotionInput } from './AdminPromotionsSection';
 import type { NewNewsInput } from './NewsView';
 
-export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'news' | 'samples' | 'settings' | 'site';
+export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'news' | 'promotions' | 'samples' | 'settings' | 'site';
 
 interface Props {
   initialTab?: AdminTab;
@@ -80,6 +83,10 @@ interface Props {
   siteSettings: SiteSettings;
   newsArticles?: NewsArticle[];
   newsConfig?: NewsConfig;
+  promotions?: PromotionItem[];
+  onCreatePromotion?: (data: NewPromotionInput) => Promise<void>;
+  onUpdatePromotion?: (id: string, patch: Partial<NewPromotionInput>) => Promise<void>;
+  onDeletePromotion?: (id: string) => Promise<void>;
   onAddNews?: (data: NewNewsInput) => Promise<void>;
   onUpdateNews?: (id: string, patch: Partial<NewNewsInput>) => Promise<void>;
   onDeleteNews?: (id: string) => Promise<void>;
@@ -120,6 +127,10 @@ export function AdminPanelModal({
   siteSettings,
   newsArticles = [],
   newsConfig = DEFAULT_NEWS_CONFIG,
+  promotions = [],
+  onCreatePromotion,
+  onUpdatePromotion,
+  onDeletePromotion,
   onAddNews,
   onUpdateNews,
   onDeleteNews,
@@ -249,6 +260,8 @@ export function AdminPanelModal({
 
   const pendingNewsCount = newsArticles.filter((a) => !a.isSample && a.status === 'pending').length;
 
+  const activePromotionsCount = promotions.filter((p) => p.isActive).length;
+
   const tabs: { id: AdminTab; label: string; count?: number }[] = [
     { id: 'pending', label: 'আবেদন', count: pendingInstitutions.length },
     { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
@@ -256,6 +269,7 @@ export function AdminPanelModal({
     { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
     { id: 'admissions', label: 'ভর্তি তথ্য', count: mergedAdmissions.length },
     { id: 'news', label: 'সংবাদ', count: pendingNewsCount > 0 ? pendingNewsCount : undefined },
+    { id: 'promotions', label: 'প্রচার ও বিজ্ঞাপন', count: activePromotionsCount > 0 ? activePromotionsCount : undefined },
     { id: 'samples', label: 'নমুনা তথ্য' },
     { id: 'settings', label: 'পেমেন্ট সেটিংস' },
     { id: 'site', label: 'সাইট ও ফুটার' },
@@ -310,6 +324,7 @@ export function AdminPanelModal({
             >
               {t.id === 'admissions' && <GraduationCap className="w-3.5 h-3.5" />}
               {t.id === 'news' && <Newspaper className="w-3.5 h-3.5" />}
+              {t.id === 'promotions' && <Megaphone className="w-3.5 h-3.5" />}
               {t.id === 'samples' && <Database className="w-3.5 h-3.5" />}
               {t.id === 'settings' && <Settings className="w-3.5 h-3.5" />}
               {t.id === 'site' && <Globe className="w-3.5 h-3.5" />}
@@ -1492,6 +1507,16 @@ export function AdminPanelModal({
               onDeleteNews={onDeleteNews}
               onSaveNewsConfig={onSaveNewsConfig}
               onCollectLatestNews={onCollectLatestNews}
+            />
+          )}
+
+          {/* Smart Promotions & Paid Client Sponsored Ads */}
+          {tab === 'promotions' && onCreatePromotion && onUpdatePromotion && onDeletePromotion && (
+            <AdminPromotionsSection
+              promotions={promotions}
+              onCreate={onCreatePromotion}
+              onUpdate={onUpdatePromotion}
+              onDelete={onDeletePromotion}
             />
           )}
         </div>

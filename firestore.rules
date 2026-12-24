@@ -214,6 +214,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: Promotion (public read announcements & paid sponsored ads, Super Admin write)
+    function isValidPromotion(data) {
+      return data.keys().hasAll(['title', 'placement', 'kind', 'theme', 'priority', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'title', 'message', 'ctaLabel', 'ctaUrl', 'imageUrl',
+          'placement', 'kind', 'sponsorName', 'theme', 'priority',
+          'isActive', 'startDate', 'endDate', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isOptionalString(data, 'message', 300)
+        && isOptionalString(data, 'ctaLabel', 40)
+        && (!('ctaUrl' in data) || (data.ctaUrl is string && data.ctaUrl.size() <= 300 && (
+          data.ctaUrl == '' ||
+          data.ctaUrl.matches('^tab:[a-z]+$') ||
+          isSafeUrl(data.ctaUrl)
+        )))
+        && (!('imageUrl' in data) || isSafeImage(data.imageUrl, 150000))
+        && data.placement in ['top_banner', 'inline_card', 'floating_card']
+        && data.kind in ['admin_promo', 'sponsored']
+        && isOptionalString(data, 'sponsorName', 100)
+        && data.theme in ['teal', 'amber', 'indigo', 'rose']
+        && data.priority is number && data.priority >= 1 && data.priority <= 100
+        && data.isActive is bool
+        && isOptionalString(data, 'startDate', 20)
+        && isOptionalString(data, 'endDate', 20)
+        && data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint: UserProfile (optional personal info with strict time-based edit rate limit)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'displayName', 'editCount', 'windowStartAt', 'lastEditedAt', 'updatedAt'])
@@ -838,6 +866,16 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Super Admin promotions & paid sponsored ad slots (public read active display, Admin CRUD)
+    match /promotions/{promoId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(promoId)
+        && isValidPromotion(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(promoId);
     }
   }
 }

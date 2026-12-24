@@ -1,36 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  CheckCircle2,
   Copy,
   KeyRound,
   Lock,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
 import { encodeQrMatrix, qrMatrixToSvgPath } from '../utils/qrCode';
-import { TurnstileWidget } from './TurnstileWidget';
 import { toBengaliDigits } from '../types';
 
 interface Props {
   user: User;
 }
 
-interface SecurityStatus {
-  headersHardened: boolean;
-  cspEnabled: boolean;
-  rateLimitingActive: boolean;
-  bruteForceProtection: boolean;
-  httpOnlySessionCookie: boolean;
-  turnstileEnforced: boolean;
-  sessionSecretConfigured: boolean;
-  recoveryCodeHash: string;
-  secretEncryption: string;
-}
-
 export function TwoFactorPanel({ user }: Props) {
-  const [status, setStatus] = useState<SecurityStatus | null>(null);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [recoveryRemaining, setRecoveryRemaining] = useState(0);
   const [enrollData, setEnrollData] = useState<{
@@ -42,13 +26,8 @@ export function TwoFactorPanel({ user }: Props) {
   const [disableCode, setDisableCode] = useState('');
   const [showDisable, setShowDisable] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  const handleTurnstileToken = useCallback((tok: string) => {
-    setTurnstileToken(tok);
-  }, []);
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const token = await user.getIdToken();
@@ -61,13 +40,6 @@ export function TwoFactorPanel({ user }: Props) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/security/status')
-      .then((r) => r.json())
-      .then((data: SecurityStatus) => {
-        if (active) setStatus(data);
-      })
-      .catch(() => null);
-
     fetch('/api/auth/me', { credentials: 'include' })
       .then((r) => r.json())
       .then((data: { twoFactorEnabled?: boolean; recoveryCodesRemaining?: number }) => {
@@ -97,7 +69,7 @@ export function TwoFactorPanel({ user }: Props) {
         method: 'POST',
         credentials: 'include',
         headers,
-        body: JSON.stringify({ turnstileToken }),
+        body: JSON.stringify({}),
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -127,7 +99,7 @@ export function TwoFactorPanel({ user }: Props) {
         method: 'POST',
         credentials: 'include',
         headers,
-        body: JSON.stringify({ turnstileToken }),
+        body: JSON.stringify({}),
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -240,28 +212,6 @@ export function TwoFactorPanel({ user }: Props) {
 
   return (
     <div className="space-y-3 pt-2 border-t border-teal-200/70 dark:border-teal-900/50">
-      {/* Clean Cloudflare Turnstile Verification Status Badge */}
-      {status && (
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <div
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${
-              status.turnstileEnforced
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-            }`}
-          >
-            {status.turnstileEnforced ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-            )}
-            {status.turnstileEnforced ? 'Cloudflare Turnstile ভেরিফাইড' : 'Cloudflare Turnstile সেটআপ বাকি'}
-          </div>
-        </div>
-      )}
-
-      <TurnstileWidget onToken={handleTurnstileToken} />
-
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

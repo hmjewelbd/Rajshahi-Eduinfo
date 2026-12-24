@@ -558,9 +558,7 @@ export function SiteFooter({
                     className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    <span className="tabular-nums">
-                      WhatsApp ({settings.supportWhatsapp || settings.supportPhone})
-                    </span>
+                    <span>WhatsApp সাপোর্ট</span>
                   </a>
                 )}
                 {settings.facebookUrl && /^https?:\/\//i.test(settings.facebookUrl) && (

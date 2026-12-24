@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building,
@@ -66,6 +66,7 @@ import {
   computeNewsFingerprint,
   DEFAULT_HERO_SUBTITLE,
   DEFAULT_HERO_TITLE,
+  LEGACY_DEFAULT_HERO_SUBTITLE,
   DEFAULT_NEWS_CONFIG,
   DEFAULT_PAYMENT_SETTINGS,
   DEFAULT_SITE_SETTINGS,
@@ -93,6 +94,7 @@ import {
   type PaymentRequest,
   type PaymentSettings,
   type PlanId,
+  type PromotionItem,
   type QuestionPaper,
   type Review,
   type SampleCategoryKey,
@@ -104,6 +106,14 @@ import {
   type UserSubscription,
 } from './types';
 import type { NewsCollectResult } from './components/AdminNewsSection';
+import type { NewPromotionInput } from './components/AdminPromotionsSection';
+import {
+  FloatingPromoCard,
+  InlineSponsoredCard,
+  isPromotionCurrentlyActive,
+  loadDismissedPromoIds,
+  TopPromoBanner,
+} from './components/PromotionSlots';
 import {
   getInstitutionImage,
   IMAGE_ASSETS,
@@ -689,6 +699,10 @@ export default function App() {
     () => initialCache?.news || []
   );
   const [remoteOffers, setRemoteOffers] = useState<OfferItem[]>([]);
+  const [promotions, setPromotions] = useState<PromotionItem[]>([]);
+  const [dismissedPromoIds, setDismissedPromoIds] = useState<Set<string>>(() =>
+    loadDismissedPromoIds()
+  );
   const [activeOffer, setActiveOffer] = useState<OfferItem | null>(null);
   const [remotePapers, setRemotePapers] = useState<QuestionPaper[]>([]);
   const [editRequests, setEditRequests] = useState<EditRequest[]>([]);
@@ -1366,6 +1380,7 @@ export default function App() {
           sampleOverridesSnap,
           admissionsSnap,
           newsConfigSnap,
+          promotionsSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
@@ -1377,6 +1392,7 @@ export default function App() {
           getDoc(doc(db, 'settings', 'sampleOverrides')).catch(() => null),
           getDocs(query(collection(db, 'admissions'), limit(150))).catch(() => null),
           getDoc(doc(db, 'settings', 'newsConfig')).catch(() => null),
+          getDocs(query(collection(db, 'promotions'), limit(50))).catch(() => null),
         ]);
 
         if (!active) return;
@@ -1420,7 +1436,9 @@ export default function App() {
           !rawSiteSettings?.officeAddress ||
           rawSiteSettings.officeAddress.trim() === 'সাহেব বাজার, বোয়ালিয়া, রাজশাহী-৬১০০, বাংলাদেশ' ||
           !rawSiteSettings?.heroTitle ||
-          rawSiteSettings.heroTitle.trim() === 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই'
+          rawSiteSettings.heroTitle.trim() === 'সেরা কোচিং, শিক্ষক, স্কুল ও কলেজ খুঁজুন মুহূর্তেই' ||
+          !rawSiteSettings?.heroSubtitle ||
+          rawSiteSettings.heroSubtitle.trim() === LEGACY_DEFAULT_HERO_SUBTITLE
         ) {
           needsLegacyEmailHealRef.current = true;
         }
@@ -1438,11 +1456,18 @@ export default function App() {
               ...(d.data() as Omit<OfferItem, 'id'>),
             }))
           : [];
+        const nextPromotions: PromotionItem[] = promotionsSnap
+          ? promotionsSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<PromotionItem, 'id'>),
+            }))
+          : [];
         setRemoteInstitutions(nextInst);
         setRemoteReviews(nextRev);
         setRemoteNotes(nextNotes);
         setRemoteNews(nextNews);
         setRemoteOffers(nextOffers);
+        setPromotions(nextPromotions);
         setPaymentSettings(nextPaySettings);
         setSiteSettings(nextSiteSettings);
         setSampleOverrides(nextSampleOverrides);
@@ -3190,6 +3215,130 @@ export default function App() {
     }
   }
 
+  const activeInlinePromos = useMemo(() => {
+    const today = getTodayDhakaKey();
+    return promotions
+      .filter(
+        (p) =>
+          p.placement === 'inline_card' &&
+          isPromotionCurrentlyActive(p, today) &&
+          !dismissedPromoIds.has(p.id)
+      )
+      .sort((a, b) => (b.priority || 0) - (a.priority || 0));
+  }, [promotions, dismissedPromoIds]);
+
+  const handleOpenQuizPromo = useCallback(() => {
+    setDailyQuizInitialTab('quiz');
+    setShowDailyQuizModal(true);
+  }, []);
+
+  const handleNavigatePromoTab = useCallback((tab: AppTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleShareAppPromo = useCallback(async () => {
+    const shareUrl = window.location.origin;
+    const shareText = `${APP_BRAND_NAME} — ${DEFAULT_HERO_TITLE}`;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({ title: APP_BRAND_NAME, text: shareText, url: shareUrl });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+        showToast('অ্যাপের লিংক কপি হয়েছে! বন্ধুদের সাথে শেয়ার করুন।');
+        return;
+      }
+    } catch {
+      // User cancelled share or clipboard blocked
+    }
+    showToast('অ্যাপের ঠিকানা কপি করে বন্ধুদের সাথে শেয়ার করুন।');
+  }, [showToast]);
+
+  async function handleCreatePromotion(data: NewPromotionInput) {
+    if (!isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন প্রচার বা বিজ্ঞাপন যুক্ত করতে পারবেন।');
+      return;
+    }
+    const cleanPriority = Math.max(1, Math.min(100, Math.round(Number(data.priority) || 50)));
+    const payload = {
+      title: data.title.trim().slice(0, 120),
+      message: (data.message || '').trim().slice(0, 300),
+      ctaLabel: (data.ctaLabel || 'বিস্তারিত দেখুন').trim().slice(0, 40),
+      ctaUrl: (data.ctaUrl || '').trim().slice(0, 300),
+      imageUrl: (data.imageUrl || '').trim(),
+      placement: data.placement,
+      kind: data.kind,
+      sponsorName: (data.sponsorName || '').trim().slice(0, 100),
+      theme: data.theme,
+      priority: cleanPriority,
+      isActive: Boolean(data.isActive),
+      startDate: (data.startDate || '').trim().slice(0, 20),
+      endDate: (data.endDate || '').trim().slice(0, 20),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      const ref = await addDoc(collection(db, 'promotions'), payload);
+      setPromotions((prev) => [
+        { id: ref.id, ...payload, updatedAt: new Date().toISOString() },
+        ...prev,
+      ]);
+      showToast('নতুন প্রচার/বিজ্ঞাপন সফলভাবে প্রকাশিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'promotions');
+    }
+  }
+
+  async function handleUpdatePromotion(id: string, patch: Partial<NewPromotionInput>) {
+    if (!isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন প্রচার বা বিজ্ঞাপন আপডেট করতে পারবেন।');
+      return;
+    }
+    const current = promotions.find((p) => p.id === id);
+    if (!current) return;
+    const merged = { ...current, ...patch };
+    const payload = {
+      title: merged.title.trim().slice(0, 120),
+      message: (merged.message || '').trim().slice(0, 300),
+      ctaLabel: (merged.ctaLabel || 'বিস্তারিত দেখুন').trim().slice(0, 40),
+      ctaUrl: (merged.ctaUrl || '').trim().slice(0, 300),
+      imageUrl: (merged.imageUrl || '').trim(),
+      placement: merged.placement,
+      kind: merged.kind,
+      sponsorName: (merged.sponsorName || '').trim().slice(0, 100),
+      theme: merged.theme,
+      priority: Math.max(1, Math.min(100, Math.round(Number(merged.priority) || 50))),
+      isActive: Boolean(merged.isActive),
+      startDate: (merged.startDate || '').trim().slice(0, 20),
+      endDate: (merged.endDate || '').trim().slice(0, 20),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'promotions', id), payload);
+      setPromotions((prev) =>
+        prev.map((p) => (p.id === id ? { id, ...payload, updatedAt: new Date().toISOString() } : p))
+      );
+      showToast('প্রচার/বিজ্ঞাপন আপডেট হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `promotions/${id}`);
+    }
+  }
+
+  async function handleDeletePromotion(id: string) {
+    if (!isAdmin) {
+      showToast('শুধুমাত্র সুপার এডমিন প্রচার বা বিজ্ঞাপন মুছতে পারবেন।');
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, 'promotions', id));
+      setPromotions((prev) => prev.filter((p) => p.id !== id));
+      showToast('প্রচার/বিজ্ঞাপন মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `promotions/${id}`);
+    }
+  }
+
   async function handleSavePaper(paper: QuestionPaper): Promise<string | undefined> {
     const cleanQuestions = paper.questions.slice(0, 60);
     if (!user) {
@@ -3863,6 +4012,14 @@ export default function App() {
               </div>
             </section>
 
+            {/* Non-intrusive Dismissible Top Promotional Banner */}
+            <TopPromoBanner
+              promotions={promotions}
+              onNavigateTab={handleNavigatePromoTab}
+              onOpenQuiz={handleOpenQuizPromo}
+              onShareApp={() => void handleShareAppPromo()}
+            />
+
             {/* Premium Minimal 14-Widget Smart Dashboard (Super Admin toggleable) */}
             {siteSettings.showSmartQuickAccess !== false && (
               <SmartWidgetsGrid
@@ -4007,22 +4164,40 @@ export default function App() {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {filteredInstitutions.slice(0, visibleCount).map((inst) => {
+                  {filteredInstitutions.slice(0, visibleCount).map((inst, idx) => {
                     const revs = reviewsByInst[inst.id] || [];
                     const avg = revs.length
                       ? revs.reduce((s, r) => s + r.rating, 0) / revs.length
                       : 0;
+                    const inlineAd =
+                      idx === 2
+                        ? activeInlinePromos[0]
+                        : idx === 8
+                          ? activeInlinePromos[1]
+                          : undefined;
                     return (
-                      <InstitutionCard
-                        key={inst.id}
-                        institution={inst}
-                        avgRating={avg}
-                        reviewCount={revs.length}
-                        isCompared={compareIds.includes(inst.id)}
-                        isAdmin={isAdmin}
-                        onSelect={() => handleSelectInstitution(inst)}
-                        onToggleCompare={() => handleToggleCompare(inst.id)}
-                      />
+                      <Fragment key={inst.id}>
+                        <InstitutionCard
+                          institution={inst}
+                          avgRating={avg}
+                          reviewCount={revs.length}
+                          isCompared={compareIds.includes(inst.id)}
+                          isAdmin={isAdmin}
+                          onSelect={() => handleSelectInstitution(inst)}
+                          onToggleCompare={() => handleToggleCompare(inst.id)}
+                        />
+                        {inlineAd && (
+                          <InlineSponsoredCard
+                            promo={inlineAd}
+                            onDismiss={(id) =>
+                              setDismissedPromoIds((prev) => new Set([...prev, id]))
+                            }
+                            onNavigateTab={handleNavigatePromoTab}
+                            onOpenQuiz={handleOpenQuizPromo}
+                            onShareApp={() => void handleShareAppPromo()}
+                          />
+                        )}
+                      </Fragment>
                     );
                   })}
                 </div>
@@ -4443,6 +4618,10 @@ export default function App() {
             siteSettings={siteSettings}
             newsArticles={allNews}
             newsConfig={newsConfig}
+            promotions={promotions}
+            onCreatePromotion={handleCreatePromotion}
+            onUpdatePromotion={handleUpdatePromotion}
+            onDeletePromotion={handleDeletePromotion}
             onAddNews={handleAddNews}
             onUpdateNews={handleUpdateNews}
             onDeleteNews={handleDeleteNews}
@@ -4817,6 +4996,14 @@ export default function App() {
           />
         )}
       </button>
+
+      {/* Non-intrusive Floating Smart Notice / Promo Card */}
+      <FloatingPromoCard
+        promotions={promotions}
+        onNavigateTab={handleNavigatePromoTab}
+        onOpenQuiz={handleOpenQuizPromo}
+        onShareApp={() => void handleShareAppPromo()}
+      />
 
       {/* Floating Back to Top Button (above Right Quick Menu FAB when scrolled) */}
       <BackToTopButton isAdmin={isAdmin} />
