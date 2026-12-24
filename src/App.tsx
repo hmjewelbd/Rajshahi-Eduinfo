@@ -4435,6 +4435,7 @@ export default function App() {
             initialTab={dailyQuizInitialTab}
             progress={learningProgress}
             hasProAccess={hasProAccess}
+            isAdmin={isAdmin}
             onClose={() => setShowDailyQuizModal(false)}
             onUpdateProgress={handleUpdateLearningProgress}
             onOpenPayment={() => setShowPaymentModal(true)}

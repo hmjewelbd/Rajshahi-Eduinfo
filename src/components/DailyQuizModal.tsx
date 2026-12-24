@@ -15,9 +15,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  getDailyQuizQuestions,
+  getExcludedQuizQuestionIds,
   getPreviousDateKey,
   getTodayDhakaKey,
+  getUniqueQuizQuestions,
+  recordSeenQuizQuestions,
   type DailyQuizQuestion,
   type LearningProgressState,
   type QuizAttemptRecord,
@@ -33,6 +35,7 @@ interface DailyQuizModalProps {
   initialTab?: DailyQuizModalTab;
   progress: LearningProgressState;
   hasProAccess: boolean;
+  isAdmin?: boolean;
   onClose: () => void;
   onUpdateProgress: (next: LearningProgressState) => Promise<void> | void;
   onOpenPayment: () => void;
@@ -45,6 +48,7 @@ export function DailyQuizModal({
   initialTab = 'quiz',
   progress,
   hasProAccess,
+  isAdmin = false,
   onClose,
   onUpdateProgress,
   onOpenPayment,
@@ -52,10 +56,15 @@ export function DailyQuizModal({
 }: DailyQuizModalProps) {
   const todayKey = useMemo(() => getTodayDhakaKey(), []);
   const [activeTab, setActiveTab] = useState<DailyQuizModalTab>(initialTab);
-  const [roundSeed, setRoundSeed] = useState<string>(todayKey);
-  const [isPracticeMode, setIsPracticeMode] = useState(false);
-
-  const questions = useMemo(() => getDailyQuizQuestions(roundSeed, 20), [roundSeed]);
+  const [roundNumber, setRoundNumber] = useState(1);
+  const [questions, setQuestions] = useState<DailyQuizQuestion[]>(() => {
+    const excludedIds = getExcludedQuizQuestionIds(progress, isAdmin);
+    return getUniqueQuizQuestions({
+      seedKey: `${getTodayDhakaKey()}-${Date.now()}-1`,
+      count: 20,
+      excludedIds,
+    });
+  });
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -128,6 +137,7 @@ export function DailyQuizModal({
       subjectStats[q.subject] = st;
     }
 
+    const questionIds = questions.map((q) => q.id);
     const total = questions.length;
     const accuracy = total > 0 ? Math.round((score / total) * 100) : 0;
     const attempt: QuizAttemptRecord = {
@@ -138,7 +148,10 @@ export function DailyQuizModal({
       accuracy,
       completedAtIso: new Date().toISOString(),
       subjectStats,
+      questionIds,
     };
+
+    recordSeenQuizQuestions(questionIds);
 
     const prevDayKey = getPreviousDateKey(todayKey);
     const nextStreak =
@@ -171,18 +184,20 @@ export function DailyQuizModal({
     }
   }
 
-  function handleStartRandomPractice() {
-    setRoundSeed(`${todayKey}-practice-${Date.now()}`);
-    setIsPracticeMode(true);
-    setCurrentIndex(0);
-    setAnswers({});
-    setFinished(false);
-    setActiveTab('quiz');
-  }
-
-  function handleResetTodayQuiz() {
-    setRoundSeed(todayKey);
-    setIsPracticeMode(false);
+  function handleStartNewUniqueQuiz() {
+    const nextRound = roundNumber + 1;
+    const excludedIds = getExcludedQuizQuestionIds(
+      progress,
+      isAdmin,
+      questions.map((q) => q.id)
+    );
+    const nextQuestions = getUniqueQuizQuestions({
+      seedKey: `${todayKey}-${Date.now()}-${nextRound}`,
+      count: 20,
+      excludedIds,
+    });
+    setRoundNumber(nextRound);
+    setQuestions(nextQuestions);
     setCurrentIndex(0);
     setAnswers({});
     setFinished(false);
@@ -255,9 +270,9 @@ export function DailyQuizModal({
                   {activeTab === 'quiz' ? 'আজকের কুইজ (২০টি MCQ)' : 'পার্সোনাল লার্নিং ড্যাশবোর্ড'}
                 </h2>
                 <p className="text-[11px] text-teal-100 truncate">
-                  {isPracticeMode
-                    ? 'র‍্যান্ডম NCTB অনুশীলন পর্ব'
-                    : `তারিখ: ${todayKey} · NCTB বিভিন্ন শ্রেণি ও বিষয়`}
+                  {isAdmin
+                    ? 'সুপার এডমিন · ৭ দিনের মধ্যে প্রতিটি প্রশ্ন ইউনিক'
+                    : `তারিখ: ${todayKey} · একই দিনে কোনো প্রশ্ন পুনরাবৃত্তি হয় না`}
                 </p>
               </div>
             </div>
@@ -357,7 +372,7 @@ export function DailyQuizModal({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveTab('dashboard')}
@@ -368,18 +383,11 @@ export function DailyQuizModal({
                   </button>
                   <button
                     type="button"
-                    onClick={handleStartRandomPractice}
+                    onClick={handleStartNewUniqueQuiz}
                     className="min-h-[42px] px-4 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    নতুন ২০টি প্রশ্ন
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResetTodayQuiz}
-                    className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
-                  >
-                    আজকের কুইজ আবার দিন
+                    নতুন ২০টি ইউনিক প্রশ্ন
                   </button>
                 </div>
               </div>
@@ -510,9 +518,9 @@ export function DailyQuizModal({
                 {/* Controls */}
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {todayAttempt && !isPracticeMode && currentIndex === 0 && answeredCount === 0 ? (
+                    {todayAttempt && roundNumber === 1 && currentIndex === 0 && answeredCount === 0 ? (
                       <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                        আজকের কুইজ আগেও দিয়েছেন ({toBengaliDigits(todayAttempt.score)}/{toBengaliDigits(todayAttempt.total)})
+                        নতুন ইউনিক সেট প্রস্তুত (সর্বশেষ স্কোর: {toBengaliDigits(todayAttempt.score)}/{toBengaliDigits(todayAttempt.total)})
                       </span>
                     ) : (
                       <span>উত্তর দিলে তাৎক্ষণিক সঠিক উত্তর দেখাবে</span>

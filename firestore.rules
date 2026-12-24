@@ -11,6 +11,7 @@ service cloud.firestore {
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
     function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
     function isVerifiedUser() {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
