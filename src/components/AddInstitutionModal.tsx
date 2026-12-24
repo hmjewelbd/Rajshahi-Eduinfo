@@ -211,7 +211,9 @@ export function AddInstitutionModal({
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
-        setError('সংরক্ষণের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে লগআউট করে আবার Google লগিন করুন।');
+        setError(
+          'সংরক্ষণের অনুমতি পাওয়া যায়নি। তথ্যগুলোর সীমা/ছবির সাইজ ঠিক আছে কিনা দেখুন অথবা লগআউট করে আবার Google লগইন করুন।'
+        );
       } else {
         setError('সংরক্ষণ করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
       }

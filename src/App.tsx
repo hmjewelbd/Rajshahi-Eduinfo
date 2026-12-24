@@ -2185,6 +2185,29 @@ export default function App() {
     }
   }
 
+  async function updateDocWithTokenRetry(
+    collectionName: string,
+    docId: string,
+    payload: Record<string, unknown>
+  ) {
+    const ref = doc(db, collectionName, docId);
+    try {
+      await updateDoc(ref, payload);
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code || '';
+      const message = err instanceof Error ? err.message : '';
+      if (
+        user &&
+        (code === 'permission-denied' || message.includes('Missing or insufficient permissions'))
+      ) {
+        await user.getIdToken(true);
+        await updateDoc(ref, payload);
+        return;
+      }
+      throw err;
+    }
+  }
+
   // Handle Institution Create / Admin Edit / User Edit Request
   async function handleInstitutionFormSubmit(data: NewInstitutionInput, requestNote?: string) {
     const clean = buildInstitutionPayload(data);
@@ -2203,19 +2226,31 @@ export default function App() {
         }
         return;
       }
+      // Omit immutable fields (ownerId, createdAt, createdByName) so updateDoc preserves
+      // exact server Timestamp & ownership values instead of overwriting them with cached JSON objects.
       const payload = {
         ...clean,
-        ownerId: target.ownerId,
         status: target.status || 'approved',
         isFeatured: Boolean(target.isFeatured),
-        createdAt: target.createdAt,
         updatedAt: serverTimestamp(),
       };
       try {
-        await updateDoc(doc(db, 'institutions', target.id), payload);
+        await updateDocWithTokenRetry('institutions', target.id, payload);
         setRemoteInstitutions((prev) =>
-          prev.map((i) => (i.id === target.id ? { ...i, ...clean } : i))
+          prev.map((i) =>
+            i.id === target.id
+              ? { ...i, ...clean, status: payload.status, isFeatured: payload.isFeatured }
+              : i
+          )
         );
+        if (selectedInstitution?.id === target.id) {
+          setSelectedInstitution({
+            ...selectedInstitution,
+            ...clean,
+            status: payload.status,
+            isFeatured: payload.isFeatured,
+          });
+        }
         showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `institutions/${target.id}`);
