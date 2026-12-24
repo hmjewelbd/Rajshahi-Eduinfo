@@ -8,6 +8,7 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -32,6 +33,16 @@ export interface NewsCollectResult {
   message: string;
 }
 
+export interface NewsEnhanceResult {
+  ok: boolean;
+  mode?: 'ai_grounded' | 'ai' | 'clean';
+  title: string;
+  source: string;
+  excerpt: string;
+  body: string;
+  error?: string;
+}
+
 interface Props {
   articles: NewsArticle[];
   newsConfig: NewsConfig;
@@ -40,6 +51,13 @@ interface Props {
   onDeleteNews: (id: string) => Promise<void>;
   onSaveNewsConfig: (config: NewsConfig) => Promise<void>;
   onCollectLatestNews: () => Promise<NewsCollectResult>;
+  onEnhanceNews?: (input: {
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    externalUrl?: string;
+  }) => Promise<NewsEnhanceResult>;
 }
 
 type NewsFilterKey = 'all' | 'pending' | 'published' | 'draft';
@@ -87,12 +105,25 @@ export function AdminNewsSection({
   onDeleteNews,
   onSaveNewsConfig,
   onCollectLatestNews,
+  onEnhanceNews,
 }: Props) {
   const [filter, setFilter] = useState<NewsFilterKey>('all');
   const [collecting, setCollecting] = useState(false);
   const [collectFeedback, setCollectFeedback] = useState<string>('');
   const [savingConfig, setSavingConfig] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [enhancingId, setEnhancingId] = useState<string | null>(null);
+  const [enhancePreview, setEnhancePreview] = useState<{
+    article: NewsArticle;
+    mode: 'ai_grounded' | 'ai' | 'clean';
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    editing: boolean;
+  } | null>(null);
+  const [publishingPreview, setPublishingPreview] = useState(false);
+  const [enhanceError, setEnhanceError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState<DraftForm | null>(null);
   const [formError, setFormError] = useState('');
@@ -127,6 +158,106 @@ export function AdminNewsSection({
       await fn();
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleEnhanceArticle(art: NewsArticle) {
+    if (!onEnhanceNews) return;
+    setEnhanceError('');
+    setEnhancingId(art.id);
+    try {
+      const res = await onEnhanceNews({
+        title: art.title,
+        source: art.source,
+        excerpt: art.excerpt,
+        body: art.body,
+        externalUrl: art.externalUrl || '',
+      });
+      if (!res.ok || !res.body) {
+        setEnhanceError(res.error || 'AI দিয়ে সংবাদ পরিমার্জন করা যায়নি। আবার চেষ্টা করুন।');
+        return;
+      }
+      setEnhancePreview({
+        article: art,
+        mode: res.mode || 'ai',
+        title: res.title || art.title,
+        source: res.source || art.source,
+        excerpt: res.excerpt || art.excerpt,
+        body: res.body,
+        editing: false,
+      });
+    } catch (err) {
+      setEnhanceError(err instanceof Error ? err.message : 'সংবাদ পরিমার্জন করা যায়নি।');
+    } finally {
+      setEnhancingId(null);
+    }
+  }
+
+  async function handleEnhanceInlineForm() {
+    if (!onEnhanceNews || !form) return;
+    if (form.title.trim().length < 4) {
+      setFormError('AI পরিমার্জনের আগে অন্তত সংবাদের শিরোনাম লিখুন।');
+      return;
+    }
+    setFormError('');
+    setEnhancingId('__form__');
+    try {
+      const res = await onEnhanceNews({
+        title: form.title,
+        source: form.source || 'রাজশাহী শিক্ষা ডেস্ক',
+        excerpt: form.excerpt,
+        body: form.body,
+        externalUrl: form.externalUrl || '',
+      });
+      if (!res.ok || !res.body) {
+        setFormError(res.error || 'AI দিয়ে সংবাদ পরিমার্জন করা যায়নি।');
+        return;
+      }
+      setForm((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: res.title || prev.title,
+              source: res.source || prev.source,
+              excerpt: res.excerpt || prev.excerpt,
+              body: res.body,
+            }
+          : prev
+      );
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'সংবাদ পরিমার্জন করা যায়নি।');
+    } finally {
+      setEnhancingId(null);
+    }
+  }
+
+  async function handleCommitPreview(publishNow: boolean) {
+    if (!enhancePreview) return;
+    const title = enhancePreview.title.trim().slice(0, 200);
+    const source = (enhancePreview.source.trim() || enhancePreview.article.source).slice(0, 100);
+    const excerpt = enhancePreview.excerpt.trim().slice(0, 400);
+    const body = enhancePreview.body.trim().slice(0, 8000);
+    if (title.length < 4 || excerpt.length < 4 || body.length < 10) {
+      setEnhanceError('শিরোনাম, সারসংক্ষেপ ও বিস্তারিত সংবাদ সঠিকভাবে থাকা প্রয়োজন।');
+      return;
+    }
+    setPublishingPreview(true);
+    setEnhanceError('');
+    try {
+      await onUpdateNews(enhancePreview.article.id, {
+        title,
+        source,
+        excerpt,
+        body,
+        status: publishNow ? 'published' : getStatus(enhancePreview.article),
+        ...(publishNow ? { publishedAtMs: Date.now() } : {}),
+      });
+      setEnhancePreview(null);
+      if (publishNow) setFilter('published');
+    } catch (err) {
+      setEnhanceError(err instanceof Error ? err.message : 'সংবাদ সংরক্ষণ বা প্রকাশ করা যায়নি।');
+    } finally {
+      setPublishingPreview(false);
     }
   }
 
@@ -478,7 +609,18 @@ export function AdminNewsSection({
                 <span>বিশেষ সংবাদ (Featured)</span>
               </label>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {onEnhanceNews && (
+                <button
+                  type="button"
+                  disabled={enhancingId === '__form__'}
+                  onClick={() => void handleEnhanceInlineForm()}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-teal-500 bg-white dark:bg-[#0F1817] text-teal-800 dark:text-teal-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-teal-50 dark:hover:bg-teal-950/50 disabled:opacity-60"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {enhancingId === '__form__' ? 'AI লিখছে...' : 'AI পরিপূর্ণ নিউজ লিখুন'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setForm(null)}
@@ -491,7 +633,11 @@ export function AdminNewsSection({
                 disabled={savingForm}
                 className="min-h-[38px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold"
               >
-                {savingForm ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
+                {savingForm
+                  ? 'সংরক্ষণ হচ্ছে...'
+                  : form.status === 'published'
+                  ? 'সংরক্ষণ ও প্রকাশ করুন'
+                  : 'সংরক্ষণ করুন'}
               </button>
             </div>
           </div>
@@ -625,6 +771,18 @@ export function AdminNewsSection({
                     </button>
                   )}
 
+                  {onEnhanceNews && (
+                    <button
+                      type="button"
+                      disabled={isBusy || enhancingId === art.id}
+                      onClick={() => void handleEnhanceArticle(art)}
+                      className="min-h-[32px] px-2.5 rounded-lg border border-teal-500/70 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-60"
+                    >
+                      <Sparkles className={`w-3 h-3 ${enhancingId === art.id ? 'animate-pulse' : ''}`} />
+                      {enhancingId === art.id ? 'পরিমার্জন হচ্ছে...' : 'AI পরিমার্জন ও প্রকাশ'}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isBusy}
@@ -719,6 +877,178 @@ export function AdminNewsSection({
               </div>
             );
           })}
+        </div>
+      )}
+      {enhanceError && (
+        <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{enhanceError}</span>
+          <button
+            type="button"
+            onClick={() => setEnhanceError('')}
+            className="p-1 rounded-lg hover:bg-black/10"
+            aria-label="বন্ধ করুন"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Full AI-Refined News Preview & Direct Publish Modal */}
+      {enhancePreview && (
+        <div
+          className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/65 backdrop-blur-sm md:p-6"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full md:max-w-3xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-teal-300 dark:border-teal-800 shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-800 text-teal-800 dark:text-teal-200 text-xs font-bold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {enhancePreview.mode === 'ai_grounded'
+                    ? 'AI যাচাইকৃত পরিপূর্ণ সংবাদ'
+                    : enhancePreview.mode === 'ai'
+                    ? 'AI পরিমার্জিত পরিপূর্ণ সংবাদ'
+                    : 'পরিষ্কারকৃত সংবাদ'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEnhancePreview((prev) => (prev ? { ...prev, editing: !prev.editing } : prev))
+                  }
+                  className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 dark:border-[#2B403C] text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  {enhancePreview.editing ? 'প্রিভিউ দেখুন' : 'সম্পাদনা করুন'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnhancePreview(null)}
+                aria-label="বন্ধ করুন"
+                className="min-h-[36px] min-w-[36px] rounded-full hover:bg-slate-100 dark:hover:bg-[#1C2B28] flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 md:p-6 space-y-4">
+              {enhancePreview.editing ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1">সংবাদের শিরোনাম</label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={enhancePreview.title}
+                      onChange={(e) =>
+                        setEnhancePreview({ ...enhancePreview, title: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1">সূত্র</label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={enhancePreview.source}
+                      onChange={(e) =>
+                        setEnhancePreview({ ...enhancePreview, source: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1">সংক্ষিপ্ত সারসংক্ষেপ</label>
+                    <input
+                      type="text"
+                      maxLength={400}
+                      value={enhancePreview.excerpt}
+                      onChange={(e) =>
+                        setEnhancePreview({ ...enhancePreview, excerpt: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1">পরিপূর্ণ বিস্তারিত সংবাদ</label>
+                    <textarea
+                      rows={12}
+                      maxLength={8000}
+                      value={enhancePreview.body}
+                      onChange={(e) =>
+                        setEnhancePreview({ ...enhancePreview, body: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] p-3 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <h3 className="text-xl md:text-2xl font-bold leading-snug text-slate-900 dark:text-white">
+                    {enhancePreview.title}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm pb-3 border-b border-slate-200 dark:border-[#223330] text-slate-600 dark:text-slate-300">
+                    <span className="font-bold text-rose-700 dark:text-rose-300">সূত্র:</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {enhancePreview.source}
+                    </span>
+                  </div>
+                  <div className="space-y-3.5 text-sm sm:text-[15px] leading-relaxed text-slate-800 dark:text-slate-200 max-w-prose">
+                    {enhancePreview.body
+                      .split(/\n{2,}|\n/)
+                      .map((p) => p.trim())
+                      .filter(Boolean)
+                      .map((para, idx) => (
+                        <p key={idx}>{para}</p>
+                      ))}
+                  </div>
+                  {sanitizeExternalUrl(enhancePreview.article.externalUrl) && (
+                    <div className="pt-1">
+                      <a
+                        href={sanitizeExternalUrl(enhancePreview.article.externalUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-700 dark:text-cyan-300 hover:underline"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        মূল উৎসের লিংক যাচাই করুন
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-4 border-t border-slate-200 dark:border-[#223330]">
+                <button
+                  type="button"
+                  disabled={publishingPreview}
+                  onClick={() => setEnhancePreview(null)}
+                  className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={publishingPreview}
+                  onClick={() => void handleCommitPreview(false)}
+                  className="min-h-[42px] px-4 rounded-xl border border-teal-600 text-teal-800 dark:text-teal-200 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 disabled:opacity-60"
+                >
+                  শুধু সংরক্ষণ করুন
+                </button>
+                <button
+                  type="button"
+                  disabled={publishingPreview}
+                  onClick={() => void handleCommitPreview(true)}
+                  className="min-h-[42px] px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {publishingPreview ? 'প্রকাশ হচ্ছে...' : 'পাবলিশ করুন (সবার জন্য উন্মুক্ত)'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

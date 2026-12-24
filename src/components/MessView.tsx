@@ -85,9 +85,9 @@ export function MessView({
 
   const allMess = useMemo(() => {
     const hiddenSet = new Set(hiddenSampleIds);
-    const activeSamples = SAMPLE_MESS_LISTINGS.filter((item) => !hiddenSet.has(item.id)).map(
-      (item) => (editedSamples[item.id] ? { ...item, ...editedSamples[item.id] } : item)
-    );
+    const activeSamples = SAMPLE_MESS_LISTINGS.filter((item) => !hiddenSet.has(item.id))
+      .slice(0, 20)
+      .map((item) => (editedSamples[item.id] ? { ...item, ...editedSamples[item.id] } : item));
     return [...customList, ...activeSamples];
   }, [customList, hiddenSampleIds, editedSamples]);
 
@@ -152,6 +152,25 @@ export function MessView({
     if (!isAdmin || !onHideSample) return;
     await onHideSample(item.id);
     if (selected?.id === item.id) setSelected(null);
+  }
+
+  async function handlePromoteSampleMess(item: MessListing) {
+    if (!isAdmin || item.isCustom) return;
+    const promoted: MessListing = {
+      ...item,
+      id: `genuine-mess-${Date.now()}`,
+      isCustom: true,
+    };
+    const next = [promoted, ...customList];
+    setCustomList(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    if (onHideSample) await onHideSample(item.id);
+    setSelected(promoted);
+    onNotify('নমুনা মেসটি জেনুইন এন্ট্রি হিসেবে সংরক্ষিত হয়েছে!');
   }
 
   async function handleSaveNewMess(e: React.FormEvent) {
@@ -553,6 +572,36 @@ export function MessView({
                 ম্যাপে দেখুন
               </a>
             </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => openEditMess(selected)}
+                  className="min-h-[36px] px-3 rounded-lg border border-sky-600 text-sky-700 dark:text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  এডিট করুন
+                </button>
+                {!selected.isCustom && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePromoteSampleMess(selected)}
+                    className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    জেনুইন করুন
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteMess(selected)}
+                  className="min-h-[36px] px-3 rounded-lg text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছুন
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

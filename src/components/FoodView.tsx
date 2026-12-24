@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   Edit3,
   MapPin,
@@ -81,9 +82,9 @@ export function FoodView({
 
   const allSpots = useMemo(() => {
     const hiddenSet = new Set(hiddenSampleIds);
-    const activeSamples = SAMPLE_FOOD_SPOTS.filter((s) => !hiddenSet.has(s.id)).map((s) =>
-      editedSamples[s.id] ? { ...s, ...editedSamples[s.id] } : s
-    );
+    const activeSamples = SAMPLE_FOOD_SPOTS.filter((s) => !hiddenSet.has(s.id))
+      .slice(0, 20)
+      .map((s) => (editedSamples[s.id] ? { ...s, ...editedSamples[s.id] } : s));
     return [...customSpots, ...activeSamples];
   }, [customSpots, hiddenSampleIds, editedSamples]);
 
@@ -147,6 +148,25 @@ export function FoodView({
     if (!isAdmin || !onHideSample) return;
     await onHideSample(spot.id);
     if (selected?.id === spot.id) setSelected(null);
+  }
+
+  async function handlePromoteSampleSpot(spot: FoodSpot) {
+    if (!isAdmin || spot.isCustom) return;
+    const promoted: FoodSpot = {
+      ...spot,
+      id: `genuine-food-${Date.now()}`,
+      isCustom: true,
+    };
+    const next = [promoted, ...customSpots];
+    setCustomSpots(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    if (onHideSample) await onHideSample(spot.id);
+    setSelected(promoted);
+    onNotify('নমুনা খাবার স্পটটি জেনুইন এন্ট্রি হিসেবে সংরক্ষিত হয়েছে!');
   }
 
   async function handleSaveSpot(e: React.FormEvent) {
@@ -510,6 +530,36 @@ export function FoodView({
                 Google ম্যাপে দেখুন
               </a>
             </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-orange-100 dark:border-orange-900/40">
+                <button
+                  type="button"
+                  onClick={() => openEditSpot(selected)}
+                  className="min-h-[36px] px-3 rounded-lg border border-orange-600 text-orange-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-orange-50 dark:hover:bg-orange-950/40"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  এডিট করুন
+                </button>
+                {!selected.isCustom && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePromoteSampleSpot(selected)}
+                    className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    জেনুইন করুন
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteSpot(selected)}
+                  className="min-h-[36px] px-3 rounded-lg text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছুন
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

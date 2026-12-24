@@ -101,9 +101,9 @@ export function HouseView({
 
   const allHouses = useMemo(() => {
     const hiddenSet = new Set(hiddenSampleIds);
-    const activeSamples = SAMPLE_HOUSES.filter((item) => !hiddenSet.has(item.id)).map((item) =>
-      editedSamples[item.id] ? { ...item, ...editedSamples[item.id] } : item
-    );
+    const activeSamples = SAMPLE_HOUSES.filter((item) => !hiddenSet.has(item.id))
+      .slice(0, 20)
+      .map((item) => (editedSamples[item.id] ? { ...item, ...editedSamples[item.id] } : item));
     return [...customList, ...activeSamples];
   }, [customList, hiddenSampleIds, editedSamples]);
 
@@ -203,6 +203,25 @@ export function HouseView({
     if (!isAdmin || !onHideSample) return;
     await onHideSample(item.id);
     if (selected?.id === item.id) setSelected(null);
+  }
+
+  async function handlePromoteSampleHouse(item: HouseListing) {
+    if (!isAdmin || item.isCustom) return;
+    const promoted: HouseListing = {
+      ...item,
+      id: `genuine-house-${Date.now()}`,
+      isCustom: true,
+    };
+    const next = [promoted, ...customList];
+    setCustomList(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    if (onHideSample) await onHideSample(item.id);
+    setSelected(promoted);
+    onNotify('নমুনা বাসা ভাড়াটি জেনুইন এন্ট্রি হিসেবে সংরক্ষিত হয়েছে!');
   }
 
   async function handleSaveHouse(e: React.FormEvent) {
@@ -713,6 +732,36 @@ export function HouseView({
                 ম্যাপ
               </a>
             </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => openEditHouse(selected)}
+                  className="min-h-[36px] px-3 rounded-lg border border-amber-600 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  এডিট করুন
+                </button>
+                {!selected.isCustom && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePromoteSampleHouse(selected)}
+                    className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    জেনুইন করুন
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteHouse(selected)}
+                  className="min-h-[36px] px-3 rounded-lg text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছুন
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -723,10 +772,6 @@ export function HouseView({
           className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
           role="dialog"
           aria-modal="true"
-          onClick={() => {
-            setShowAdd(false);
-            setEditingTarget(null);
-          }}
         >
           <form
             onSubmit={(e) => void handleSaveHouse(e)}

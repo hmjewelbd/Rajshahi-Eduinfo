@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -24,6 +25,8 @@ import {
 } from '../types';
 import { IMAGE_ASSETS, getNewsImage } from '../data/seedData';
 import { sanitizeExternalUrl } from '../utils/security';
+import { cleanNewsForDisplay } from '../utils/cleanNews';
+import type { NewsEnhanceResult } from './AdminNewsSection';
 
 export interface NewNewsInput {
   title: string;
@@ -49,6 +52,13 @@ interface Props {
   onAddNews: (data: NewNewsInput) => Promise<void>;
   onUpdateNews?: (id: string, patch: Partial<NewNewsInput>) => Promise<void>;
   onDeleteNews: (id: string) => Promise<void>;
+  onEnhanceNews?: (input: {
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    externalUrl?: string;
+  }) => Promise<NewsEnhanceResult>;
   onOpenAdminNews?: () => void;
   onRequireLogin: () => void;
 }
@@ -132,10 +142,12 @@ function NewsThumb({
 
 export function NewsView({
   articles,
+  user,
   isAdmin,
   onAddNews,
   onUpdateNews,
   onDeleteNews,
+  onEnhanceNews,
   onOpenAdminNews,
 }: Props) {
   const [selectedCategory, setSelectedCategory] = useState<'all' | NewsCategory>('all');
@@ -145,6 +157,18 @@ export function NewsView({
   const [readerScale, setReaderScale] = useState<0 | 1 | 2>(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [enhancingId, setEnhancingId] = useState<string | null>(null);
+  const [enhanceError, setEnhanceError] = useState('');
+  const [publishingDraft, setPublishingDraft] = useState(false);
+  const [enhancedDraft, setEnhancedDraft] = useState<{
+    articleId: string;
+    mode: 'ai_grounded' | 'ai' | 'clean';
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    editing: boolean;
+  } | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
 
@@ -233,9 +257,19 @@ export function NewsView({
   }
 
   async function handleCopyArticle(art: NewsArticle) {
-    const text = `${art.title}\n\n${art.excerpt}\n\nসূত্র: ${art.source}`;
+    const clean = cleanNewsForDisplay(art);
+    const parts = [clean.title];
+    if (clean.source) parts.push(`সূত্র: ${clean.source}`);
+    if (clean.bodyParagraphs.length > 0) {
+      parts.push(clean.bodyParagraphs.join('\n\n'));
+    } else if (clean.excerpt) {
+      parts.push(clean.excerpt);
+    }
+    if (art.externalUrl && /^https?:\/\//i.test(art.externalUrl)) {
+      parts.push(`মূল সূত্র: ${art.externalUrl}`);
+    }
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(parts.join('\n\n'));
       setCopiedId(art.id);
       setTimeout(() => setCopiedId(null), 2200);
     } catch {
@@ -579,13 +613,13 @@ export function NewsView({
                     )}
                   </div>
                   <h3 className="text-[16px] font-bold leading-snug text-slate-900 dark:text-slate-100 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors line-clamp-2">
-                    {art.title}
+                    {cleanNewsForDisplay(art).title}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2 flex-1">
-                    {art.excerpt}
+                    {cleanNewsForDisplay(art).excerpt}
                   </p>
                   <div className="flex items-center justify-between gap-2 pt-2 mt-auto border-t border-rose-100/80 dark:border-rose-900/35 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="truncate">{art.source}</span>
+                    <span className="truncate">{cleanNewsForDisplay(art).source}</span>
                     <span className="font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0">
                       পড়ুন →
                     </span>
@@ -633,49 +667,214 @@ export function NewsView({
                 <X className="w-5 h-5" />
               </button>
               <div className="absolute bottom-3 left-5 right-5 text-xs text-white/90 font-medium">
-                {NEWS_LABELS[activeArticle.category]} · {activeArticle.source}
+                {NEWS_LABELS[activeArticle.category]}
                 {activeArticle.publishedLabel ? ` · ${activeArticle.publishedLabel}` : ''}
-                {` · ${toBengaliDigits(estimateReadMinutes(activeArticle.body))} মিনিট পড়া`}
+                {` · ${toBengaliDigits(estimateReadMinutes(cleanNewsForDisplay(activeArticle).cleanBody))} মিনিট পড়া`}
               </div>
             </div>
 
+            {(() => {
+              const cleaned = cleanNewsForDisplay(activeArticle);
+              const draftForThis =
+                enhancedDraft && enhancedDraft.articleId === activeArticle.id ? enhancedDraft : null;
+              const displayTitle = draftForThis ? draftForThis.title : cleaned.title;
+              const displaySource = draftForThis ? draftForThis.source : cleaned.source;
+              const displayParagraphs = draftForThis
+                ? draftForThis.body
+                    .split(/\n{2,}|\n/)
+                    .map((p) => p.trim())
+                    .filter(Boolean)
+                : cleaned.bodyParagraphs;
+
+              return (
             <div className="p-5 md:p-7 space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <h3 className="text-xl md:text-2xl font-bold leading-snug text-slate-900 dark:text-slate-100 text-balance">
-                  {activeArticle.title}
-                </h3>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="লেখা ছোট করুন"
-                    onClick={() => setReaderScale((s) => (s > 0 ? ((s - 1) as 0 | 1 | 2) : s))}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
-                  >
-                    অ−
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="লেখা বড় করুন"
-                    onClick={() => setReaderScale((s) => (s < 2 ? ((s + 1) as 0 | 1 | 2) : s))}
-                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
-                  >
-                    অ+
-                  </button>
+              {draftForThis && (
+                <div className="rounded-2xl border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/35 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-900 dark:text-teal-200">
+                      <Sparkles className="w-4 h-4" />
+                      {draftForThis.mode === 'ai_grounded'
+                        ? 'AI যাচাইকৃত পরিপূর্ণ সংবাদ প্রস্তুত — যাচাই করে পাবলিশ করুন'
+                        : draftForThis.mode === 'ai'
+                        ? 'AI পরিমার্জিত পরিপূর্ণ সংবাদ প্রস্তুত — যাচাই করে পাবলিশ করুন'
+                        : 'পরিষ্কারকৃত সংবাদ প্রস্তুত'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEnhancedDraft((prev) =>
+                          prev ? { ...prev, editing: !prev.editing } : prev
+                        )
+                      }
+                      className="min-h-[32px] px-2.5 rounded-lg border border-teal-500/60 bg-white dark:bg-[#0F1817] text-[11px] font-bold text-teal-800 dark:text-teal-200"
+                    >
+                      {draftForThis.editing ? 'প্রিভিউ দেখুন' : 'সম্পাদনা করুন'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={publishingDraft}
+                      onClick={async () => {
+                        if (!onUpdateNews) return;
+                        setPublishingDraft(true);
+                        setEnhanceError('');
+                        try {
+                          const patch = {
+                            title: draftForThis.title.trim().slice(0, 200),
+                            source: (draftForThis.source.trim() || cleaned.source).slice(0, 100),
+                            excerpt: draftForThis.excerpt.trim().slice(0, 400),
+                            body: draftForThis.body.trim().slice(0, 8000),
+                            status: 'published' as const,
+                            publishedAtMs: Date.now(),
+                          };
+                          await onUpdateNews(activeArticle.id, patch);
+                          setActiveArticle({ ...activeArticle, ...patch });
+                          setEnhancedDraft(null);
+                        } catch (err) {
+                          setEnhanceError(
+                            err instanceof Error ? err.message : 'সংবাদ প্রকাশ করা যায়নি।'
+                          );
+                        } finally {
+                          setPublishingDraft(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {publishingDraft ? 'প্রকাশ হচ্ছে...' : 'পাবলিশ করুন (সবার জন্য উন্মুক্ত)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishingDraft}
+                      onClick={() => setEnhancedDraft(null)}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] text-xs font-semibold"
+                    >
+                      বাতিল
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <p className="text-sm font-medium text-slate-600 dark:text-slate-300 leading-relaxed pb-4 border-b border-slate-200 dark:border-[#223330]">
-                {activeArticle.excerpt}
-              </p>
+              {enhanceError && (
+                <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl px-3.5 py-2.5">
+                  {enhanceError}
+                </p>
+              )}
 
-              <div
-                className={`${readerTextClass} whitespace-pre-wrap text-slate-800 dark:text-slate-200 max-w-prose`}
-              >
-                {activeArticle.body}
-              </div>
+              {draftForThis && draftForThis.editing ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">সংবাদের শিরোনাম</label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={draftForThis.title}
+                      onChange={(e) =>
+                        setEnhancedDraft({ ...draftForThis, title: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">সূত্র</label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={draftForThis.source}
+                      onChange={(e) =>
+                        setEnhancedDraft({ ...draftForThis, source: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">সংক্ষিপ্ত সারসংক্ষেপ</label>
+                    <input
+                      type="text"
+                      maxLength={400}
+                      value={draftForThis.excerpt}
+                      onChange={(e) =>
+                        setEnhancedDraft({ ...draftForThis, excerpt: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">পরিপূর্ণ বিস্তারিত সংবাদ</label>
+                    <textarea
+                      rows={11}
+                      maxLength={8000}
+                      value={draftForThis.body}
+                      onChange={(e) =>
+                        setEnhancedDraft({ ...draftForThis, body: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-[#0F1817] px-3.5 py-2.5 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* 1. সংবাদের শিরোনাম */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <h3 className="text-xl md:text-2xl font-bold leading-snug text-slate-900 dark:text-slate-100 text-balance">
+                      {displayTitle}
+                    </h3>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="লেখা ছোট করুন"
+                        onClick={() => setReaderScale((s) => (s > 0 ? ((s - 1) as 0 | 1 | 2) : s))}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                      >
+                        অ−
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="লেখা বড় করুন"
+                        onClick={() => setReaderScale((s) => (s < 2 ? ((s + 1) as 0 | 1 | 2) : s))}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-[#2B403C] text-xs font-bold hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                      >
+                        অ+
+                      </button>
+                    </div>
+                  </div>
 
+                  {/* 2. সূত্র */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm pb-3.5 border-b border-slate-200 dark:border-[#223330] text-slate-600 dark:text-slate-300">
+                    <span className="font-bold text-rose-700 dark:text-rose-300">সূত্র:</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">{displaySource}</span>
+                    {activeArticle.publishedLabel && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeArticle.publishedLabel}</span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* 3. বিস্তারিত মূল অংশ (AI পরিমার্জিত, কোড-মুক্ত ও পুনরাবৃত্তিহীন) */}
+                  <div className={`${readerTextClass} space-y-3.5 text-slate-800 dark:text-slate-200 max-w-prose leading-relaxed`}>
+                    {displayParagraphs.map((para, i) => (
+                      <p key={i}>{para}</p>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* 4. মূল উৎসের লিংক বাটন ও অ্যাকশনসমূহ */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-200 dark:border-[#223330]">
                 <div className="flex flex-wrap items-center gap-2">
+                  {sanitizeExternalUrl(activeArticle.externalUrl) && (
+                    <a
+                      href={sanitizeExternalUrl(activeArticle.externalUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      মূল উৎস দেখুন
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleCopyArticle(activeArticle)}
@@ -693,16 +892,67 @@ export function NewsView({
                       </>
                     )}
                   </button>
-                  {sanitizeExternalUrl(activeArticle.externalUrl) && (
-                    <a
-                      href={sanitizeExternalUrl(activeArticle.externalUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-rose-700 to-pink-600 hover:from-rose-800 hover:to-pink-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  {isAdmin && !activeArticle.isSample && onUpdateNews && user && (
+                    <button
+                      type="button"
+                      disabled={enhancingId === activeArticle.id}
+                      onClick={async () => {
+                        setEnhancingId(activeArticle.id);
+                        setEnhanceError('');
+                        try {
+                          let data: NewsEnhanceResult;
+                          if (onEnhanceNews) {
+                            data = await onEnhanceNews({
+                              title: cleaned.title,
+                              source: cleaned.source,
+                              excerpt: cleaned.excerpt,
+                              body: cleaned.cleanBody,
+                              externalUrl: activeArticle.externalUrl || '',
+                            });
+                          } else {
+                            const token = await user.getIdToken();
+                            const resp = await fetch('/api/news/enhance', {
+                              method: 'POST',
+                              headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`,
+                              },
+                              body: JSON.stringify({
+                                title: cleaned.title,
+                                source: cleaned.source,
+                                excerpt: cleaned.excerpt,
+                                body: cleaned.cleanBody,
+                                externalUrl: activeArticle.externalUrl || '',
+                              }),
+                            });
+                            data = (await resp.json()) as NewsEnhanceResult;
+                          }
+                          if (data.ok && data.body) {
+                            setEnhancedDraft({
+                              articleId: activeArticle.id,
+                              mode: data.mode || 'ai',
+                              title: data.title || cleaned.title,
+                              source: data.source || cleaned.source,
+                              excerpt: data.excerpt || cleaned.excerpt,
+                              body: data.body,
+                              editing: false,
+                            });
+                          } else {
+                            setEnhanceError(data.error || 'AI দিয়ে সংবাদ পরিমার্জন করা যায়নি।');
+                          }
+                        } catch (err) {
+                          setEnhanceError(
+                            err instanceof Error ? err.message : 'সংবাদ পরিমার্জন করা যায়নি।'
+                          );
+                        } finally {
+                          setEnhancingId(null);
+                        }
+                      }}
+                      className="min-h-[40px] px-3.5 rounded-xl border border-teal-500/70 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-60"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      মূল সূত্র দেখুন
-                    </a>
+                      <Sparkles className={`w-3.5 h-3.5 ${enhancingId === activeArticle.id ? 'animate-pulse' : ''}`} />
+                      {enhancingId === activeArticle.id ? 'পরিপূর্ণ সংবাদ তৈরি হচ্ছে...' : 'AI দিয়ে পরিমার্জন'}
+                    </button>
                   )}
                 </div>
 
@@ -819,7 +1069,7 @@ export function NewsView({
                             {NEWS_LABELS[rel.category]}
                           </p>
                           <p className="text-xs font-bold leading-snug line-clamp-2 text-slate-900 dark:text-slate-100">
-                            {rel.title}
+                            {cleanNewsForDisplay(rel).title}
                           </p>
                         </div>
                       </button>
@@ -828,6 +1078,8 @@ export function NewsView({
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         </div>
       )}

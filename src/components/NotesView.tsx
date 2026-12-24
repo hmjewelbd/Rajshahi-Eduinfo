@@ -70,6 +70,13 @@ export function NotesView({
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [proGateTitle, setProGateTitle] = useState<string | null>(null);
+
+  function requirePro(itemTitle?: string): boolean {
+    if (hasProAccess || isAdmin) return true;
+    setProGateTitle(itemTitle || 'এই স্টাডি ম্যাটেরিয়াল');
+    return false;
+  }
 
   // Add Form State
   const [title, setTitle] = useState('');
@@ -204,6 +211,7 @@ export function NotesView({
   }
 
   async function handleCopyNote(note: StudyNote) {
+    if (!requirePro(note.title)) return;
     const text = `${note.title}\nশ্রেণি: ${note.classLevel} | বিষয়: ${note.subject}\n\n${note.summary || ''}\n\n${note.contentText || ''}`.trim();
     try {
       await navigator.clipboard.writeText(text);
@@ -215,6 +223,7 @@ export function NotesView({
   }
 
   function handleDownloadTxt(note: StudyNote) {
+    if (!requirePro(note.title)) return;
     const content = `${note.title}\nশ্রেণি: ${note.classLevel}\nবিষয়: ${note.subject}\nলেখক: ${note.authorName || ''}\n\n${note.summary || ''}\n\n${note.contentText || ''}\n`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const safeName = `${note.title.slice(0, 40).replace(/[\\/:*?"<>|\s]+/g, '_')}.txt`;
@@ -222,6 +231,7 @@ export function NotesView({
   }
 
   async function handleDownloadPdf(note: StudyNote) {
+    if (!requirePro(note.title)) return;
     if (exportingPdfId) return;
     setExportingPdfId(note.id);
     try {
@@ -248,11 +258,7 @@ export function NotesView({
   }
 
   async function handleDownloadDocx(note: StudyNote) {
-    if (!hasProAccess) {
-      onNotify?.('DOCX ফাইল ডাউনলোড শুধুমাত্র প্রো ইউজারদের জন্য। প্রো প্ল্যান চালু করুন।');
-      onOpenPayment();
-      return;
-    }
+    if (!requirePro(note.title)) return;
     if (exportingDocxId) return;
     setExportingDocxId(note.id);
     try {
@@ -407,46 +413,73 @@ export function NotesView({
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="truncate">{note.authorName || 'শিক্ষক'}</span>
                   {note.resourceUrl && (
-                    <a
-                      href={note.resourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      ড্রাইভ লিংক
-                    </a>
+                    hasProAccess || isAdmin ? (
+                      <a
+                        href={note.resourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        ড্রাইভ লিংক
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => requirePro(note.title)}
+                        className="text-amber-700 dark:text-amber-300 font-semibold inline-flex items-center gap-1 hover:underline shrink-0"
+                      >
+                        <Lock className="w-3 h-3" />
+                        ড্রাইভ (প্রো)
+                      </button>
+                    )
                   )}
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setActiveNote(note)}
-                    className="btn-cta-hover min-h-[36px] px-2.5 rounded-lg bg-gradient-to-r from-emerald-700 to-green-600 hover:from-emerald-800 hover:to-green-700 text-white text-[11px] font-bold transition-colors"
+                    onClick={() => {
+                      if (!requirePro(note.title)) return;
+                      setActiveNote(note);
+                    }}
+                    className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+                      hasProAccess || isAdmin
+                        ? 'btn-cta-hover bg-gradient-to-r from-emerald-700 to-green-600 hover:from-emerald-800 hover:to-green-700 text-white'
+                        : 'border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                    }`}
                   >
+                    {!(hasProAccess || isAdmin) && <Lock className="w-3 h-3 shrink-0" />}
                     পড়ুন
                   </button>
                   <button
                     type="button"
                     disabled={exportingPdfId === note.id}
                     onClick={() => void handleDownloadPdf(note)}
-                    className="min-h-[36px] px-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                    className={`min-h-[36px] px-2 rounded-lg disabled:opacity-60 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                      hasProAccess || isAdmin
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        : 'border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                    }`}
                   >
-                    <FileDown className="w-3.5 h-3.5 shrink-0" />
+                    {hasProAccess || isAdmin ? (
+                      <FileDown className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Lock className="w-3 h-3 shrink-0" />
+                    )}
                     {exportingPdfId === note.id ? '...' : 'PDF'}
                   </button>
                   <button
                     type="button"
                     disabled={exportingDocxId === note.id}
                     onClick={() => void handleDownloadDocx(note)}
-                    title={hasProAccess ? 'Word (.docx) ডাউনলোড করুন' : 'প্রো ইউজারদের জন্য DOCX ডাউনলোড'}
+                    title={hasProAccess || isAdmin ? 'Word (.docx) ডাউনলোড করুন' : 'প্রো ইউজারদের জন্য DOCX ডাউনলোড'}
                     className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
-                      hasProAccess
+                      hasProAccess || isAdmin
                         ? 'bg-blue-600 hover:bg-blue-700 text-white'
                         : 'border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
                     }`}
                   >
-                    {hasProAccess ? (
+                    {hasProAccess || isAdmin ? (
                       <FileText className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <Lock className="w-3 h-3 shrink-0" />
@@ -577,6 +610,53 @@ export function NotesView({
                   মুছুন
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pro Required Dialog for reading / downloading full notes */}
+      {proGateTitle && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-5"
+          role="alertdialog"
+          aria-modal="true"
+          onClick={() => setProGateTitle(null)}
+        >
+          <div
+            className="animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-amber-300/80 dark:border-amber-700/60 p-6 space-y-4 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+              <Crown className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                প্রো প্যাকেজ আবশ্যক
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                “{proGateTitle}” এর মূল নোট/শীট/সাজেশন খুলে পড়তে বা ডাউনলোড করতে প্রো প্যাকেজ চালু করুন। তালিকা ও শিরোনাম দেখা সবার জন্য উন্মুক্ত।
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setProGateTitle(null)}
+                className="min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
+              >
+                পরে দেখব
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProGateTitle(null);
+                  onOpenPayment();
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                প্রো চালু করুন
+              </button>
             </div>
           </div>
         </div>

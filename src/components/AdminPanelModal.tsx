@@ -68,7 +68,7 @@ import {
   mergeAdmissionCirculars,
 } from '../utils/admissionMerge';
 import { compressImageToDataUrl } from '../utils/imageCompress';
-import { AdminNewsSection, type NewsCollectResult } from './AdminNewsSection';
+import { AdminNewsSection, type NewsCollectResult, type NewsEnhanceResult } from './AdminNewsSection';
 import { AdminPromotionsSection, type NewPromotionInput } from './AdminPromotionsSection';
 import type { NewNewsInput } from './NewsView';
 
@@ -92,6 +92,13 @@ interface Props {
   onDeleteNews?: (id: string) => Promise<void>;
   onSaveNewsConfig?: (config: NewsConfig) => Promise<void>;
   onCollectLatestNews?: () => Promise<NewsCollectResult>;
+  onEnhanceNews?: (input: {
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    externalUrl?: string;
+  }) => Promise<NewsEnhanceResult>;
   onClose: () => void;
   onApproveInstitution: (inst: Institution) => Promise<void>;
   onRejectInstitution: (inst: Institution) => Promise<void>;
@@ -136,6 +143,7 @@ export function AdminPanelModal({
   onDeleteNews,
   onSaveNewsConfig,
   onCollectLatestNews,
+  onEnhanceNews,
   onClose,
   onApproveInstitution,
   onRejectInstitution,
@@ -1506,6 +1514,7 @@ export function AdminPanelModal({
               onDeleteNews={onDeleteNews}
               onSaveNewsConfig={onSaveNewsConfig}
               onCollectLatestNews={onCollectLatestNews}
+              onEnhanceNews={onEnhanceNews}
             />
           )}
 

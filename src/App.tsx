@@ -1871,10 +1871,12 @@ export default function App() {
   // All institutions (including pending/rejected for Admin & owner; applies Super Admin sample overrides)
   const visibleSampleInstitutions = useMemo(() => {
     const hidden = new Set(sampleOverrides.hiddenIds.institutions);
-    return SAMPLE_INSTITUTIONS.filter((inst) => !hidden.has(inst.id)).map((inst) => {
-      const patch = sampleOverrides.edited.institutions[inst.id];
-      return patch ? { ...inst, ...patch, id: inst.id, isSample: true } : inst;
-    });
+    return SAMPLE_INSTITUTIONS.filter((inst) => !hidden.has(inst.id))
+      .slice(0, 20)
+      .map((inst) => {
+        const patch = sampleOverrides.edited.institutions[inst.id];
+        return patch ? { ...inst, ...patch, id: inst.id, isSample: true } : inst;
+      });
   }, [sampleOverrides.hiddenIds.institutions, sampleOverrides.edited.institutions]);
 
   const allManagedInstitutions = useMemo(
@@ -1927,26 +1929,32 @@ export default function App() {
   );
   const allNotes = useMemo(() => {
     const hidden = new Set(sampleOverrides.hiddenIds.notes);
-    const activeSamples = SAMPLE_NOTES.filter((n) => !hidden.has(n.id)).map((n) => {
-      const patch = sampleOverrides.edited.notes[n.id];
-      return patch ? { ...n, ...patch, id: n.id, isSample: true } : n;
-    });
+    const activeSamples = SAMPLE_NOTES.filter((n) => !hidden.has(n.id))
+      .slice(0, 20)
+      .map((n) => {
+        const patch = sampleOverrides.edited.notes[n.id];
+        return patch ? { ...n, ...patch, id: n.id, isSample: true } : n;
+      });
     return [...localNotes, ...remoteNotes, ...activeSamples];
   }, [localNotes, remoteNotes, sampleOverrides.hiddenIds.notes, sampleOverrides.edited.notes]);
   const allNews = useMemo(() => {
     const hidden = new Set(sampleOverrides.hiddenIds.news);
-    const activeSamples = SAMPLE_NEWS.filter((a) => !hidden.has(a.id)).map((a) => {
-      const patch = sampleOverrides.edited.news[a.id];
-      return patch ? { ...a, ...patch, id: a.id, isSample: true } : a;
-    });
+    const activeSamples = SAMPLE_NEWS.filter((a) => !hidden.has(a.id))
+      .slice(0, 20)
+      .map((a) => {
+        const patch = sampleOverrides.edited.news[a.id];
+        return patch ? { ...a, ...patch, id: a.id, isSample: true } : a;
+      });
     return [...localNews, ...remoteNews, ...activeSamples];
   }, [localNews, remoteNews, sampleOverrides.hiddenIds.news, sampleOverrides.edited.news]);
   const allOffers = useMemo(() => {
     const hidden = new Set(sampleOverrides.hiddenIds.offers);
-    const activeSamples = SAMPLE_OFFERS.filter((o) => !hidden.has(o.id)).map((o) => {
-      const patch = sampleOverrides.edited.offers[o.id];
-      return patch ? { ...o, ...patch, id: o.id, isSample: true } : o;
-    });
+    const activeSamples = SAMPLE_OFFERS.filter((o) => !hidden.has(o.id))
+      .slice(0, 20)
+      .map((o) => {
+        const patch = sampleOverrides.edited.offers[o.id];
+        return patch ? { ...o, ...patch, id: o.id, isSample: true } : o;
+      });
     return [...remoteOffers, ...activeSamples];
   }, [remoteOffers, sampleOverrides.hiddenIds.offers, sampleOverrides.edited.offers]);
   const savedPapers = useMemo(
@@ -2706,6 +2714,66 @@ export default function App() {
     }
   }
 
+  async function handlePromoteSampleInstitution(inst: Institution) {
+    if (!isAdmin || !user) return;
+    if (!inst.isSample && !inst.id.startsWith('sample-')) return;
+    const clean = buildInstitutionPayload({
+      name: inst.name,
+      category: inst.category,
+      listingType: inst.listingType || 'institution',
+      area: inst.area,
+      address: inst.address,
+      phone: inst.phone,
+      whatsapp: inst.whatsapp || inst.phone,
+      mapUrl: inst.mapUrl || '',
+      courseFee: inst.courseFee,
+      feeLabel: inst.feeLabel || '',
+      hourlyFee: inst.hourlyFee,
+      hourlyNote: inst.hourlyNote || '',
+      studyType: inst.studyType || '',
+      headTeacher: inst.headTeacher || '',
+      batchSize: inst.batchSize,
+      schedule: inst.schedule || '',
+      batches: inst.batches || [],
+      facilities: inst.facilities || [],
+      subjects: inst.subjects || [],
+      specialties: inst.specialties || [],
+      description: inst.description || '',
+      institutionPhoto: inst.institutionPhoto || '',
+      headTeacherPhoto: inst.headTeacherPhoto || '',
+    });
+    const payload = {
+      ...clean,
+      ...(inst.imageKey ? { imageKey: inst.imageKey } : {}),
+      status: 'approved' as const,
+      isFeatured: Boolean(inst.isFeatured),
+      ownerId: user.uid,
+      createdByName: (user.displayName || 'সুপার এডমিন').slice(0, 100),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      const ref = await addDocWithTokenRetry('institutions', payload);
+      const created: Institution = {
+        id: ref.id,
+        ...clean,
+        ...(inst.imageKey ? { imageKey: inst.imageKey } : {}),
+        status: 'approved',
+        isFeatured: payload.isFeatured,
+        ownerId: user.uid,
+        createdByName: payload.createdByName,
+      };
+      setRemoteInstitutions((prev) => [created, ...prev]);
+      await hideSampleItem('institutions', inst.id);
+      if (selectedInstitution?.id === inst.id) {
+        setSelectedInstitution(created);
+      }
+      showToast('নমুনা তথ্যটি জেনুইন এন্ট্রি হিসেবে সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'institutions');
+    }
+  }
+
   async function handleApproveInstitution(inst: Institution) {
     if (!isAdmin) return;
     try {
@@ -3431,11 +3499,70 @@ export default function App() {
             : item
         )
       );
-      showToast('সংবাদের তথ্য আপডেট হয়েছে!');
+      showToast(
+        patch.status === 'published' && existing.status !== 'published'
+          ? 'পরিমার্জিত সংবাদ সবার জন্য প্রকাশিত হয়েছে!'
+          : 'সংবাদের তথ্য আপডেট হয়েছে!'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `news/${id}`);
       throw err;
     }
+  }
+
+  async function handleEnhanceNews(input: {
+    title: string;
+    source: string;
+    excerpt: string;
+    body: string;
+    externalUrl?: string;
+  }) {
+    if (!user || !isAdmin) {
+      return {
+        ok: false,
+        title: input.title,
+        source: input.source,
+        excerpt: input.excerpt,
+        body: input.body,
+        error: 'শুধুমাত্র সুপার এডমিন সংবাদ পরিমার্জন করতে পারবেন।',
+      };
+    }
+    const token = await user.getIdToken();
+    const resp = await fetch('/api/news/enhance', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      mode?: 'ai_grounded' | 'ai' | 'clean';
+      title?: string;
+      source?: string;
+      excerpt?: string;
+      body?: string;
+      error?: string;
+    };
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        title: input.title,
+        source: input.source,
+        excerpt: input.excerpt,
+        body: input.body,
+        error: data.error || 'AI দিয়ে সংবাদ পরিমার্জন করা যায়নি।',
+      };
+    }
+    return {
+      ok: true,
+      mode: data.mode || 'ai',
+      title: data.title || input.title,
+      source: data.source || input.source,
+      excerpt: data.excerpt || input.excerpt,
+      body: data.body || input.body,
+    };
   }
 
   async function handleSaveNewsConfig(nextConfig: NewsConfig) {
@@ -4746,6 +4873,7 @@ export default function App() {
               onAddNews={handleAddNews}
               onUpdateNews={handleUpdateNews}
               onDeleteNews={handleDeleteNews}
+              onEnhanceNews={handleEnhanceNews}
               onOpenAdminNews={() => {
                 setAdminInitialTab('news');
                 setShowAdminPanel(true);
@@ -4980,6 +5108,7 @@ export default function App() {
             onDeleteInstitution={handleDeleteInstitution}
             onAdminEdit={(inst) => setInstFormState({ open: true, mode: 'admin_edit', target: inst })}
             onRequestEdit={(inst) => setInstFormState({ open: true, mode: 'edit_request', target: inst })}
+            onPromoteSample={handlePromoteSampleInstitution}
             onRequireLogin={handleLogin}
           />
         )}
@@ -5016,6 +5145,7 @@ export default function App() {
             onDeleteNews={handleDeleteNews}
             onSaveNewsConfig={handleSaveNewsConfig}
             onCollectLatestNews={handleCollectLatestNews}
+            onEnhanceNews={handleEnhanceNews}
             onClose={() => setShowAdminPanel(false)}
             onApproveInstitution={handleApproveInstitution}
             onRejectInstitution={handleRejectInstitution}

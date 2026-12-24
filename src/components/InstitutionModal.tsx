@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   Edit3,
   ExternalLink,
@@ -40,6 +41,7 @@ interface Props {
   onDeleteInstitution: (id: string) => Promise<void>;
   onAdminEdit: (institution: Institution) => void;
   onRequestEdit: (institution: Institution) => void;
+  onPromoteSample?: (institution: Institution) => Promise<void>;
   onRequireLogin: () => void;
 }
 
@@ -57,6 +59,7 @@ export function InstitutionModal({
   onDeleteInstitution,
   onAdminEdit,
   onRequestEdit,
+  onPromoteSample,
 }: Props) {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -341,6 +344,18 @@ export function InstitutionModal({
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   এডিট করুন
+                </button>
+              )}
+              {isAdmin && institution.isSample && onPromoteSample && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onPromoteSample(institution);
+                  }}
+                  className="min-h-[38px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  জেনুইন করুন
                 </button>
               )}
               {!institution.isSample && user && !isAdmin && (

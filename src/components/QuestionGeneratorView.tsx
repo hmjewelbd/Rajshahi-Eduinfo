@@ -2464,6 +2464,11 @@ export function QuestionGeneratorView({
             onAddDriveLink={handleAddDriveLink}
             onDeleteDriveLink={handleDeleteDriveLink}
             onLoadPaper={(sp) => {
+              if (!hasProAccess) {
+                setStatusMsg('সংরক্ষিত পূর্ণাঙ্গ প্রশ্নপত্র খুলে দেখতে বা ডাউনলোড করতে প্রো প্যাকেজ আবশ্যক।');
+                onOpenPayment?.();
+                return;
+              }
               const ord = sp.sectionOrder?.length ? sp.sectionOrder : DEFAULT_SECTION_ORDER;
               setPaper({
                 ...sp,
