@@ -465,7 +465,6 @@ export function SupportChatModal({
       role="dialog"
       aria-modal="true"
       aria-label="লাইভ হেল্প চ্যাট"
-      onClick={onClose}
     >
       <div
         className={`animate-sheet-up w-full ${

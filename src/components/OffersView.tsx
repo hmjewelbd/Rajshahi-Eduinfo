@@ -656,7 +656,6 @@ export function OffersView({
           className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
           role="dialog"
           aria-modal="true"
-          onClick={() => setShowAddForm(false)}
         >
           <div
             className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"

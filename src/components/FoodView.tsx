@@ -520,7 +520,6 @@ export function FoodView({
           className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
           role="dialog"
           aria-modal="true"
-          onClick={() => setShowAdd(false)}
         >
           <form
             onSubmit={handleSaveSpot}

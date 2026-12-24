@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Building2, Clock, Copy, GraduationCap, MessageCircle, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Building2, Clock, Copy, GraduationCap, MessageCircle, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   CATEGORY_LIST,
   RAJSHAHI_AREAS,
@@ -49,6 +49,65 @@ interface Props {
   onSubmit: (data: NewInstitutionInput, requestNote?: string) => Promise<void>;
 }
 
+interface SavedInstitutionDraft {
+  listingType: 'institution' | 'tutor';
+  name: string;
+  category: InstitutionCategory;
+  area: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  mapUrl: string;
+  courseFee: string;
+  feeLabel: string;
+  hourlyFee: string;
+  hourlyNote: string;
+  studyType: string;
+  headTeacher: string;
+  batchSize: string;
+  schedule: string;
+  batches: InstitutionBatch[];
+  subjectsText: string;
+  specialtiesText: string;
+  facilitiesText: string;
+  description: string;
+  institutionPhoto: string;
+  headTeacherPhoto: string;
+  requestNote: string;
+}
+
+// Persists unsaved edits in memory for the current tab session (cleared on submit, reset, or page refresh)
+const institutionFormDrafts = new Map<string, SavedInstitutionDraft>();
+
+function getInitialDraft(mode: InstitutionFormMode, initial: Institution | null): SavedInstitutionDraft {
+  return {
+    listingType: initial?.listingType || (initial?.category === 'tutor' ? 'tutor' : 'institution'),
+    name: initial?.name || '',
+    category: initial?.category || (mode === 'create' ? 'coaching' : 'coaching'),
+    area: initial?.area || 'সাহেব বাজার',
+    address: initial?.address || '',
+    phone: initial?.phone || '',
+    whatsapp: initial?.whatsapp || initial?.phone || '',
+    mapUrl: initial?.mapUrl || '',
+    courseFee: initial?.courseFee ? String(initial.courseFee) : '',
+    feeLabel: initial?.feeLabel || 'মাসিক / কোর্স ফি',
+    hourlyFee: initial?.hourlyFee ? String(initial.hourlyFee) : '',
+    hourlyNote: initial?.hourlyNote || '',
+    studyType: initial?.studyType || 'অফলাইন ব্যাচ',
+    headTeacher: initial?.headTeacher || '',
+    batchSize: initial?.batchSize || '',
+    schedule: initial?.schedule || '',
+    batches: initial?.batches || [],
+    subjectsText: (initial?.subjects || []).join(', '),
+    specialtiesText: (initial?.specialties || []).join(', '),
+    facilitiesText: (initial?.facilities || []).join(', '),
+    description: initial?.description || '',
+    institutionPhoto: initial?.institutionPhoto || '',
+    headTeacherPhoto: initial?.headTeacherPhoto || '',
+    requestNote: '',
+  };
+}
+
 export function AddInstitutionModal({
   mode = 'create',
   initial = null,
@@ -57,34 +116,125 @@ export function AddInstitutionModal({
   onClose,
   onSubmit,
 }: Props) {
-  const [listingType, setListingType] = useState<'institution' | 'tutor'>(
-    initial?.listingType || (initial?.category === 'tutor' ? 'tutor' : 'institution')
+  const draftKey = `${mode}:${initial?.id || 'new'}`;
+  const [restoredFromDraft, setRestoredFromDraft] = useState<boolean>(() =>
+    institutionFormDrafts.has(draftKey)
   );
-  const [name, setName] = useState(initial?.name || '');
-  const [category, setCategory] = useState<InstitutionCategory>(initial?.category || 'coaching');
-  const [area, setArea] = useState(initial?.area || 'সাহেব বাজার');
-  const [address, setAddress] = useState(initial?.address || '');
-  const [phone, setPhone] = useState(initial?.phone || '');
-  const [whatsapp, setWhatsapp] = useState(initial?.whatsapp || initial?.phone || '');
-  const [mapUrl, setMapUrl] = useState(initial?.mapUrl || '');
-  const [courseFee, setCourseFee] = useState(initial?.courseFee ? String(initial.courseFee) : '');
-  const [feeLabel, setFeeLabel] = useState(initial?.feeLabel || 'মাসিক / কোর্স ফি');
-  const [hourlyFee, setHourlyFee] = useState(initial?.hourlyFee ? String(initial.hourlyFee) : '');
-  const [hourlyNote, setHourlyNote] = useState(initial?.hourlyNote || '');
-  const [studyType, setStudyType] = useState(initial?.studyType || 'অফলাইন ব্যাচ');
-  const [headTeacher, setHeadTeacher] = useState(initial?.headTeacher || '');
-  const [batchSize, setBatchSize] = useState(initial?.batchSize || '');
-  const [schedule, setSchedule] = useState(initial?.schedule || '');
-  const [batches, setBatches] = useState<InstitutionBatch[]>(initial?.batches || []);
-  const [subjectsText, setSubjectsText] = useState((initial?.subjects || []).join(', '));
-  const [specialtiesText, setSpecialtiesText] = useState((initial?.specialties || []).join(', '));
-  const [facilitiesText, setFacilitiesText] = useState((initial?.facilities || []).join(', '));
-  const [description, setDescription] = useState(initial?.description || '');
-  const [institutionPhoto, setInstitutionPhoto] = useState(initial?.institutionPhoto || '');
-  const [headTeacherPhoto, setHeadTeacherPhoto] = useState(initial?.headTeacherPhoto || '');
-  const [requestNote, setRequestNote] = useState('');
+  const baseDraft = institutionFormDrafts.get(draftKey) || getInitialDraft(mode, initial);
+
+  const [listingType, setListingType] = useState<'institution' | 'tutor'>(baseDraft.listingType);
+  const [name, setName] = useState(baseDraft.name);
+  const [category, setCategory] = useState<InstitutionCategory>(baseDraft.category);
+  const [area, setArea] = useState(baseDraft.area);
+  const [address, setAddress] = useState(baseDraft.address);
+  const [phone, setPhone] = useState(baseDraft.phone);
+  const [whatsapp, setWhatsapp] = useState(baseDraft.whatsapp);
+  const [mapUrl, setMapUrl] = useState(baseDraft.mapUrl);
+  const [courseFee, setCourseFee] = useState(baseDraft.courseFee);
+  const [feeLabel, setFeeLabel] = useState(baseDraft.feeLabel);
+  const [hourlyFee, setHourlyFee] = useState(baseDraft.hourlyFee);
+  const [hourlyNote, setHourlyNote] = useState(baseDraft.hourlyNote);
+  const [studyType, setStudyType] = useState(baseDraft.studyType);
+  const [headTeacher, setHeadTeacher] = useState(baseDraft.headTeacher);
+  const [batchSize, setBatchSize] = useState(baseDraft.batchSize);
+  const [schedule, setSchedule] = useState(baseDraft.schedule);
+  const [batches, setBatches] = useState<InstitutionBatch[]>(baseDraft.batches);
+  const [subjectsText, setSubjectsText] = useState(baseDraft.subjectsText);
+  const [specialtiesText, setSpecialtiesText] = useState(baseDraft.specialtiesText);
+  const [facilitiesText, setFacilitiesText] = useState(baseDraft.facilitiesText);
+  const [description, setDescription] = useState(baseDraft.description);
+  const [institutionPhoto, setInstitutionPhoto] = useState(baseDraft.institutionPhoto);
+  const [headTeacherPhoto, setHeadTeacherPhoto] = useState(baseDraft.headTeacherPhoto);
+  const [requestNote, setRequestNote] = useState(baseDraft.requestNote);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Continuously save unsaved edits into in-memory draft store so closing/reopening preserves every field
+  useEffect(() => {
+    institutionFormDrafts.set(draftKey, {
+      listingType,
+      name,
+      category,
+      area,
+      address,
+      phone,
+      whatsapp,
+      mapUrl,
+      courseFee,
+      feeLabel,
+      hourlyFee,
+      hourlyNote,
+      studyType,
+      headTeacher,
+      batchSize,
+      schedule,
+      batches,
+      subjectsText,
+      specialtiesText,
+      facilitiesText,
+      description,
+      institutionPhoto,
+      headTeacherPhoto,
+      requestNote,
+    });
+  }, [
+    draftKey,
+    listingType,
+    name,
+    category,
+    area,
+    address,
+    phone,
+    whatsapp,
+    mapUrl,
+    courseFee,
+    feeLabel,
+    hourlyFee,
+    hourlyNote,
+    studyType,
+    headTeacher,
+    batchSize,
+    schedule,
+    batches,
+    subjectsText,
+    specialtiesText,
+    facilitiesText,
+    description,
+    institutionPhoto,
+    headTeacherPhoto,
+    requestNote,
+  ]);
+
+  function handleResetDraft() {
+    institutionFormDrafts.delete(draftKey);
+    const fresh = getInitialDraft(mode, initial);
+    setListingType(fresh.listingType);
+    setName(fresh.name);
+    setCategory(fresh.category);
+    setArea(fresh.area);
+    setAddress(fresh.address);
+    setPhone(fresh.phone);
+    setWhatsapp(fresh.whatsapp);
+    setMapUrl(fresh.mapUrl);
+    setCourseFee(fresh.courseFee);
+    setFeeLabel(fresh.feeLabel);
+    setHourlyFee(fresh.hourlyFee);
+    setHourlyNote(fresh.hourlyNote);
+    setStudyType(fresh.studyType);
+    setHeadTeacher(fresh.headTeacher);
+    setBatchSize(fresh.batchSize);
+    setSchedule(fresh.schedule);
+    setBatches(fresh.batches);
+    setSubjectsText(fresh.subjectsText);
+    setSpecialtiesText(fresh.specialtiesText);
+    setFacilitiesText(fresh.facilitiesText);
+    setDescription(fresh.description);
+    setInstitutionPhoto(fresh.institutionPhoto);
+    setHeadTeacherPhoto(fresh.headTeacherPhoto);
+    setRequestNote(fresh.requestNote);
+    setError('');
+    setRestoredFromDraft(false);
+  }
 
   const heading =
     mode === 'admin_edit'
@@ -207,6 +357,8 @@ export function AddInstitutionModal({
         },
         requestNote.trim().slice(0, 600)
       );
+      institutionFormDrafts.delete(draftKey);
+      setRestoredFromDraft(false);
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -233,7 +385,6 @@ export function AddInstitutionModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-inst-title"
-      onClick={onClose}
     >
       <div
         className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
@@ -261,6 +412,21 @@ export function AddInstitutionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-5">
+          {restoredFromDraft && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs">
+              <span className="text-amber-900 dark:text-amber-200 font-medium">
+                আগের অসংরক্ষিত তথ্য স্বয়ংক্রিয়ভাবে রাখা হয়েছে।
+              </span>
+              <button
+                type="button"
+                onClick={handleResetDraft}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-[#131E1C] border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 font-bold shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+                রিসেট
+              </button>
+            </div>
+          )}
           {/* Listing Type Toggle */}
           <div className="grid grid-cols-2 gap-2.5">
             <button

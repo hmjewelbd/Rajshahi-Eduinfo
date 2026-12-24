@@ -283,7 +283,6 @@ export function AdminPanelModal({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
     >
       <div
         className="animate-sheet-up w-full md:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"

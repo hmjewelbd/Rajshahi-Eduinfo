@@ -2306,9 +2306,20 @@ export default function App() {
             }
 
             const reasons: string[] = [];
+            const currentEmail = (auth.currentUser?.email || '').trim().toLowerCase();
+            if (!auth.currentUser) reasons.push('লগইন নেই');
+            else if (!auth.currentUser.emailVerified) reasons.push('ইমেইল ভেরিফায়েড নয়');
+            else if (currentEmail !== ADMIN_EMAIL.toLowerCase()) {
+              reasons.push(`লগইন ইমেইল (${currentEmail}) সুপার এডমিন নয়`);
+            }
             if (extraKeys.length > 0) reasons.push(`অতিরিক্ত ফিল্ড (${extraKeys.join(', ')})`);
             if (!hasValidCreatedAt) reasons.push('createdAt সঠিক Timestamp নয়');
             if (!hasValidOwner) reasons.push('ownerId অবৈধ');
+            if (payload.name.length < 2 || payload.name.length > 160) reasons.push('প্রতিষ্ঠানের নাম সীমার বাইরে');
+            if (payload.area.length < 2 || payload.area.length > 100) reasons.push('এলাকা সীমার বাইরে');
+            if (payload.address.length < 4 || payload.address.length > 300) reasons.push('ঠিকানা সীমার বাইরে');
+            if (payload.phone.length < 6 || payload.phone.length > 40) reasons.push('মোবাইল নম্বর সীমার বাইরে');
+            if (payload.headTeacher.length < 2 || payload.headTeacher.length > 120) reasons.push('শিক্ষকের নাম সীমার বাইরে');
             if (payload.institutionPhoto.length > 220000) reasons.push('প্রতিষ্ঠানের ছবি বড়');
             if (payload.headTeacherPhoto.length > 140000) reasons.push('শিক্ষকের ছবি বড়');
             if (payload.mapUrl && !/^https?:\/\/[^\r\n]+$/i.test(payload.mapUrl)) {
@@ -2321,6 +2332,11 @@ export default function App() {
             if (reasons.length > 0) {
               throw new Error(`INST_DIAG:সংরক্ষণ ব্যর্থ — কারণ: ${reasons.join(' · ')}`);
             }
+            const errCode = (err as { code?: string } | null)?.code || '';
+            const errMsg = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              `INST_DIAG:সংরক্ষণ ব্যর্থ (${errCode || 'unknown'}): ${errMsg.slice(0, 140)}`
+            );
           }
         } catch (diagErr) {
           if (diagErr instanceof Error && diagErr.message.startsWith('INST_DIAG:')) {
