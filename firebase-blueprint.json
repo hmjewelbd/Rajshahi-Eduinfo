@@ -128,6 +128,7 @@
         "menuLabels": { "type": "object" },
         "customAreas": { "type": "array", "description": "Super Admin permanently added Rajshahi areas (max 100 entries)." },
         "showSmartQuickAccess": { "type": "boolean", "description": "Super Admin toggle to show or completely hide the 14-widget Smart Quick Access panel on the homepage." },
+        "showNewsMenu": { "type": "boolean", "description": "Super Admin toggle to hide (default) or activate the Education News menu across navigation, widgets, and footer." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tagline", "aboutText", "updatedAt"]

@@ -42,7 +42,9 @@ interface SmartWidgetsGridProps {
   admissionOverrides: Record<string, AdmissionOverrideDoc>;
   compareCount: number;
   hasProAccess: boolean;
+  showNewsMenu?: boolean;
   onNavigateTab: (tab: AppTab) => void;
+  onOpenCompare: () => void;
   onFilterCategory: (category: 'all' | 'tutor') => void;
   onFilterArea: (area: string) => void;
   onSelectInstitution: (institution: Institution) => void;
@@ -59,7 +61,9 @@ export function SmartWidgetsGrid({
   admissionOverrides,
   compareCount,
   hasProAccess,
+  showNewsMenu = false,
   onNavigateTab,
+  onOpenCompare,
   onFilterCategory,
   onFilterArea,
   onSelectInstitution,
@@ -210,15 +214,19 @@ export function SmartWidgetsGrid({
       tone: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50',
       onClick: () => onNavigateTab('admission'),
     },
-    {
-      id: 'news',
-      label: 'শিক্ষা নিউজ',
-      value: `${toBengaliDigits(metrics.publishedNewsCount)}টি`,
-      sub: metrics.latestNewsTitle || 'সর্বশেষ আপডেট',
-      icon: Newspaper,
-      tone: 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50',
-      onClick: () => onNavigateTab('news'),
-    },
+    ...(showNewsMenu
+      ? [
+          {
+            id: 'news',
+            label: 'শিক্ষা নিউজ',
+            value: `${toBengaliDigits(metrics.publishedNewsCount)}টি`,
+            sub: metrics.latestNewsTitle || 'সর্বশেষ আপডেট',
+            icon: Newspaper,
+            tone: 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50',
+            onClick: () => onNavigateTab('news'),
+          },
+        ]
+      : []),
     {
       id: 'offers',
       label: 'অফার ও নোটিশ',
@@ -250,10 +258,10 @@ export function SmartWidgetsGrid({
       id: 'compare',
       label: 'ফি তুলনা',
       value: `${toBengaliDigits(compareCount)} / ৩`,
-      sub: 'পাশাপাশি তুলনা',
+      sub: compareCount >= 2 ? 'পাশাপাশি তুলনা দেখুন' : 'প্রতিষ্ঠান থেকে ২+ বাছাই করুন',
       icon: Scale,
       tone: 'text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50',
-      onClick: () => onNavigateTab('compare'),
+      onClick: () => onOpenCompare(),
     },
     {
       id: 'mess',

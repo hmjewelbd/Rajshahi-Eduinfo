@@ -601,8 +601,10 @@ function getInitialTabFromUrl(): AppTab {
   try {
     const params = new URLSearchParams(window.location.search);
     const qTab = params.get('tab');
+    if (qTab === 'compare') return 'directory';
     if (isValidAppTab(qTab)) return qTab;
     const hTab = window.location.hash.replace(/^#/, '');
+    if (hTab === 'compare') return 'directory';
     if (isValidAppTab(hTab)) return hTab;
   } catch {
     // ignore URL parsing errors
@@ -691,11 +693,12 @@ export default function App() {
   }, [activeTab]);
 
   const setActiveTab = useCallback((nextTab: AppTab) => {
+    const resolvedTab: AppTab = nextTab === 'compare' ? 'directory' : nextTab;
     const current = activeTabRef.current;
-    if (nextTab === current) return;
+    if (resolvedTab === current) return;
     pendingModalBackRef.current = false;
-    activeTabRef.current = nextTab;
-    setActiveTabState(nextTab);
+    activeTabRef.current = resolvedTab;
+    setActiveTabState(resolvedTab);
     try {
       const currentState = readRehHistoryState(window.history.state);
       const baseIndex = currentState ? currentState.rehIndex : historyIndexRef.current;
@@ -703,11 +706,11 @@ export default function App() {
       historyIndexRef.current = nextIndex;
       const nextState: RehHistoryState = {
         rehRole: 'tab',
-        rehTab: nextTab,
+        rehTab: resolvedTab,
         rehIndex: nextIndex,
         rehExitGuard: true,
       };
-      window.history.pushState(nextState, '', buildTabUrl(nextTab));
+      window.history.pushState(nextState, '', buildTabUrl(resolvedTab));
     } catch {
       // ignore history errors
     }
@@ -824,8 +827,9 @@ export default function App() {
   const [maxFee, setMaxFee] = useState<number>(0);
   const [sortBy, setSortBy] = useState<'default' | 'fee_asc' | 'hourly_asc' | 'rating_desc'>('rating_desc');
 
-  // Compare list (up to 3)
+  // Compare list (up to 3) & in-directory Compare View toggle
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [showDirectoryCompare, setShowDirectoryCompare] = useState(false);
 
   // Modals & toast
   const [selectedInstitution, setSelectedInstitution] = useState<Institution | null>(null);
@@ -1200,6 +1204,10 @@ export default function App() {
         setInstFormState({ open: false, mode: 'create', target: null });
         return;
       }
+      if (showDirectoryCompare && activeTab === 'directory') {
+        setShowDirectoryCompare(false);
+        return;
+      }
       if (selectedInstitution) {
         setSelectedInstitution(null);
         pendingModalBackRef.current = false;
@@ -1218,7 +1226,8 @@ export default function App() {
         showAdminPanel ||
         showPaymentModal ||
         showProfileModal ||
-        instFormState.open
+        instFormState.open ||
+        (showDirectoryCompare && activeTab === 'directory')
     );
     backStateRef.current = {
       activeTab,
@@ -1231,6 +1240,7 @@ export default function App() {
     activeOffer,
     selectedInstitution,
     instFormState.open,
+    showDirectoryCompare,
     showAdminPanel,
     showPaymentModal,
     showProfileModal,
@@ -2323,15 +2333,24 @@ export default function App() {
   function handleToggleCompare(id: string) {
     setCompareIds((prev) => {
       if (prev.includes(id)) {
+        const next = prev.filter((x) => x !== id);
+        if (next.length === 0) {
+          setShowDirectoryCompare(false);
+        }
         showToast('তুলনা তালিকা থেকে সরানো হয়েছে।');
-        return prev.filter((x) => x !== id);
+        return next;
       }
       if (prev.length >= 3) {
         showToast('একবারে সর্বোচ্চ ৩টি প্রতিষ্ঠান তুলনা করা যায়।');
         return prev;
       }
-      showToast('তুলনা তালিকায় যুক্ত হয়েছে!');
-      return [...prev, id];
+      const next = [...prev, id];
+      if (next.length === 1) {
+        showToast('১টি যুক্ত হয়েছে — তুলনা বাটন সক্রিয় করতে আরও ১টি প্রতিষ্ঠান সিলেক্ট করুন।');
+      } else {
+        showToast(`${toBengaliDigits(next.length)}টি প্রতিষ্ঠান নির্বাচিত — এখন “পাশাপাশি তুলনা করুন” বাটনে ট্যাপ করুন!`);
+      }
+      return next;
     });
   }
 
@@ -3040,6 +3059,7 @@ export default function App() {
       menuLabels: cleanMenu,
       customAreas: normalizeCustomAreas(nextSettings.customAreas),
       showSmartQuickAccess: nextSettings.showSmartQuickAccess !== false,
+      showNewsMenu: nextSettings.showNewsMenu === true,
     });
     try {
       await setDoc(doc(db, 'settings', 'site'), {
@@ -3750,10 +3770,34 @@ export default function App() {
     setShowDailyQuizModal(true);
   }, []);
 
-  const handleNavigatePromoTab = useCallback((tab: AppTab) => {
-    setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleOpenCompareInDirectory = useCallback(() => {
+    setActiveTab('directory');
+    if (compareIds.length >= 2) {
+      setShowDirectoryCompare(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      setShowDirectoryCompare(false);
+      showToast('তুলনা চালু করতে তালিকা থেকে কমপক্ষে ২টি প্রতিষ্ঠান সিলেক্ট করুন।');
+      window.scrollTo({ top: 260, behavior: 'smooth' });
+    }
+  }, [compareIds.length, setActiveTab, showToast]);
+
+  const handleNavigatePromoTab = useCallback(
+    (tab: AppTab) => {
+      if (tab === 'compare') {
+        handleOpenCompareInDirectory();
+        return;
+      }
+      if (tab === 'news' && siteSettings.showNewsMenu !== true) {
+        setActiveTab('directory');
+        return;
+      }
+      setShowDirectoryCompare(false);
+      setActiveTab(tab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [handleOpenCompareInDirectory, setActiveTab, siteSettings.showNewsMenu]
+  );
 
   const handleShareAppPromo = useCallback(async () => {
     const shareUrl = window.location.origin;
@@ -4193,6 +4237,22 @@ export default function App() {
     },
   };
 
+  const isNewsMenuActive = siteSettings.showNewsMenu === true;
+
+  // Keep News inaccessible when permanently hidden by Super Admin
+  useEffect(() => {
+    if (!loadingCatalog && !isNewsMenuActive && activeTab === 'news') {
+      setActiveTab('directory');
+    }
+  }, [loadingCatalog, isNewsMenuActive, activeTab, setActiveTab]);
+
+  // Keep Compare scoped cleanly inside Directory
+  useEffect(() => {
+    if (activeTab !== 'directory' && showDirectoryCompare) {
+      setShowDirectoryCompare(false);
+    }
+  }, [activeTab, showDirectoryCompare]);
+
   const navItems: {
     id: AppTab;
     label: string;
@@ -4202,20 +4262,15 @@ export default function App() {
   }[] = [
     { id: 'directory', label: getMenuLabel(siteSettings, 'directory'), shortLabel: getMenuLabel(siteSettings, 'directory'), desc: 'কোচিং, স্কুল, কলেজ ও শিক্ষক', icon: Building2 },
     { id: 'offers', label: getMenuLabel(siteSettings, 'offers'), shortLabel: getMenuLabel(siteSettings, 'offers'), desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
-    {
-      id: 'compare',
-      label: compareIds.length > 0 ? `${getMenuLabel(siteSettings, 'compare')} (${toBengaliDigits(compareIds.length)})` : getMenuLabel(siteSettings, 'compare'),
-      shortLabel: getMenuLabel(siteSettings, 'compare'),
-      desc: 'ফি ও সুবিধা পাশাপাশি তুলনা',
-      icon: GitCompareArrows,
-    },
     { id: 'admission', label: getMenuLabel(siteSettings, 'admission'), shortLabel: getMenuLabel(siteSettings, 'admission'), desc: 'পাবলিক ভার্সিটি ও বোর্ড ফরম পূরণ', icon: GraduationCap },
     { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
     { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
     { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
-    { id: 'news', label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper },
+    ...(isNewsMenuActive
+      ? [{ id: 'news' as AppTab, label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper }]
+      : []),
   ];
 
   const mobilePrimaryItems = navItems.slice(0, mobileVisibleCount);
@@ -4249,7 +4304,7 @@ export default function App() {
       window.removeEventListener('resize', updateDesktopIndicator);
       ro?.disconnect();
     };
-  }, [activeTab, compareIds.length, siteSettings.menuLabels, isAdmin]);
+  }, [activeTab, siteSettings.menuLabels, isAdmin, isNewsMenuActive]);
 
   // Dynamic sliding indicator measurement for Mobile Bottom Navigation Bar
   useLayoutEffect(() => {
@@ -4549,10 +4604,12 @@ export default function App() {
                 admissionOverrides={admissionOverrides}
                 compareCount={compareIds.length}
                 hasProAccess={hasProAccess}
+                showNewsMenu={isNewsMenuActive}
                 onNavigateTab={(tab) => {
                   setActiveTab(tab);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onOpenCompare={handleOpenCompareInDirectory}
                 onFilterCategory={(cat) => {
                   setSelectedCategory(cat);
                   setSelectedArea('সকল এলাকা');
@@ -4624,150 +4681,276 @@ export default function App() {
               </div>
             </div>
 
-            {/* Results Header + Intent Hint */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="tabular-nums font-medium">
-                  {loadingCatalog
-                    ? 'তথ্য লোড হচ্ছে...'
-                    : `${toBengaliDigits(filteredInstitutions.length)}${hasMoreRemoteInstitutions ? '+' : ''}টি প্রতিষ্ঠান/শিক্ষক`}
-                </span>
-                {smartSearchOutput.intentHint && (
-                  <span className="text-teal-700 dark:text-teal-300 font-semibold">
-                    · {smartSearchOutput.intentHint}
-                  </span>
+            {/* Embedded Compare Workspace inside Institutions Menu */}
+            {showDirectoryCompare ? (
+              <Suspense fallback={<ViewLoadingFallback />}>
+                <CompareView
+                  institutions={comparedInstitutions}
+                  reviewsByInst={reviewsByInst}
+                  onRemove={(id) =>
+                    setCompareIds((prev) => {
+                      const next = prev.filter((x) => x !== id);
+                      if (next.length === 0) setShowDirectoryCompare(false);
+                      return next;
+                    })
+                  }
+                  onClearAll={() => {
+                    setCompareIds([]);
+                    setShowDirectoryCompare(false);
+                  }}
+                  onSelectInstitution={(inst) => handleSelectInstitution(inst)}
+                  onGoToDirectory={() => setShowDirectoryCompare(false)}
+                />
+              </Suspense>
+            ) : (
+              <>
+                {/* Results Header + Intent Hint */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="tabular-nums font-medium">
+                      {loadingCatalog
+                        ? 'তথ্য লোড হচ্ছে...'
+                        : `${toBengaliDigits(filteredInstitutions.length)}${hasMoreRemoteInstitutions ? '+' : ''}টি প্রতিষ্ঠান/শিক্ষক`}
+                    </span>
+                    {smartSearchOutput.intentHint && (
+                      <span className="text-teal-700 dark:text-teal-300 font-semibold">
+                        · {smartSearchOutput.intentHint}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedCategory('all');
+                          setSelectedArea('সকল এলাকা');
+                        }}
+                        className="font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+                      >
+                        ফিল্টার মুছুন
+                      </button>
+                    )}
+                    {compareIds.length >= 2 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDirectoryCompare(true);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-all"
+                      >
+                        <GitCompareArrows className="w-3.5 h-3.5" />
+                        তুলনা দেখুন ({toBengaliDigits(compareIds.length)}) →
+                      </button>
+                    ) : compareIds.length === 1 ? (
+                      <span className="font-medium text-indigo-700 dark:text-indigo-300">
+                        ১টি নির্বাচিত · তুলনার জন্য আরও ১টি সিলেক্ট করুন
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Sticky Interactive Compare Bar inside Institutions (activates strikingly when >= 2 selected) */}
+                {comparedInstitutions.length > 0 && (
+                  <div
+                    role="region"
+                    aria-label="প্রতিষ্ঠান তুলনা বার"
+                    className={`sticky top-[3.75rem] md:top-[4.25rem] z-20 rounded-2xl transition-all duration-300 ${
+                      comparedInstitutions.length >= 2
+                        ? 'animate-sheet-up border-2 border-indigo-400/90 bg-gradient-to-r from-[#312E81] via-[#4338CA] to-[#5B21B6] text-white px-3.5 sm:px-4 py-3 shadow-xl shadow-indigo-950/30'
+                        : 'border border-slate-300 dark:border-[#243734] bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur-md px-3.5 py-2.5 shadow-md text-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold whitespace-nowrap shrink-0 ${
+                            comparedInstitutions.length >= 2
+                              ? 'text-amber-300'
+                              : 'text-indigo-700 dark:text-indigo-300'
+                          }`}
+                        >
+                          <GitCompareArrows className="w-4 h-4 shrink-0" />
+                          <span className="tabular-nums">
+                            {toBengaliDigits(comparedInstitutions.length)}/৩
+                          </span>
+                        </span>
+
+                        {comparedInstitutions.map((inst) => (
+                          <div
+                            key={inst.id}
+                            className={`inline-flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-xl text-xs font-semibold max-w-[175px] shrink-0 ${
+                              comparedInstitutions.length >= 2
+                                ? 'bg-white/15 border border-white/25 text-white'
+                                : 'bg-slate-100 dark:bg-[#1A2825] border border-slate-200 dark:border-[#2B403C] text-slate-800 dark:text-slate-100'
+                            }`}
+                          >
+                            <img
+                              src={inst.institutionPhoto || getInstitutionImage(inst.imageKey, inst.category)}
+                              alt=""
+                              className="w-5 h-5 rounded-full object-cover shrink-0"
+                            />
+                            <span className="truncate">{inst.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCompare(inst.id)}
+                              aria-label={`${inst.name} বাদ দিন`}
+                              className={`p-0.5 rounded-md transition-colors ${
+                                comparedInstitutions.length >= 2
+                                  ? 'text-white/80 hover:text-white hover:bg-white/15'
+                                  : 'text-slate-400 hover:text-rose-600'
+                              }`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+
+                        {comparedInstitutions.length === 1 && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            + আরও ১টি প্রতিষ্ঠান সিলেক্ট করুন
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCompareIds([]);
+                            setShowDirectoryCompare(false);
+                          }}
+                          className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                            comparedInstitutions.length >= 2
+                              ? 'text-indigo-100 hover:text-white hover:bg-white/10'
+                              : 'text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-[#1C2B28]'
+                          }`}
+                        >
+                          মুছুন
+                        </button>
+                        <button
+                          type="button"
+                          disabled={comparedInstitutions.length < 2}
+                          onClick={() => {
+                            setShowDirectoryCompare(true);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className={`min-h-[40px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all ${
+                            comparedInstitutions.length >= 2
+                              ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 hover:from-amber-300 hover:to-yellow-200 text-slate-950 shadow-lg ring-2 ring-white/40 cursor-pointer'
+                              : 'bg-slate-200 dark:bg-[#1E2E2B] text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          <GitCompareArrows className="w-4 h-4 shrink-0" />
+                          <span>
+                            {comparedInstitutions.length >= 2
+                              ? `পাশাপাশি তুলনা করুন (${toBengaliDigits(comparedInstitutions.length)}টি) →`
+                              : 'তুলনা করুন (আরও ১টি দিন)'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </div>
-              <div className="flex items-center gap-3">
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={() => {
+
+                {/* Directory Grid (Skeleton Loading + Smart Empty State + Fast progressive infinite scroll) */}
+                {loadingCatalog && institutions.length === 0 ? (
+                  <SkeletonCardGrid count={6} />
+                ) : filteredInstitutions.length === 0 ? (
+                  <SmartEmptyState
+                    icon={<Building2 className="w-6 h-6" />}
+                    title="কোনো প্রতিষ্ঠান বা শিক্ষক খুঁজে পাওয়া যায়নি"
+                    description="ভিন্ন বিষয়, এলাকা বা কীওয়ার্ড দিয়ে অনুসন্ধান করুন অথবা আপনার প্রতিষ্ঠানটি নতুনভাবে যুক্ত করার আবেদন জমা দিন।"
+                    actionLabel="সব ফিল্টার মুছুন"
+                    onAction={() => {
                       setSearchQuery('');
                       setSelectedCategory('all');
                       setSelectedArea('সকল এলাকা');
                     }}
-                    className="font-semibold text-rose-600 dark:text-rose-400 hover:underline"
-                  >
-                    ফিল্টার মুছুন
-                  </button>
-                )}
-                {compareIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('compare')}
-                    className="font-semibold text-teal-700 dark:text-teal-300 hover:underline"
-                  >
-                    তুলনা দেখুন ({toBengaliDigits(compareIds.length)}) →
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Directory Grid (Skeleton Loading + Smart Empty State + Fast progressive infinite scroll) */}
-            {loadingCatalog && institutions.length === 0 ? (
-              <SkeletonCardGrid count={6} />
-            ) : filteredInstitutions.length === 0 ? (
-              <SmartEmptyState
-                icon={<Building2 className="w-6 h-6" />}
-                title="কোনো প্রতিষ্ঠান বা শিক্ষক খুঁজে পাওয়া যায়নি"
-                description="ভিন্ন বিষয়, এলাকা বা কীওয়ার্ড দিয়ে অনুসন্ধান করুন অথবা আপনার প্রতিষ্ঠানটি নতুনভাবে যুক্ত করার আবেদন জমা দিন।"
-                actionLabel="সব ফিল্টার মুছুন"
-                onAction={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                  setSelectedArea('সকল এলাকা');
-                }}
-              />
-            ) : (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {filteredInstitutions.slice(0, visibleCount).map((inst, idx) => {
-                    const revs = reviewsByInst[inst.id] || [];
-                    const avg = revs.length
-                      ? revs.reduce((s, r) => s + r.rating, 0) / revs.length
-                      : 0;
-                    const inlineAd =
-                      idx === 2
-                        ? activeInlinePromos[0]
-                        : idx === 8
-                          ? activeInlinePromos[1]
-                          : undefined;
-                    return (
-                      <Fragment key={inst.id}>
-                        <InstitutionCard
-                          institution={inst}
-                          avgRating={avg}
-                          reviewCount={revs.length}
-                          isCompared={compareIds.includes(inst.id)}
-                          isAdmin={isAdmin}
-                          onSelect={() => handleSelectInstitution(inst)}
-                          onToggleCompare={() => handleToggleCompare(inst.id)}
-                        />
-                        {inlineAd && (
-                          <InlineSponsoredCard
-                            promo={inlineAd}
-                            onDismiss={(id) =>
-                              setDismissedPromoIds((prev) => new Set([...prev, id]))
-                            }
-                            onNavigateTab={handleNavigatePromoTab}
-                            onOpenQuiz={handleOpenQuizPromo}
-                            onShareApp={() => void handleShareAppPromo()}
-                          />
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </div>
-
-                {/* Infinite scroll sentinel & status */}
-                <div
-                  ref={loadMoreSentinelRef}
-                  className="pt-4 pb-2 flex flex-col items-center justify-center gap-2.5 text-xs text-slate-500 dark:text-slate-400"
-                >
-                  {loadingMoreInstitutions ? (
-                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-200 font-semibold">
-                      <span className="w-3.5 h-3.5 rounded-full border-2 border-teal-600 border-t-transparent animate-spin" />
-                      আরো প্রতিষ্ঠান লোড হচ্ছে...
+                  />
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {filteredInstitutions.slice(0, visibleCount).map((inst, idx) => {
+                        const revs = reviewsByInst[inst.id] || [];
+                        const avg = revs.length
+                          ? revs.reduce((s, r) => s + r.rating, 0) / revs.length
+                          : 0;
+                        const inlineAd =
+                          idx === 2
+                            ? activeInlinePromos[0]
+                            : idx === 8
+                              ? activeInlinePromos[1]
+                              : undefined;
+                        return (
+                          <Fragment key={inst.id}>
+                            <InstitutionCard
+                              institution={inst}
+                              avgRating={avg}
+                              reviewCount={revs.length}
+                              isCompared={compareIds.includes(inst.id)}
+                              isAdmin={isAdmin}
+                              onSelect={() => handleSelectInstitution(inst)}
+                              onToggleCompare={() => handleToggleCompare(inst.id)}
+                            />
+                            {inlineAd && (
+                              <InlineSponsoredCard
+                                promo={inlineAd}
+                                onDismiss={(id) =>
+                                  setDismissedPromoIds((prev) => new Set([...prev, id]))
+                                }
+                                onNavigateTab={handleNavigatePromoTab}
+                                onOpenQuiz={handleOpenQuizPromo}
+                                onShareApp={() => void handleShareAppPromo()}
+                              />
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </div>
-                  ) : visibleCount < filteredInstitutions.length || hasMoreRemoteInstitutions ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVisibleCount((prev) => prev + INST_DISPLAY_BATCH);
-                        if (
-                          visibleCount + INST_DISPLAY_BATCH >= filteredInstitutions.length - 6 &&
-                          hasMoreRemoteInstitutions
-                        ) {
-                          void fetchMoreRemoteInstitutions();
-                        }
-                      }}
-                      className="btn-cta-hover min-h-[42px] px-5 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-[#131E1C] text-teal-800 dark:text-teal-200 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40"
+
+                    {/* Infinite scroll sentinel & status */}
+                    <div
+                      ref={loadMoreSentinelRef}
+                      className="pt-4 pb-2 flex flex-col items-center justify-center gap-2.5 text-xs text-slate-500 dark:text-slate-400"
                     >
-                      আরো প্রতিষ্ঠান দেখুন (দেখানো হচ্ছে {toBengaliDigits(Math.min(visibleCount, filteredInstitutions.length))} / {toBengaliDigits(filteredInstitutions.length)}{hasMoreRemoteInstitutions ? '+' : ''})
-                    </button>
-                  ) : (
-                    <p className="tabular-nums">
-                      সবগুলো {toBengaliDigits(filteredInstitutions.length)}টি প্রতিষ্ঠান/শিক্ষক দেখানো হয়েছে
-                    </p>
-                  )}
-                </div>
+                      {loadingMoreInstitutions ? (
+                        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/30 text-teal-800 dark:text-teal-200 font-semibold">
+                          <span className="w-3.5 h-3.5 rounded-full border-2 border-teal-600 border-t-transparent animate-spin" />
+                          আরো প্রতিষ্ঠান লোড হচ্ছে...
+                        </div>
+                      ) : visibleCount < filteredInstitutions.length || hasMoreRemoteInstitutions ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVisibleCount((prev) => prev + INST_DISPLAY_BATCH);
+                            if (
+                              visibleCount + INST_DISPLAY_BATCH >= filteredInstitutions.length - 6 &&
+                              hasMoreRemoteInstitutions
+                            ) {
+                              void fetchMoreRemoteInstitutions();
+                            }
+                          }}
+                          className="btn-cta-hover min-h-[42px] px-5 rounded-xl border border-teal-300 dark:border-teal-800 bg-white dark:bg-[#131E1C] text-teal-800 dark:text-teal-200 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                        >
+                          আরো প্রতিষ্ঠান দেখুন (দেখানো হচ্ছে {toBengaliDigits(Math.min(visibleCount, filteredInstitutions.length))} / {toBengaliDigits(filteredInstitutions.length)}{hasMoreRemoteInstitutions ? '+' : ''})
+                        </button>
+                      ) : (
+                        <p className="tabular-nums">
+                          সবগুলো {toBengaliDigits(filteredInstitutions.length)}টি প্রতিষ্ঠান/শিক্ষক দেখানো হয়েছে
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>
         )}
 
         <Suspense fallback={<ViewLoadingFallback />}>
-          {activeTab === 'compare' && (
-            <CompareView
-              institutions={comparedInstitutions}
-              reviewsByInst={reviewsByInst}
-              onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
-              onClearAll={() => setCompareIds([])}
-              onSelectInstitution={(inst) => handleSelectInstitution(inst)}
-              onGoToDirectory={() => setActiveTab('directory')}
-            />
-          )}
 
           {activeTab === 'offers' && (
             <OffersView
@@ -4867,7 +5050,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'news' && (
+          {activeTab === 'news' && isNewsMenuActive && (
             <NewsView
               articles={allNews}
               user={user}
@@ -4909,6 +5092,7 @@ export default function App() {
           setActiveTab(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenCompare={handleOpenCompareInDirectory}
         onQuickSearch={(area, queryText) => {
           setSelectedArea(area);
           setSearchQuery(queryText);

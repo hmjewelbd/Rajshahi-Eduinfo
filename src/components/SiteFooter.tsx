@@ -65,6 +65,7 @@ interface Props {
   noteCount: number;
   reviewCount: number;
   onNavigateTab: (tab: AppTab) => void;
+  onOpenCompare?: () => void;
   onQuickSearch: (area: string, queryText: string) => void;
   onOpenAddInstitution: () => void;
   onOpenPayment: () => void;
@@ -81,6 +82,7 @@ export function SiteFooter({
   noteCount,
   reviewCount,
   onNavigateTab,
+  onOpenCompare,
   onQuickSearch,
   onOpenAddInstitution,
   onOpenPayment,
@@ -309,10 +311,10 @@ export function SiteFooter({
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('compare')}
+                  onClick={() => (onOpenCompare ? onOpenCompare() : onNavigateTab('directory'))}
                   className="hover:text-indigo-300 transition-colors"
                 >
-                  • {getMenuLabel(settings, 'compare')} টুল
+                  • {getMenuLabel(settings, 'compare')} টুল (প্রতিষ্ঠানের ভেতর)
                 </button>
               </li>
               <li>
@@ -369,15 +371,17 @@ export function SiteFooter({
                   • {getMenuLabel(settings, 'food')} ও ফাস্টফুড
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('news')}
-                  className="hover:text-rose-300 transition-colors"
-                >
-                  • {getMenuLabel(settings, 'news')} ও আপডেট
-                </button>
-              </li>
+              {settings.showNewsMenu === true && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('news')}
+                    className="hover:text-rose-300 transition-colors"
+                  >
+                    • {getMenuLabel(settings, 'news')} ও আপডেট
+                  </button>
+                </li>
+              )}
               <li className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"

@@ -4,6 +4,8 @@ import {
   Clock,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Newspaper,
   Pin,
   Plus,
@@ -47,6 +49,8 @@ export interface NewsEnhanceResult {
 interface Props {
   articles: NewsArticle[];
   newsConfig: NewsConfig;
+  isNewsMenuActive?: boolean;
+  onToggleNewsMenu?: (enabled: boolean) => Promise<void> | void;
   onAddNews: (data: NewNewsInput) => Promise<void>;
   onUpdateNews: (id: string, patch: Partial<NewNewsInput>) => Promise<void>;
   onDeleteNews: (id: string) => Promise<void>;
@@ -101,6 +105,8 @@ function getStatus(art: NewsArticle): NewsStatus {
 export function AdminNewsSection({
   articles,
   newsConfig = DEFAULT_NEWS_CONFIG,
+  isNewsMenuActive = false,
+  onToggleNewsMenu,
   onAddNews,
   onUpdateNews,
   onDeleteNews,
@@ -109,6 +115,7 @@ export function AdminNewsSection({
   onEnhanceNews,
 }: Props) {
   const [filter, setFilter] = useState<NewsFilterKey>('all');
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const [collectFeedback, setCollectFeedback] = useState<string>('');
   const [savingConfig, setSavingConfig] = useState(false);
@@ -381,6 +388,64 @@ export function AdminNewsSection({
 
   return (
     <div className="space-y-4">
+      {/* Super Admin News Menu Public Visibility Toggle */}
+      {onToggleNewsMenu && (
+        <div
+          className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+            isNewsMenuActive
+              ? 'border-emerald-300 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/25'
+              : 'border-slate-300 dark:border-[#2B403C] bg-slate-100/80 dark:bg-[#131E1C]'
+          }`}
+        >
+          <div className="space-y-0.5 min-w-0 flex-1">
+            <p className="text-xs sm:text-sm font-bold flex items-center gap-1.5 text-slate-900 dark:text-white">
+              {isNewsMenuActive ? (
+                <Eye className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+              ) : (
+                <EyeOff className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+              )}
+              <span>
+                পাবলিক নিউজ মেনু: {isNewsMenuActive ? 'সক্রিয় (সবার জন্য উন্মুক্ত)' : 'স্থায়ীভাবে অদৃশ্য (লুকানো)'}
+              </span>
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              {isNewsMenuActive
+                ? 'বর্তমানে সাধারণ ব্যবহারকারীরা মেনুবার, ফুটার ও কুইক উইজেটে নিউজ দেখতে পাচ্ছেন। চাইলে যেকোনো সময় বন্ধ করতে পারেন।'
+                : 'সাধারণ ব্যবহারকারীদের জন্য নিউজ মেনু সম্পূর্ণ অদৃশ্য আছে। কেবলমাত্র আপনি চাইলে নিচের বাটনে সক্রিয় করতে পারবেন।'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={togglingVisibility}
+            onClick={async () => {
+              setTogglingVisibility(true);
+              try {
+                await onToggleNewsMenu(!isNewsMenuActive);
+              } finally {
+                setTogglingVisibility(false);
+              }
+            }}
+            className={`min-h-[38px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 transition-colors ${
+              isNewsMenuActive
+                ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                : 'bg-teal-700 hover:bg-teal-800 text-white'
+            }`}
+          >
+            {isNewsMenuActive ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5" />
+                নিউজ মেনু অদৃশ্য করুন
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                নিউজ মেনু সক্রিয় করুন
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
       {/* Smart Collector Control Box */}
       <div className="rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 p-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">

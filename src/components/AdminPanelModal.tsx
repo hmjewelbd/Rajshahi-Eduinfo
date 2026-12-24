@@ -182,6 +182,7 @@ export function AdminPanelModal({
     menuLabels: { ...(siteSettings.menuLabels || {}) },
     customAreas: normalizeCustomAreas(siteSettings.customAreas),
     showSmartQuickAccess: siteSettings.showSmartQuickAccess !== false,
+    showNewsMenu: siteSettings.showNewsMenu === true,
   }));
   const [newAreaInput, setNewAreaInput] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -195,7 +196,6 @@ export function AdminPanelModal({
   const MENU_ORDER: AppTab[] = [
     'directory',
     'offers',
-    'compare',
     'admission',
     'notes',
     'generator',
@@ -842,7 +842,7 @@ export function AdminPanelModal({
               <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/50 dark:bg-teal-950/20 p-4 flex items-center justify-between gap-4">
                 <div className="space-y-0.5 min-w-0">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-teal-100">
-                    স্মার্ট কুইক এক্সেস (১৪টি উইজেট)
+                    স্মার্ট কুইক এক্সেস (কুইক উইজেট)
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {draftSite.showSmartQuickAccess !== false
@@ -869,6 +869,42 @@ export function AdminPanelModal({
                   <span
                     className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
                       draftSite.showSmartQuickAccess !== false ? 'translate-x-7' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Public News Menu Visibility Toggle (Strictly Super Admin Activated) */}
+              <div className="rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/50 dark:bg-rose-950/20 p-4 flex items-center justify-between gap-4">
+                <div className="space-y-0.5 min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-rose-100">
+                    শিক্ষা নিউজ মেনু (সুপার এডমিন নিয়ন্ত্রণ)
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {draftSite.showNewsMenu === true
+                      ? 'বর্তমানে সক্রিয় — সাধারণ ব্যবহারকারীরা নিউজ মেনু দেখতে পাচ্ছেন।'
+                      : 'বর্তমানে স্থায়ীভাবে অদৃশ্য — কেবলমাত্র আপনি সক্রিয় করলে সবার জন্য চালু হবে।'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draftSite.showNewsMenu === true}
+                  onClick={() =>
+                    setDraftSite((prev) => ({
+                      ...prev,
+                      showNewsMenu: prev.showNewsMenu !== true,
+                    }))
+                  }
+                  className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                    draftSite.showNewsMenu === true
+                      ? 'bg-rose-600'
+                      : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                      draftSite.showNewsMenu === true ? 'translate-x-7' : 'translate-x-1'
                     }`}
                   />
                 </button>
@@ -956,7 +992,7 @@ export function AdminPanelModal({
               <div className="rounded-2xl border border-slate-200 dark:border-[#223330] bg-slate-50/70 dark:bg-[#0E1715] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    মেনুবারের নাম পরিবর্তন (১০টি মেনু)
+                    মেনুবারের নাম পরিবর্তন
                   </h4>
                   <button
                     type="button"
@@ -1509,6 +1545,12 @@ export function AdminPanelModal({
             <AdminNewsSection
               articles={newsArticles}
               newsConfig={newsConfig}
+              isNewsMenuActive={siteSettings.showNewsMenu === true}
+              onToggleNewsMenu={async (enabled) => {
+                const updated: SiteSettings = { ...siteSettings, showNewsMenu: enabled };
+                setDraftSite((prev) => ({ ...prev, showNewsMenu: enabled }));
+                await onSaveSiteSettings(updated);
+              }}
               onAddNews={onAddNews}
               onUpdateNews={onUpdateNews}
               onDeleteNews={onDeleteNews}

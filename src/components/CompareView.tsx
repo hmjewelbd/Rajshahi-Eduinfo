@@ -1,4 +1,4 @@
-import { ExternalLink, GitCompareArrows, MessageCircle, Phone, Star, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, GitCompareArrows, MessageCircle, Phone, Star, X } from 'lucide-react';
 import {
   buildMapsUrl,
   buildWhatsAppUrl,
@@ -164,13 +164,23 @@ export function CompareView({
             খরচ, ঘণ্টাভিত্তিক ফি, ব্যাচ সাইজ ও সুযোগ-সুবিধা সহজে যাচাই করুন
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClearAll}
-          className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white/95 text-indigo-900 hover:bg-white text-xs font-bold shadow-xs"
-        >
-          সব মুছুন
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onGoToDirectory}
+            className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            প্রতিষ্ঠান তালিকায় ফিরুন
+          </button>
+          <button
+            type="button"
+            onClick={onClearAll}
+            className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white/95 text-indigo-900 hover:bg-white text-xs font-bold shadow-xs"
+          >
+            সব মুছুন
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 bg-white dark:bg-[#131224] shadow-xs">

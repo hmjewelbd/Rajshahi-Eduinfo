@@ -176,7 +176,7 @@ service cloud.firestore {
           'officeAddress', 'officeHours', 'facebookUrl', 'youtubeUrl',
           'noticeText', 'copyrightText',
           'heroTitle', 'heroSubtitle', 'heroImageUrl', 'menuLabels', 'customAreas',
-          'showSmartQuickAccess', 'updatedAt'
+          'showSmartQuickAccess', 'showNewsMenu', 'updatedAt'
         ])
         && data.tagline is string && data.tagline.size() <= 160
         && data.aboutText is string && data.aboutText.size() <= 600
@@ -195,6 +195,7 @@ service cloud.firestore {
         && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 10))
         && isOptionalStringList(data, 'customAreas', 100)
         && (!('showSmartQuickAccess' in data) || data.showSmartQuickAccess is bool)
+        && (!('showNewsMenu' in data) || data.showNewsMenu is bool)
         && data.updatedAt is timestamp;
     }
 
