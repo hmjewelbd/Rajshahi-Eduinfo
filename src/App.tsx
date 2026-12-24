@@ -628,12 +628,50 @@ function buildTabUrl(tab: AppTab): string {
   }
 }
 
+type RehHistoryRole = 'root' | 'guard' | 'tab' | 'modal';
+
+interface RehHistoryState {
+  rehRole: RehHistoryRole;
+  rehTab: AppTab;
+  rehIndex: number;
+  rehInstId?: string;
+  rehExitGuard: boolean;
+}
+
+function readRehHistoryState(raw: unknown): RehHistoryState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const role = obj.rehRole;
+  const tab = obj.rehTab;
+  const idx = obj.rehIndex;
+  if (
+    (role === 'root' || role === 'guard' || role === 'tab' || role === 'modal') &&
+    typeof tab === 'string' &&
+    isValidAppTab(tab) &&
+    typeof idx === 'number' &&
+    Number.isInteger(idx) &&
+    idx >= 0
+  ) {
+    return {
+      rehRole: role,
+      rehTab: tab,
+      rehIndex: idx,
+      ...(typeof obj.rehInstId === 'string' ? { rehInstId: obj.rehInstId } : {}),
+      rehExitGuard: role !== 'root',
+    };
+  }
+  return null;
+}
+
 export default function App() {
   const [activeTab, setActiveTabState] = useState<AppTab>(() => getInitialTabFromUrl());
   const activeTabRef = useRef<AppTab>(activeTab);
-  const tabHistoryRef = useRef<AppTab[]>([]);
+  const historyIndexRef = useRef<number>(0);
+  const pendingModalBackRef = useRef<boolean>(false);
+  const ignoreNextPopRef = useRef<boolean>(false);
   const allowRealExitRef = useRef(false);
   const lastBackPressRef = useRef(0);
+  const allManagedInstitutionsRef = useRef<Institution[]>([]);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const desktopTabBtnRefs = useRef<Partial<Record<AppTab, HTMLButtonElement | null>>>({});
   const [desktopIndicator, setDesktopIndicator] = useState<{ left: number; width: number; ready: boolean }>({
@@ -655,18 +693,25 @@ export default function App() {
   const setActiveTab = useCallback((nextTab: AppTab) => {
     const current = activeTabRef.current;
     if (nextTab === current) return;
-    const stack = tabHistoryRef.current;
-    if (stack[stack.length - 1] !== current) {
-      stack.push(current);
-      if (stack.length > 30) stack.shift();
-    }
+    pendingModalBackRef.current = false;
     activeTabRef.current = nextTab;
     setActiveTabState(nextTab);
     try {
-      window.history.pushState({ rehRole: 'tab', rehTab: nextTab, rehNav: true }, '', buildTabUrl(nextTab));
+      const currentState = readRehHistoryState(window.history.state);
+      const baseIndex = currentState ? currentState.rehIndex : historyIndexRef.current;
+      const nextIndex = baseIndex + 1;
+      historyIndexRef.current = nextIndex;
+      const nextState: RehHistoryState = {
+        rehRole: 'tab',
+        rehTab: nextTab,
+        rehIndex: nextIndex,
+        rehExitGuard: true,
+      };
+      window.history.pushState(nextState, '', buildTabUrl(nextTab));
     } catch {
       // ignore history errors
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -796,6 +841,28 @@ export default function App() {
 
   const handleSelectInstitution = useCallback((inst: Institution) => {
     setSelectedInstitution(inst);
+    try {
+      const currentState = readRehHistoryState(window.history.state);
+      const isSameOpenModal =
+        currentState?.rehRole === 'modal' && currentState.rehInstId === inst.id;
+      if (!isSameOpenModal) {
+        const baseIndex = currentState ? currentState.rehIndex : historyIndexRef.current;
+        const nextIndex = baseIndex + 1;
+        historyIndexRef.current = nextIndex;
+        const currentTab = activeTabRef.current;
+        const modalState: RehHistoryState = {
+          rehRole: 'modal',
+          rehTab: currentTab,
+          rehIndex: nextIndex,
+          rehInstId: inst.id,
+          rehExitGuard: true,
+        };
+        window.history.pushState(modalState, '', buildTabUrl(currentTab));
+        pendingModalBackRef.current = true;
+      }
+    } catch {
+      // ignore history errors
+    }
     setInstViews((prev) => {
       const next = { ...prev, [inst.id]: (prev[inst.id] || 0) + 1 };
       try {
@@ -805,6 +872,25 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  const handleCloseInstitution = useCallback(() => {
+    setSelectedInstitution(null);
+    if (pendingModalBackRef.current) {
+      pendingModalBackRef.current = false;
+      try {
+        const st = readRehHistoryState(window.history.state);
+        if (st?.rehRole === 'modal') {
+          ignoreNextPopRef.current = true;
+          window.history.back();
+          window.setTimeout(() => {
+            ignoreNextPopRef.current = false;
+          }, 400);
+        }
+      } catch {
+        ignoreNextPopRef.current = false;
+      }
+    }
   }, []);
   const [instFormState, setInstFormState] = useState<{
     open: boolean;
@@ -1058,13 +1144,14 @@ export default function App() {
   // Ref mirroring open UI layers so mobile hardware Back Button / popstate reads latest state
   const backStateRef = useRef({
     activeTab,
-    hasModal: false,
-    closeTopModal: () => {},
+    hasOverlay: false,
+    hasSelectedInst: false,
+    closeTopOverlay: () => {},
   });
   const ensureGuardRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    const closeTopModal = () => {
+    const closeTopOverlay = () => {
       if (showExitConfirm) {
         setShowExitConfirm(false);
         return;
@@ -1115,10 +1202,11 @@ export default function App() {
       }
       if (selectedInstitution) {
         setSelectedInstitution(null);
+        pendingModalBackRef.current = false;
         return;
       }
     };
-    const hasModal = Boolean(
+    const hasOverlay = Boolean(
       showExitConfirm ||
         showQuickFab ||
         showMoreMenu ||
@@ -1130,10 +1218,14 @@ export default function App() {
         showAdminPanel ||
         showPaymentModal ||
         showProfileModal ||
-        instFormState.open ||
-        selectedInstitution
+        instFormState.open
     );
-    backStateRef.current = { activeTab, hasModal, closeTopModal };
+    backStateRef.current = {
+      activeTab,
+      hasOverlay,
+      hasSelectedInst: Boolean(selectedInstitution),
+      closeTopOverlay,
+    };
   }, [
     activeTab,
     activeOffer,
@@ -1151,21 +1243,21 @@ export default function App() {
     showExitConfirm,
   ]);
 
-  // Mobile Back Button + Browser Popstate Step-by-Step History & Exit Confirmation Guard
+  // Mobile Back Button + Browser History Step-by-Step Navigation (Back & Forward) & Exit Guard
   useEffect(() => {
     if (typeof window === 'undefined') return;
     allowRealExitRef.current = false;
     let disposed = false;
 
-    const pushRole = (tab: AppTab, role: 'root' | 'guard' | 'tab', replace = false) => {
+    const writeState = (state: RehHistoryState, replace = false) => {
       try {
-        const nextUrl = buildTabUrl(tab);
-        const stateObj = { rehRole: role, rehTab: tab, rehExitGuard: role !== 'root', rehNav: role === 'tab' };
+        const nextUrl = buildTabUrl(state.rehTab);
         if (replace) {
-          window.history.replaceState(stateObj, '', nextUrl);
+          window.history.replaceState(state, '', nextUrl);
         } else {
-          window.history.pushState(stateObj, '', nextUrl);
+          window.history.pushState(state, '', nextUrl);
         }
+        historyIndexRef.current = state.rehIndex;
       } catch {
         // ignore history errors
       }
@@ -1173,35 +1265,64 @@ export default function App() {
 
     const ensureGuardArmed = () => {
       try {
-        const st = window.history.state as { rehRole?: string; rehExitGuard?: boolean; rehNav?: boolean } | null;
-        if (!st?.rehRole && !st?.rehExitGuard && !st?.rehNav) {
-          const tab = activeTabRef.current;
-          pushRole(tab, 'root', true);
-          pushRole(tab, 'guard', false);
-        } else if (st?.rehRole === 'root') {
-          pushRole(activeTabRef.current, 'guard', false);
+        const st = readRehHistoryState(window.history.state);
+        const urlTab = getInitialTabFromUrl();
+        if (!st) {
+          // Fresh entry: anchor Home root at index 0, then push active tab or guard at index 1
+          writeState({ rehRole: 'root', rehTab: 'directory', rehIndex: 0, rehExitGuard: false }, true);
+          writeState(
+            {
+              rehRole: urlTab === 'directory' ? 'guard' : 'tab',
+              rehTab: urlTab,
+              rehIndex: 1,
+              rehExitGuard: true,
+            },
+            false
+          );
+          return;
         }
+        // Browser refresh while a modal state was on top: replace with clean tab/guard state
+        if (st.rehRole === 'modal' && !backStateRef.current.hasSelectedInst) {
+          writeState(
+            {
+              rehRole: urlTab === 'directory' ? 'guard' : 'tab',
+              rehTab: urlTab,
+              rehIndex: Math.max(1, st.rehIndex),
+              rehExitGuard: true,
+            },
+            true
+          );
+          return;
+        }
+        if (st.rehRole === 'root') {
+          writeState(
+            {
+              rehRole: activeTabRef.current === 'directory' ? 'guard' : 'tab',
+              rehTab: activeTabRef.current,
+              rehIndex: 1,
+              rehExitGuard: true,
+            },
+            false
+          );
+          return;
+        }
+        historyIndexRef.current = st.rehIndex;
       } catch {
         // ignore history errors
       }
     };
     ensureGuardRef.current = ensureGuardArmed;
 
-    // Arm initial guard immediately
+    // Initialize or re-sync History Stack on mount / browser refresh / direct internal URL
     ensureGuardArmed();
 
-    // Re-arm on first real user gesture so Chrome Android Back Button Intervention never skips our guard
-    let gestureArmed = false;
+    // Only push a gesture-backed guard if currently sitting directly on root (no duplicate entries)
     const onFirstGesture = () => {
-      if (gestureArmed || disposed) return;
-      gestureArmed = true;
+      if (disposed) return;
       try {
-        const st = window.history.state as { rehRole?: string } | null;
-        if (st?.rehRole !== 'guard' && st?.rehRole !== 'tab') {
-          pushRole(activeTabRef.current, 'guard', false);
-        } else {
-          // Ensure at least one gesture-backed guard entry sits above root
-          pushRole(activeTabRef.current, 'guard', false);
+        const st = readRehHistoryState(window.history.state);
+        if (!st || st.rehRole === 'root') {
+          ensureGuardArmed();
         }
       } catch {
         // ignore
@@ -1214,74 +1335,168 @@ export default function App() {
     window.addEventListener('touchstart', onFirstGesture, true);
     window.addEventListener('keydown', onFirstGesture, true);
 
-    const handleBackAction = (source: 'popstate' | 'native', incomingStateTab?: AppTab | null) => {
-      const now = Date.now();
-      if (now - lastBackPressRef.current < 150) {
-        if (source === 'popstate') ensureGuardArmed();
+    const onPopState = (ev: PopStateEvent) => {
+      if (allowRealExitRef.current) return;
+
+      const incoming = readRehHistoryState(ev.state);
+      const prevIndex = historyIndexRef.current;
+
+      // Ignore the synthetic popstate triggered when user clicks X on Institution Detail Modal
+      if (ignoreNextPopRef.current) {
+        ignoreNextPopRef.current = false;
+        if (incoming) {
+          historyIndexRef.current = incoming.rehIndex;
+          if (incoming.rehTab !== activeTabRef.current) {
+            activeTabRef.current = incoming.rehTab;
+            setActiveTabState(incoming.rehTab);
+          }
+        }
         return;
       }
-      lastBackPressRef.current = now;
 
-      const state = backStateRef.current;
+      const ui = backStateRef.current;
 
-      // 1. Close top-most modal / sheet / drawer / exit popup first
-      if (state.hasModal) {
-        state.closeTopModal();
-        if (source === 'popstate') pushRole(state.activeTab, 'guard', false);
-        return;
-      }
-
-      // 2. Step back through internal tab history stack (e.g. Question Generator -> Notes -> Home)
-      if (tabHistoryRef.current.length > 0) {
-        const prevTab = tabHistoryRef.current.pop()!;
-        activeTabRef.current = prevTab;
-        setActiveTabState(prevTab);
-        if (source === 'popstate') {
-          ensureGuardArmed();
-        } else {
-          pushRole(prevTab, 'guard', true);
+      // 1. FORWARD navigation (strictly higher monotonic index)
+      if (incoming && incoming.rehIndex > prevIndex) {
+        historyIndexRef.current = incoming.rehIndex;
+        if (incoming.rehTab !== activeTabRef.current) {
+          activeTabRef.current = incoming.rehTab;
+          setActiveTabState(incoming.rehTab);
+        }
+        if (incoming.rehRole === 'modal' && incoming.rehInstId) {
+          const found = allManagedInstitutionsRef.current.find((i) => i.id === incoming.rehInstId);
+          if (found) {
+            setSelectedInstitution(found);
+            pendingModalBackRef.current = true;
+          }
+        } else if (ui.hasSelectedInst) {
+          setSelectedInstitution(null);
+          pendingModalBackRef.current = false;
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
-      // 3. Respect browser history entry if it points to another internal tab
-      if (source === 'popstate' && incomingStateTab && incomingStateTab !== state.activeTab) {
-        activeTabRef.current = incomingStateTab;
-        setActiveTabState(incomingStateTab);
-        ensureGuardArmed();
+      // 2. If a non-history overlay (menu, form, admin panel, exit dialog, etc.) is open, close it first
+      if (ui.hasOverlay) {
+        ui.closeTopOverlay();
+        const stayTab = activeTabRef.current;
+        const stayIndex = Math.max(1, prevIndex);
+        writeState(
+          {
+            rehRole: stayTab === 'directory' ? 'guard' : 'tab',
+            rehTab: stayTab,
+            rehIndex: stayIndex,
+            rehExitGuard: true,
+          },
+          false
+        );
+        return;
+      }
+
+      // 3. BACK out of Institution Detail Modal
+      if (ui.hasSelectedInst && incoming?.rehRole !== 'modal') {
+        setSelectedInstitution(null);
+        pendingModalBackRef.current = false;
+        if (incoming && incoming.rehRole !== 'root') {
+          historyIndexRef.current = incoming.rehIndex;
+          if (incoming.rehTab !== activeTabRef.current) {
+            activeTabRef.current = incoming.rehTab;
+            setActiveTabState(incoming.rehTab);
+          }
+          return;
+        }
+        // Re-arm guard if modal popped all the way to root
+        const stayTab = activeTabRef.current;
+        writeState(
+          {
+            rehRole: stayTab === 'directory' ? 'guard' : 'tab',
+            rehTab: stayTab,
+            rehIndex: 1,
+            rehExitGuard: true,
+          },
+          false
+        );
+        return;
+      }
+
+      // 4. BACK to a previous internal tab (exact History order)
+      if (incoming && incoming.rehRole === 'tab') {
+        historyIndexRef.current = incoming.rehIndex;
+        if (incoming.rehTab !== activeTabRef.current) {
+          activeTabRef.current = incoming.rehTab;
+          setActiveTabState(incoming.rehTab);
+        }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
-      // 4. Non-home tab with empty stack: return to Home before asking to exit
-      if (state.activeTab !== 'directory') {
+      // 5. BACK landed on the Home guard entry from a non-home tab
+      if (incoming && incoming.rehRole === 'guard') {
+        historyIndexRef.current = incoming.rehIndex;
+        if (activeTabRef.current !== incoming.rehTab) {
+          activeTabRef.current = incoming.rehTab;
+          setActiveTabState(incoming.rehTab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+        // Already on Home guard -> show Exit Confirmation Modal and keep guard armed
+        setShowExitConfirm(true);
+        writeState({ rehRole: 'guard', rehTab: 'directory', rehIndex: 1, rehExitGuard: true }, false);
+        return;
+      }
+
+      // 6. BACK landed on root (index 0) or external/null state
+      if (activeTabRef.current !== 'directory') {
         activeTabRef.current = 'directory';
         setActiveTabState('directory');
-        pushRole('directory', 'guard', false);
+        writeState({ rehRole: 'guard', rehTab: 'directory', rehIndex: 1, rehExitGuard: true }, false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
 
-      // 5. Home page: NEVER exit directly — show confirmation dialog and keep guard armed
+      // 7. Home page exit attempt: NEVER exit directly — show confirmation dialog and keep guard armed
       setShowExitConfirm(true);
-      if (source === 'popstate') {
-        pushRole('directory', 'guard', false);
-      }
-    };
-
-    const onPopState = (ev: PopStateEvent) => {
-      if (allowRealExitRef.current) return;
-      const rawTab = (ev.state as { rehTab?: string } | null)?.rehTab;
-      const stateTab = isValidAppTab(rawTab) ? rawTab : null;
-      handleBackAction('popstate', stateTab);
+      writeState({ rehRole: 'guard', rehTab: 'directory', rehIndex: 1, rehExitGuard: true }, false);
     };
     window.addEventListener('popstate', onPopState);
 
-    // WebView / Cordova legacy backbutton event support
+    // Unified native Back handler for Capacitor Android APK & Cordova / WebView
+    const handleNativeBack = () => {
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 160) return;
+      lastBackPressRef.current = now;
+
+      const ui = backStateRef.current;
+      if (ui.hasOverlay) {
+        ui.closeTopOverlay();
+        return;
+      }
+      if (ui.hasSelectedInst) {
+        if (pendingModalBackRef.current) {
+          window.history.back();
+        } else {
+          setSelectedInstitution(null);
+        }
+        return;
+      }
+      if (historyIndexRef.current > 1) {
+        window.history.back();
+        return;
+      }
+      if (activeTabRef.current !== 'directory') {
+        activeTabRef.current = 'directory';
+        setActiveTabState('directory');
+        writeState({ rehRole: 'guard', rehTab: 'directory', rehIndex: 1, rehExitGuard: true }, true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      setShowExitConfirm(true);
+    };
+
     const onWebViewBack = (ev: Event) => {
       ev.preventDefault?.();
-      handleBackAction('native', null);
+      handleNativeBack();
     };
     document.addEventListener('backbutton', onWebViewBack);
 
@@ -1318,7 +1533,7 @@ export default function App() {
       if (!capApp || typeof capApp.addListener !== 'function') return false;
       capAttached = true;
       try {
-        Promise.resolve(capApp.addListener('backButton', () => handleBackAction('native', null)))
+        Promise.resolve(capApp.addListener('backButton', handleNativeBack))
           .then((handle) => {
             if (disposed) {
               handle?.remove?.();
@@ -1350,7 +1565,6 @@ export default function App() {
 
     return () => {
       disposed = true;
-      allowRealExitRef.current = true;
       if (capRetryTimer !== null) window.clearInterval(capRetryTimer);
       window.removeEventListener('pointerdown', onFirstGesture, true);
       window.removeEventListener('touchstart', onFirstGesture, true);
@@ -1680,6 +1894,10 @@ export default function App() {
       allManagedInstitutions.filter((inst) => !inst.status || inst.status === 'approved'),
     [allManagedInstitutions]
   );
+
+  useEffect(() => {
+    allManagedInstitutionsRef.current = allManagedInstitutions;
+  }, [allManagedInstitutions]);
 
   const myInstitutions = useMemo(() => {
     if (!user) return [];
@@ -2226,20 +2444,29 @@ export default function App() {
         }
         return;
       }
-      // Omit immutable fields (ownerId, createdAt, createdByName) so updateDoc preserves
-      // exact server Timestamp & ownership values instead of overwriting them with cached JSON objects.
-      const payload = {
+      // Omit immutable fields (ownerId, createdAt, createdByName) and send only changed fields
+      // + updatedAt so untouched large images/batches are never needlessly rewritten.
+      const fullPayload = {
         ...clean,
         status: target.status || 'approved',
         isFeatured: Boolean(target.isFeatured),
+      };
+      const diffPayload: Record<string, unknown> = {
         updatedAt: serverTimestamp(),
       };
+      const targetRecord = target as unknown as Record<string, unknown>;
+      for (const [k, v] of Object.entries(fullPayload)) {
+        const prev = targetRecord[k];
+        if (JSON.stringify(prev) !== JSON.stringify(v)) {
+          diffPayload[k] = v;
+        }
+      }
       try {
-        await updateDocWithTokenRetry('institutions', target.id, payload);
+        await updateDocWithTokenRetry('institutions', target.id, diffPayload);
         setRemoteInstitutions((prev) =>
           prev.map((i) =>
             i.id === target.id
-              ? { ...i, ...clean, status: payload.status, isFeatured: payload.isFeatured }
+              ? { ...i, ...clean, status: fullPayload.status, isFeatured: fullPayload.isFeatured }
               : i
           )
         );
@@ -2247,13 +2474,13 @@ export default function App() {
           setSelectedInstitution({
             ...selectedInstitution,
             ...clean,
-            status: payload.status,
-            isFeatured: payload.isFeatured,
+            status: fullPayload.status,
+            isFeatured: fullPayload.isFeatured,
           });
         }
         showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
       } catch (err) {
-        // Inspect the live Firestore doc to surface exact validation/legacy-field cause (never leak secrets)
+        // Inspect the live Firestore doc & ID token claims to surface exact cause (never leak secrets/tokens)
         const allowedKeys = new Set([
           'name', 'category', 'listingType', 'area', 'address', 'phone', 'whatsapp', 'mapUrl',
           'courseFee', 'feeLabel', 'hourlyFee', 'hourlyNote',
@@ -2279,7 +2506,8 @@ export default function App() {
             // Auto-heal legacy extra fields by rewriting only allowed schema keys when ownerId & createdAt are valid
             if (extraKeys.length > 0 && hasValidCreatedAt && hasValidOwner) {
               await setDoc(doc(db, 'institutions', target.id), {
-                ...payload,
+                ...fullPayload,
+                updatedAt: serverTimestamp(),
                 ownerId: raw.ownerId,
                 createdAt: raw.createdAt,
                 ...(typeof raw.createdByName === 'string'
@@ -2289,7 +2517,7 @@ export default function App() {
               setRemoteInstitutions((prev) =>
                 prev.map((i) =>
                   i.id === target.id
-                    ? { ...i, ...clean, status: payload.status, isFeatured: payload.isFeatured }
+                    ? { ...i, ...clean, status: fullPayload.status, isFeatured: fullPayload.isFeatured }
                     : i
                 )
               );
@@ -2297,8 +2525,8 @@ export default function App() {
                 setSelectedInstitution({
                   ...selectedInstitution,
                   ...clean,
-                  status: payload.status,
-                  isFeatured: payload.isFeatured,
+                  status: fullPayload.status,
+                  isFeatured: fullPayload.isFeatured,
                 });
               }
               showToast('তথ্য সফলভাবে আপডেট হয়েছে!');
@@ -2308,27 +2536,63 @@ export default function App() {
             const reasons: string[] = [];
             const currentEmail = (auth.currentUser?.email || '').trim().toLowerCase();
             if (!auth.currentUser) reasons.push('লগইন নেই');
-            else if (!auth.currentUser.emailVerified) reasons.push('ইমেইল ভেরিফায়েড নয়');
-            else if (currentEmail !== ADMIN_EMAIL.toLowerCase()) {
-              reasons.push(`লগইন ইমেইল (${currentEmail}) সুপার এডমিন নয়`);
+            else {
+              if (!auth.currentUser.emailVerified) reasons.push('ইমেইল ভেরিফায়েড নয়');
+              if (currentEmail !== ADMIN_EMAIL.toLowerCase()) {
+                reasons.push(`লগইন ইমেইল সুপার এডমিন নয়`);
+              }
+              try {
+                const tokenRes = await auth.currentUser.getIdTokenResult();
+                if (tokenRes.claims.email_verified !== true) {
+                  reasons.push('ID টোকেনে email_verified নেই');
+                }
+                const claimEmail =
+                  typeof tokenRes.claims.email === 'string'
+                    ? tokenRes.claims.email.trim().toLowerCase()
+                    : '';
+                if (claimEmail !== ADMIN_EMAIL.toLowerCase()) {
+                  reasons.push('ID টোকেন ইমেইল সুপার এডমিনের সাথে মিলছে না');
+                }
+              } catch {
+                // ignore token inspection errors
+              }
             }
+            const isValidImg = (val: unknown, maxLen: number) =>
+              typeof val === 'string' &&
+              val.length <= maxLen &&
+              (val === '' ||
+                /^https?:\/\/[^\r\n]+$/i.test(val) ||
+                val.startsWith('data:image/jpeg;base64,') ||
+                val.startsWith('data:image/jpg;base64,') ||
+                val.startsWith('data:image/png;base64,') ||
+                val.startsWith('data:image/webp;base64,'));
             if (extraKeys.length > 0) reasons.push(`অতিরিক্ত ফিল্ড (${extraKeys.join(', ')})`);
             if (!hasValidCreatedAt) reasons.push('createdAt সঠিক Timestamp নয়');
             if (!hasValidOwner) reasons.push('ownerId অবৈধ');
-            if (payload.name.length < 2 || payload.name.length > 160) reasons.push('প্রতিষ্ঠানের নাম সীমার বাইরে');
-            if (payload.area.length < 2 || payload.area.length > 100) reasons.push('এলাকা সীমার বাইরে');
-            if (payload.address.length < 4 || payload.address.length > 300) reasons.push('ঠিকানা সীমার বাইরে');
-            if (payload.phone.length < 6 || payload.phone.length > 40) reasons.push('মোবাইল নম্বর সীমার বাইরে');
-            if (payload.headTeacher.length < 2 || payload.headTeacher.length > 120) reasons.push('শিক্ষকের নাম সীমার বাইরে');
-            if (payload.institutionPhoto.length > 220000) reasons.push('প্রতিষ্ঠানের ছবি বড়');
-            if (payload.headTeacherPhoto.length > 140000) reasons.push('শিক্ষকের ছবি বড়');
-            if (payload.mapUrl && !/^https?:\/\/[^\r\n]+$/i.test(payload.mapUrl)) {
+            if (fullPayload.name.length < 2 || fullPayload.name.length > 160) reasons.push('প্রতিষ্ঠানের নাম সীমার বাইরে');
+            if (!['coaching', 'tutor', 'school', 'college', 'madrasa', 'university', 'other'].includes(fullPayload.category)) reasons.push('ক্যাটাগরি অবৈধ');
+            if (!['institution', 'tutor'].includes(fullPayload.listingType)) reasons.push('listingType অবৈধ');
+            if (!['pending', 'approved', 'rejected'].includes(fullPayload.status)) reasons.push('status অবৈধ');
+            if (fullPayload.area.length < 2 || fullPayload.area.length > 100) reasons.push('এলাকা সীমার বাইরে');
+            if (fullPayload.address.length < 4 || fullPayload.address.length > 300) reasons.push('ঠিকানা সীমার বাইরে');
+            if (fullPayload.phone.length < 6 || fullPayload.phone.length > 40) reasons.push('মোবাইল নম্বর সীমার বাইরে');
+            if (fullPayload.whatsapp.length > 40) reasons.push('WhatsApp সীমার বাইরে');
+            if (fullPayload.headTeacher.length < 2 || fullPayload.headTeacher.length > 120) reasons.push('শিক্ষকের নাম সীমার বাইরে');
+            if (fullPayload.feeLabel.length > 80) reasons.push('feeLabel সীমার বাইরে');
+            if (fullPayload.hourlyNote.length > 120) reasons.push('hourlyNote সীমার বাইরে');
+            if (fullPayload.studyType.length > 120) reasons.push('studyType সীমার বাইরে');
+            if (fullPayload.batchSize.length > 60) reasons.push('batchSize সীমার বাইরে');
+            if (fullPayload.schedule.length > 120) reasons.push('schedule সীমার বাইরে');
+            if (fullPayload.description.length > 1200) reasons.push('বিস্তারিত বিবরণ সীমার বাইরে');
+            if (!isValidImg(fullPayload.institutionPhoto, 220000)) reasons.push('প্রতিষ্ঠানের ছবির ফরম্যাট বা সাইজ অবৈধ');
+            if (!isValidImg(fullPayload.headTeacherPhoto, 140000)) reasons.push('শিক্ষকের ছবির ফরম্যাট বা সাইজ অবৈধ');
+            if (fullPayload.mapUrl && !/^https?:\/\/[^\r\n]+$/i.test(fullPayload.mapUrl)) {
               reasons.push('ম্যাপ লিংক অবৈধ');
             }
-            if (payload.facilities.length > 16) reasons.push('সুযোগ-সুবিধা ১৬টির বেশি');
-            if (payload.subjects.length > 16) reasons.push('বিষয় ১৬টির বেশি');
-            if (payload.specialties.length > 16) reasons.push('বিশেষত্ব ১৬টির বেশি');
-            if (payload.batches.length > 20) reasons.push('ব্যাচ ২০টির বেশি');
+            if (fullPayload.facilities.length > 16) reasons.push('সুযোগ-সুবিধা ১৬টির বেশি');
+            if (fullPayload.subjects.length > 16) reasons.push('বিষয় ১৬টির বেশি');
+            if (fullPayload.specialties.length > 16) reasons.push('বিশেষত্ব ১৬টির বেশি');
+            if (fullPayload.batches.length > 20) reasons.push('ব্যাচ ২০টির বেশি');
             if (reasons.length > 0) {
               throw new Error(`INST_DIAG:সংরক্ষণ ব্যর্থ — কারণ: ${reasons.join(' · ')}`);
             }
@@ -4709,7 +4973,7 @@ export default function App() {
             )}
             user={user}
             isAdmin={isAdmin}
-            onClose={() => setSelectedInstitution(null)}
+            onClose={handleCloseInstitution}
             onToggleCompare={handleToggleCompare}
             onAddReview={handleAddReview}
             onDeleteReview={handleDeleteReview}
@@ -4992,13 +5256,25 @@ export default function App() {
                     capApp.exitApp();
                     return;
                   }
+                  const cordovaNav = navigator as Navigator & {
+                    app?: { exitApp?: () => void };
+                    standalone?: boolean;
+                  };
+                  if (typeof cordovaNav.app?.exitApp === 'function') {
+                    cordovaNav.app.exitApp();
+                    return;
+                  }
+                  const isStandalonePwa = Boolean(
+                    window.matchMedia?.('(display-mode: standalone)').matches ||
+                      cordovaNav.standalone === true
+                  );
                   allowRealExitRef.current = true;
                   try {
-                    if (window.history.length > 2) {
-                      window.history.go(-2);
-                    } else {
-                      window.history.back();
+                    if (isStandalonePwa) {
+                      window.close();
                     }
+                    const stepsBack = Math.max(1, historyIndexRef.current + 1);
+                    window.history.go(-stepsBack);
                   } catch {
                     allowRealExitRef.current = false;
                   }
@@ -5006,17 +5282,25 @@ export default function App() {
                     if (document.visibilityState === 'visible') {
                       allowRealExitRef.current = false;
                       try {
-                        window.history.pushState(
-                          { rehRole: 'guard', rehTab: 'directory', rehExitGuard: true },
+                        const guardState: RehHistoryState = {
+                          rehRole: 'guard',
+                          rehTab: 'directory',
+                          rehIndex: 1,
+                          rehExitGuard: true,
+                        };
+                        window.history.replaceState(
+                          { rehRole: 'root', rehTab: 'directory', rehIndex: 0, rehExitGuard: false },
                           '',
                           buildTabUrl('directory')
                         );
+                        window.history.pushState(guardState, '', buildTabUrl('directory'));
+                        historyIndexRef.current = 1;
                       } catch {
                         // ignore
                       }
                       showToast('ট্যাবটি বন্ধ করতে ব্রাউজারের ক্লোজ বাটন ব্যবহার করুন।');
                     }
-                  }, 320);
+                  }, 350);
                 }}
                 className="min-h-[44px] px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold"
               >

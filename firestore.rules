@@ -20,7 +20,9 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'rajeduhub3821@gmail.com' ||
+        ('email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'rajeduhub3821@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -38,28 +40,24 @@ service cloud.firestore {
         data[field] is list &&
         data[field].size() <= maxItems &&
         (
-          data[field].size() == 0 || (
-            data[field][0] is string &&
-            data[field][0].size() <= 100 &&
-            data[field][data[field].size() - 1] is string &&
-            data[field][data[field].size() - 1].size() <= 100
-          )
+          data[field].size() == 0 ||
+          (data[field][0] is string && data[field][0].size() <= 100)
         )
       );
     }
     function isSafeUrl(url) {
-      return url == '' || url.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$');
+      return url == '' || (url.size() <= 2048 && url.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$'));
     }
     function isSafeImage(val, maxLen) {
       return val is string && val.size() <= maxLen && (
         val == '' ||
-        val.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$') ||
         (val.size() > 23 && (
           val[0:23] == 'data:image/jpeg;base64,' ||
           val[0:23] == 'data:image/webp;base64,' ||
           val[0:22] == 'data:image/png;base64,' ||
           val[0:22] == 'data:image/jpg;base64,'
-        ))
+        )) ||
+        (val.size() <= 2048 && val.matches('^[hH][tT][tT][pP][sS]?://[^\\r\\n]+$'))
       );
     }
 
