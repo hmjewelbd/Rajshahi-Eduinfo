@@ -800,6 +800,17 @@ export const EXAM_MEDIUM_LABELS: Record<ExamMedium, string> = {
   en: 'ইংরেজি মাধ্যম',
 };
 
+export const DEFAULT_LIVE_EXAM_TITLE = 'দৈনিক অনলাইন মেধা যাচাই পরীক্ষা';
+
+export function normalizeExamTitle(raw?: string): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return DEFAULT_LIVE_EXAM_TITLE;
+  if (/সাপ্তাহিক\s+অনলাইন\s+মেধা\s+যাচাই/.test(trimmed)) {
+    return trimmed.replace(/সাপ্তাহিক(\s+অনলাইন\s+মেধা\s+যাচাই)/g, 'দৈনিক$1');
+  }
+  return trimmed;
+}
+
 export interface LiveExamConfig {
   id: string;
   title: string;

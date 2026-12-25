@@ -18,8 +18,10 @@ import {
   BookmarkCheck,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Crown,
   Download,
@@ -61,8 +63,10 @@ import {
 import {
   APP_BRAND_NAME,
   CLASS_LEVELS,
+  DEFAULT_LIVE_EXAM_TITLE,
   EXAM_DIFFICULTY_LABELS,
   EXAM_MEDIUM_LABELS,
+  normalizeExamTitle,
   toBengaliDigits,
   type ExamDifficulty,
   type ExamMedium,
@@ -134,7 +138,7 @@ export function buildDefaultLiveExamConfig(): LiveExamConfig {
   const resultTime = '22:15';
   return {
     id: 'new',
-    title: 'দৈনিক অনলাইন মেধা যাচাই পরীক্ষা',
+    title: DEFAULT_LIVE_EXAM_TITLE,
     classLevel: '৯ম-১০ম (SSC)',
     subject: 'গণিত ও সাধারণ বিজ্ঞান',
     topic: '',
@@ -197,6 +201,22 @@ function formatDhakaDateBn(dateIso: string): string {
     }).format(d);
   } catch {
     return dateIso;
+  }
+}
+
+function formatDhakaDateTimeBn(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—';
+  try {
+    return new Intl.DateTimeFormat('bn-BD', {
+      timeZone: 'Asia/Dhaka',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    return '—';
   }
 }
 
@@ -273,23 +293,50 @@ export function DailyQuizModal({
       if (!ex?.id || seen.has(ex.id)) continue;
       if (!isAdmin && ex.isHidden) continue;
       seen.add(ex.id);
-      combined.push(ex);
+      combined.push({ ...ex, title: normalizeExamTitle(ex.title) });
     }
     return combined.sort(
       (a, b) =>
-        (b.startAtMs || 0) - (a.startAtMs || 0) ||
-        String(b.examDate || '').localeCompare(String(a.examDate || ''))
+        String(b.examDate || '').localeCompare(String(a.examDate || '')) ||
+        (b.startAtMs || 0) - (a.startAtMs || 0)
     );
   }, [allExams, liveExam, isAdmin]);
 
+  const archiveExamsByClass = useMemo(() => {
+    const map = new Map<string, LiveExamConfig[]>();
+    for (const ex of archiveExams) {
+      const cls = (ex.classLevel || 'অন্যান্য শ্রেণি').trim();
+      const group = map.get(cls) || [];
+      group.push(ex);
+      map.set(cls, group);
+    }
+    const entries = Array.from(map.entries()).map(([classLevel, exams]) => ({
+      classLevel,
+      exams: exams.sort(
+        (a, b) =>
+          String(b.examDate || '').localeCompare(String(a.examDate || '')) ||
+          (b.startAtMs || 0) - (a.startAtMs || 0)
+      ),
+    }));
+    const order = CLASS_LEVELS as readonly string[];
+    return entries.sort((a, b) => {
+      const idxA = order.indexOf(a.classLevel);
+      const idxB = order.indexOf(b.classLevel);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.classLevel.localeCompare(b.classLevel, 'bn');
+    });
+  }, [archiveExams]);
+
   const activeExam: LiveExamConfig = useMemo(() => {
     const visible = archiveExams.filter((e) => !e.isHidden);
-    return (
+    const picked =
       visible.find((e) => e.isEnabled) ||
       visible[0] ||
       liveExam ||
-      buildDefaultLiveExamConfig()
-    );
+      buildDefaultLiveExamConfig();
+    return { ...picked, title: normalizeExamTitle(picked.title) };
   }, [archiveExams, liveExam]);
 
   const examCycleKey = useMemo(() => normalizeExamCycleKey(activeExam), [activeExam]);
@@ -492,7 +539,7 @@ export function DailyQuizModal({
 
   useEffect(() => {
     if (!adminDirty && liveExam) {
-      setAdminDraft(liveExam);
+      setAdminDraft({ ...liveExam, title: normalizeExamTitle(liveExam.title) });
     }
   }, [liveExam, adminDirty]);
 
@@ -1734,129 +1781,193 @@ export function DailyQuizModal({
           {/* ======================= TAB 3: PUBLIC RESULT SHEET + PDF ======================= */}
           {activeTab === 'results' && (
             <div className="space-y-4">
-              {/* Exam Archive & Independent Results Selector Header */}
-              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/70 dark:bg-teal-950/25 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-teal-700 dark:text-teal-300" />
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                      পরীক্ষার আর্কাইভ ও স্বতন্ত্র ফলাফল
-                    </h4>
-                  </div>
+              {/* Action Strip: Refresh + 1-Click PDF Download + HTML Download + Single Yellow রেজাল্ট আর্কাইভ Button */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadPublicResults()}
+                  className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  রিফ্রেশ
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={downloadingPdf || !isTargetResultReleased}
+                    onClick={() => void handleDownloadResultPdf()}
+                    className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    {downloadingPdf ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileDown className="w-3.5 h-3.5" />
+                    )}
+                    {downloadingPdf ? 'PDF তৈরি হচ্ছে...' : 'PDF ডাউনলোড'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isTargetResultReleased}
+                    onClick={() => void handleDownloadOfflineResultHtml()}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    HTML ডাউনলোড
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowArchiveList((v) => !v)}
-                    className="min-h-[34px] px-3 rounded-xl bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    aria-expanded={showArchiveList}
+                    className={`min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition ${
+                      showArchiveList ? 'ring-2 ring-amber-700/40' : ''
+                    }`}
                   >
-                    <span>{showArchiveList ? 'আর্কাইভ তালিকা লুকান ▲' : 'আর্কাইভ তালিকা দেখুন ▼'}</span>
+                    <Trophy className="w-3.5 h-3.5" />
+                    রেজাল্ট আর্কাইভ
+                    {showArchiveList ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  নির্বাচিত পরীক্ষা: <strong className="text-teal-800 dark:text-teal-200">{targetExam.title}</strong> ({formatDhakaDateBn(targetExam.examDate)} · {targetExam.classLevel} · {targetExam.subject})
-                </p>
+              </div>
 
-                {showArchiveList && (
-                  <div className="space-y-2 pt-2 border-t border-teal-200/60 dark:border-teal-800/40">
-                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      যেকোনো পূর্ববর্তী বা বর্তমান পরীক্ষার ফলাফল আলাদাভাবে দেখতে নিচের তালিকা থেকে সিলেক্ট করুন (মোট {toBengaliDigits(archiveExams.length)}টি পরীক্ষা):
+              {/* Class-wise Chronological Result Archive Panel (toggled ONLY by the yellow button) */}
+              {showArchiveList && (
+                <div className="rounded-2xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-900 dark:text-amber-100">
+                      ক্লাসভিত্তিক পরীক্ষার আর্কাইভ — তারিখের ক্রম অনুসারে (মোট {toBengaliDigits(archiveExams.length)}টি পরীক্ষা)
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                      {archiveExams.map((ex) => {
-                        const isSelected = targetExam.id === ex.id;
-                        const isConfirmingDel = confirmDeleteExamId === ex.id;
-                        const released = ex.resultPublished || (ex.isEnabled && nowMs >= ex.resultAtMs);
-                        return (
-                          <div
-                            key={ex.id}
-                            className={`rounded-xl border p-3 text-left text-xs space-y-2 transition-all ${
-                              isSelected
-                                ? 'border-teal-700 bg-teal-100/80 dark:bg-teal-900/60 ring-1 ring-teal-600'
-                                : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#0E1715] hover:border-teal-500'
-                            } ${ex.isHidden ? 'opacity-75 border-dashed border-amber-400' : ''}`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedResultExamId(ex.id);
-                                setShowArchiveList(false);
-                                setShowAnswerKeyInResults(false);
-                              }}
-                              className="w-full text-left space-y-1"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="font-bold text-slate-900 dark:text-white leading-snug">
-                                  {ex.title}
-                                </p>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
-                                    ex.isHidden
-                                      ? 'bg-amber-200 text-amber-950'
-                                      : released
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200'
-                                      : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {ex.isHidden ? 'হাইড করা' : released ? 'প্রকাশিত' : 'আসন্ন'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                                {ex.classLevel} · {ex.subject} · {formatDhakaDateBn(ex.examDate)}
-                              </p>
-                            </button>
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                      যেকোনো পরীক্ষায় ট্যাপ করলে ফলাফল ও PDF ডাউনলোড বাটন খুলবে
+                    </span>
+                  </div>
 
-                            {isAdmin && (onToggleHideExam || onDeleteExam) && (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-[#1E2E2B]">
-                                {onToggleHideExam && (
+                  {archiveExamsByClass.length === 0 ? (
+                    <p className="text-xs text-slate-600 dark:text-slate-400 py-2">
+                      এখনো কোনো পরীক্ষার রেকর্ড আর্কাইভে পাওয়া যায়নি।
+                    </p>
+                  ) : (
+                    <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                      {archiveExamsByClass.map((group) => (
+                        <div key={group.classLevel} className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 border-b border-amber-300/60 dark:border-amber-800/50 pb-1">
+                            <h5 className="text-xs font-extrabold text-teal-800 dark:text-teal-300">
+                              {group.classLevel}
+                            </h5>
+                            <span className="text-[10.5px] font-semibold text-slate-600 dark:text-slate-400">
+                              {toBengaliDigits(group.exams.length)}টি পরীক্ষা
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {group.exams.map((ex) => {
+                              const isSelected = targetExam.id === ex.id;
+                              const isConfirmingDel = confirmDeleteExamId === ex.id;
+                              const released =
+                                ex.resultPublished || (ex.isEnabled && nowMs >= ex.resultAtMs);
+                              return (
+                                <div
+                                  key={ex.id}
+                                  className={`rounded-xl border p-3 text-left text-xs space-y-2 transition-all ${
+                                    isSelected
+                                      ? 'border-teal-700 bg-teal-50 dark:bg-teal-900/50 ring-1 ring-teal-600'
+                                      : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#0E1715] hover:border-teal-500'
+                                  } ${ex.isHidden ? 'opacity-75 border-dashed border-amber-400' : ''}`}
+                                >
                                   <button
                                     type="button"
-                                    onClick={() => void onToggleHideExam(ex.id, !ex.isHidden)}
-                                    className="px-2 py-1 rounded-lg border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold inline-flex items-center gap-1"
+                                    onClick={() => {
+                                      setSelectedResultExamId(ex.id);
+                                      setShowArchiveList(false);
+                                      setShowAnswerKeyInResults(false);
+                                    }}
+                                    className="w-full text-left space-y-1"
                                   >
-                                    {ex.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                                    {ex.isHidden ? 'দৃশ্যমান করুন' : 'হাইড'}
+                                    <div className="flex items-start justify-between gap-2">
+                                      <p className="font-bold text-slate-900 dark:text-white leading-snug">
+                                        {ex.title}
+                                      </p>
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                          ex.isHidden
+                                            ? 'bg-amber-200 text-amber-950'
+                                            : released
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200'
+                                            : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        {ex.isHidden ? 'হাইড করা' : released ? 'প্রকাশিত' : 'আসন্ন'}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                                      তারিখ: {formatDhakaDateBn(ex.examDate)}
+                                    </p>
+                                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                      বিষয়: {ex.subject} · মোট মার্ক: {toBengaliDigits(ex.totalMarks)}
+                                    </p>
                                   </button>
-                                )}
-                                {onDeleteExam && (
-                                  isConfirmingDel ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          setConfirmDeleteExamId(null);
-                                          await onDeleteExam(ex.id);
-                                        }}
-                                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-bold"
-                                      >
-                                        নিশ্চিত মুছুন
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteExamId(null)}
-                                        className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-[10.5px] font-semibold"
-                                      >
-                                        বাতিল
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteExamId(ex.id)}
-                                      className="px-2 py-1 rounded-lg border border-rose-300 dark:border-rose-800/70 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold inline-flex items-center gap-1"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      ডিলিট
-                                    </button>
-                                  )
-                                )}
-                              </div>
-                            )}
+
+                                  {isAdmin && (onToggleHideExam || onDeleteExam) && (
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-[#1E2E2B]">
+                                      {onToggleHideExam && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void onToggleHideExam(ex.id, !ex.isHidden)}
+                                          className="px-2 py-1 rounded-lg border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold inline-flex items-center gap-1"
+                                        >
+                                          {ex.isHidden ? (
+                                            <Eye className="w-3 h-3" />
+                                          ) : (
+                                            <EyeOff className="w-3 h-3" />
+                                          )}
+                                          {ex.isHidden ? 'দৃশ্যমান করুন' : 'হাইড'}
+                                        </button>
+                                      )}
+                                      {onDeleteExam &&
+                                        (isConfirmingDel ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                setConfirmDeleteExamId(null);
+                                                await onDeleteExam(ex.id);
+                                              }}
+                                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-bold"
+                                            >
+                                              নিশ্চিত মুছুন
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmDeleteExamId(null)}
+                                              className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-[10.5px] font-semibold"
+                                            >
+                                              বাতিল
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteExamId(ex.id)}
+                                            className="px-2 py-1 rounded-lg border border-rose-300 dark:border-rose-800/70 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold inline-flex items-center gap-1"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                            ডিলিট
+                                          </button>
+                                        ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
               {!isTargetResultReleased ? (
                 <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 p-6 text-center space-y-3">
@@ -1896,48 +2007,6 @@ export function DailyQuizModal({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {/* Action Strip: 1-Click PDF Download + HTML Download + রেজাল্ট আর্কাইভ Button */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void loadPublicResults()}
-                      className="min-h-[38px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      রিফ্রেশ
-                    </button>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={downloadingPdf}
-                        onClick={() => void handleDownloadResultPdf()}
-                        className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                      >
-                        {downloadingPdf ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <FileDown className="w-3.5 h-3.5" />
-                        )}
-                        {downloadingPdf ? 'PDF তৈরি হচ্ছে...' : 'PDF ডাউনলোড'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadOfflineResultHtml()}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        HTML ডাউনলোড
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowArchiveList((v) => !v)}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Trophy className="w-3.5 h-3.5" />
-                        রেজাল্ট আর্কাইভ
-                      </button>
-                    </div>
-                  </div>
 
                   {/* Merit List Sheet */}
                   <div className="rounded-2xl border border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0E1715] p-4 sm:p-5 space-y-4">
@@ -2865,11 +2934,11 @@ export function DailyQuizModal({
                         value={adminSubExamId}
                         onChange={(e) => setAdminSubExamId(e.target.value)}
                         aria-label="পরীক্ষা নির্বাচন"
-                        className="min-h-[34px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-2.5 text-xs font-semibold max-w-[210px]"
+                        className="min-h-[34px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-2.5 text-xs font-semibold max-w-[260px]"
                       >
                         {archiveExams.map((ex) => (
                           <option key={ex.id} value={ex.id}>
-                            {ex.examDate} · {ex.subject}
+                            {formatDhakaDateBn(ex.examDate)} · {ex.classLevel} · {ex.subject}
                           </option>
                         ))}
                       </select>
@@ -2900,23 +2969,31 @@ export function DailyQuizModal({
                 ) : (
                   <div className="overflow-x-auto max-h-72">
                     <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 mb-2">
+                      {(() => {
+                        const sel = archiveExams.find((e) => e.id === adminSubExamId);
+                        return sel ? `পরীক্ষার তারিখ: ${formatDhakaDateBn(sel.examDate)} · ` : '';
+                      })()}
                       মোট অংশগ্রহণকারী: {toBengaliDigits(adminSubmissions.length)} জন
                     </p>
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-200/70 dark:bg-[#192825] text-left">
                           <th className="p-2">#</th>
-                          <th className="p-2">নাম</th>
-                          <th className="p-2">মোবাইল নং</th>
-                          <th className="p-2">শ্রেণি</th>
-                          <th className="p-2 text-right">নম্বর</th>
-                          <th className="p-2 text-right">সময়</th>
+                          <th className="p-2 whitespace-nowrap">তারিখ ও সময়</th>
+                          <th className="p-2 whitespace-nowrap">নাম</th>
+                          <th className="p-2 whitespace-nowrap">মোবাইল নং</th>
+                          <th className="p-2 whitespace-nowrap">শ্রেণি</th>
+                          <th className="p-2 text-right whitespace-nowrap">নম্বর</th>
+                          <th className="p-2 text-right whitespace-nowrap">ব্যয়িত সময়</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 dark:divide-[#1E2E2B]">
                         {adminSubmissions.map((sub, i) => (
                           <tr key={sub.id}>
                             <td className="p-2 tabular-nums">{toBengaliDigits(i + 1)}</td>
+                            <td className="p-2 whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-300">
+                              {sub.submittedAtMs ? formatDhakaDateTimeBn(sub.submittedAtMs) : '—'}
+                            </td>
                             <td className="p-2 font-semibold whitespace-nowrap">{sub.studentName}</td>
                             <td className="p-2 tabular-nums whitespace-nowrap">
                               <a

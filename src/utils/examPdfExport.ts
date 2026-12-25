@@ -2,6 +2,7 @@ import {
   APP_BRAND_NAME,
   EXAM_DIFFICULTY_LABELS,
   EXAM_MEDIUM_LABELS,
+  normalizeExamTitle,
   toBengaliDigits,
   type LiveExamConfig,
   type LiveExamPublicResult,
@@ -68,7 +69,8 @@ export function buildPrintableExamResultHtml(params: {
   const topScore =
     totalParticipants > 0 ? Math.max(...results.map((r) => Number(r.score) || 0)) : 0;
 
-  const docTitle = `${exam.title} - ${exam.examDate || 'result'} - ফলাফল`;
+  const normalizedTitle = normalizeExamTitle(exam.title);
+  const docTitle = `${normalizedTitle} - ${exam.examDate || 'result'} - ফলাফল`;
 
   const rowsHtml =
     results.length === 0
@@ -333,7 +335,7 @@ export function buildPrintableExamResultHtml(params: {
   <div class="page-content">
     <header class="report-header">
       <p class="brand-kicker">${escapeHtml(APP_BRAND_NAME)} · চূড়ান্ত ফলাফল ও মেধা তালিকা</p>
-      <h1 class="exam-title">${escapeHtml(exam.title)}</h1>
+      <h1 class="exam-title">${escapeHtml(normalizedTitle)}</h1>
       <p class="exam-meta">
         শ্রেণি: ${escapeHtml(exam.classLevel)} · বিষয়: ${escapeHtml(exam.subject)} · মাধ্যম: ${escapeHtml(mediumLabel)} · মান: ${escapeHtml(diffLabel)} · তারিখ: ${escapeHtml(dateLabelBn)} · মোট মার্ক: ${toBengaliDigits(exam.totalMarks)}
       </p>
@@ -378,7 +380,12 @@ export async function downloadExamResultsPdf(params: {
   dateLabelBn: string;
   myReceipt?: PdfExamSummary | null;
 }): Promise<'printed' | 'downloaded' | 'shared'> {
-  const { exam, results, dateLabelBn, myReceipt } = params;
+  const normalizedExam: LiveExamConfig = {
+    ...params.exam,
+    title: normalizeExamTitle(params.exam.title),
+  };
+  const { results, dateLabelBn, myReceipt } = params;
+  const exam = normalizedExam;
   const logoSrc = await resolveLogoUrl();
   const html = buildPrintableExamResultHtml({
     exam,
@@ -462,10 +469,14 @@ export async function downloadExamResultsHtml(params: {
   dateLabelBn: string;
   myReceipt?: PdfExamSummary | null;
 }): Promise<'shared' | 'downloaded'> {
+  const normalizedExam: LiveExamConfig = {
+    ...params.exam,
+    title: normalizeExamTitle(params.exam.title),
+  };
   const logoSrc = await resolveLogoUrl();
-  const html = buildPrintableExamResultHtml({ ...params, logoSrc });
+  const html = buildPrintableExamResultHtml({ ...params, exam: normalizedExam, logoSrc });
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const dateSlug = (params.exam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
-  const idSlug = (params.exam.id || 'result').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
-  return saveBlobFile(blob, `result-${dateSlug}-${idSlug}.html`, `${params.exam.title} ফলাফল`);
+  const dateSlug = (normalizedExam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
+  const idSlug = (normalizedExam.id || 'result').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return saveBlobFile(blob, `result-${dateSlug}-${idSlug}.html`, `${normalizedExam.title} ফলাফল`);
 }

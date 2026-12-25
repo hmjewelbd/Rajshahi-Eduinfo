@@ -79,6 +79,7 @@ import {
   getMenuLabel,
   getMergedAreas,
   normalizeCustomAreas,
+  normalizeExamTitle,
   normalizeLocationSpelling,
   normalizeSiteSettings,
   RAJSHAHI_AREAS,
@@ -1913,12 +1914,34 @@ export default function App() {
 
   // Real-time Online Class-wise Live Exam config listener (public read, sorted newest first)
   const [allExams, setAllExams] = useState<LiveExamConfig[]>([]);
+  const migratedExamTitlesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const unsub = onSnapshot(
       collection(db, 'liveExams'),
       (snap) => {
         const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamConfig, 'id'>) }))
+          .map((d) => {
+            const raw = d.data() as Omit<LiveExamConfig, 'id'>;
+            const rawTitle = String(raw.title || '');
+            const fixedTitle = normalizeExamTitle(rawTitle);
+            if (
+              isAdmin &&
+              user &&
+              rawTitle &&
+              fixedTitle !== rawTitle &&
+              !migratedExamTitlesRef.current.has(d.id)
+            ) {
+              migratedExamTitlesRef.current.add(d.id);
+              void updateDoc(doc(db, 'liveExams', d.id), {
+                title: fixedTitle.slice(0, 180),
+                updatedBy: user.uid,
+                updatedAt: serverTimestamp(),
+              }).catch(() => {
+                // Non-blocking legacy title migration
+              });
+            }
+            return { id: d.id, ...raw, title: fixedTitle };
+          })
           .sort(
             (a, b) =>
               (b.startAtMs || 0) - (a.startAtMs || 0) ||
@@ -1939,7 +1962,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, []);
+  }, [isAdmin, user]);
 
   async function handleToggleHideExam(examId: string, nextHidden: boolean) {
     if (!isAdmin || !user) return;
@@ -2878,8 +2901,9 @@ export default function App() {
           ? config.difficulty
           : 'very_hard';
       const medium: LiveExamConfig['medium'] = config.medium === 'en' ? 'en' : 'bn';
+      const normalizedTitle = normalizeExamTitle(config.title).slice(0, 180);
       const payload: Record<string, unknown> = {
-        title: config.title.trim().slice(0, 180),
+        title: normalizedTitle,
         classLevel: config.classLevel.trim().slice(0, 80),
         subject: config.subject.trim().slice(0, 100),
         medium,
@@ -2910,6 +2934,7 @@ export default function App() {
       const savedConfig: LiveExamConfig = {
         ...config,
         id: safeExamId,
+        title: normalizedTitle,
         medium,
         difficulty,
         isHidden: Boolean(config.isHidden),
