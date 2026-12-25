@@ -185,7 +185,6 @@ export function ImageCropModal({
       className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
-      onClick={onCancel}
     >
       <div
         className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#243734] overflow-hidden shadow-2xl"

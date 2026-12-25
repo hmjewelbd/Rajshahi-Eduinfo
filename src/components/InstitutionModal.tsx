@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -45,6 +45,8 @@ interface Props {
   onRequireLogin: () => void;
 }
 
+const institutionReviewDrafts = new Map<string, { rating: number; comment: string }>();
+
 export function InstitutionModal({
   institution,
   reviews,
@@ -61,11 +63,19 @@ export function InstitutionModal({
   onRequestEdit,
   onPromoteSample,
 }: Props) {
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
+  const [rating, setRating] = useState(() => institutionReviewDrafts.get(institution.id)?.rating ?? 5);
+  const [comment, setComment] = useState(() => institutionReviewDrafts.get(institution.id)?.comment ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (comment.trim().length > 0 || rating !== 5) {
+      institutionReviewDrafts.set(institution.id, { rating, comment });
+    } else {
+      institutionReviewDrafts.delete(institution.id);
+    }
+  }, [institution.id, rating, comment]);
 
   const avgRating =
     reviews.length > 0
@@ -91,6 +101,7 @@ export function InstitutionModal({
     setSubmitting(true);
     try {
       await onAddReview(institution.id, rating, clean);
+      institutionReviewDrafts.delete(institution.id);
       setComment('');
       setRating(5);
     } catch {
@@ -106,7 +117,6 @@ export function InstitutionModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="institution-modal-title"
-      onClick={onClose}
     >
       <div
         className="animate-sheet-up relative w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-900 dark:text-slate-100"

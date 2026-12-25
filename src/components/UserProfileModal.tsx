@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
 import {
   BookOpen,
@@ -108,6 +108,18 @@ function formatDateBn(ms: number): string {
   }
 }
 
+interface SavedProfileDraft {
+  editing: boolean;
+  displayName: string;
+  photoUrl: string;
+  roleLabel: string;
+  area: string;
+  phone: string;
+  bio: string;
+}
+
+const profileEditDraftCache = new Map<string, SavedProfileDraft>();
+
 export function UserProfileModal({
   user,
   isAdmin,
@@ -136,18 +148,33 @@ export function UserProfileModal({
   const [verifMsg, setVerifMsg] = useState('');
   const [verifBusy, setVerifBusy] = useState(false);
 
-  const [editing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState(effectiveName);
-  const [draftPhoto, setDraftPhoto] = useState(effectivePhoto);
-  const [draftRole, setDraftRole] = useState(userProfile?.roleLabel || '');
-  const [draftArea, setDraftArea] = useState(userProfile?.area || '');
-  const [draftPhone, setDraftPhone] = useState(userProfile?.phone || '');
-  const [draftBio, setDraftBio] = useState(userProfile?.bio || '');
+  const savedDraft = profileEditDraftCache.get(user.uid);
+  const [editing, setEditing] = useState(Boolean(savedDraft?.editing));
+  const [draftName, setDraftName] = useState(savedDraft?.displayName ?? effectiveName);
+  const [draftPhoto, setDraftPhoto] = useState(savedDraft?.photoUrl ?? effectivePhoto);
+  const [draftRole, setDraftRole] = useState(savedDraft?.roleLabel ?? (userProfile?.roleLabel || ''));
+  const [draftArea, setDraftArea] = useState(savedDraft?.area ?? (userProfile?.area || ''));
+  const [draftPhone, setDraftPhone] = useState(savedDraft?.phone ?? (userProfile?.phone || ''));
+  const [draftBio, setDraftBio] = useState(savedDraft?.bio ?? (userProfile?.bio || ''));
   const [photoBusy, setPhotoBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [profileErr, setProfileErr] = useState('');
   const [profileOk, setProfileOk] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (editing) {
+      profileEditDraftCache.set(user.uid, {
+        editing: true,
+        displayName: draftName,
+        photoUrl: draftPhoto,
+        roleLabel: draftRole,
+        area: draftArea,
+        phone: draftPhone,
+        bio: draftBio,
+      });
+    }
+  }, [user.uid, editing, draftName, draftPhoto, draftRole, draftArea, draftPhone, draftBio]);
 
   const isProActive =
     subscription?.status === 'active' &&
@@ -169,12 +196,22 @@ export function UserProfileModal({
   const canEditNow = isAdmin || (user.emailVerified && !quotaExhausted && !inCooldown);
 
   function openEditForm() {
-    setDraftName(effectiveName);
-    setDraftPhoto(effectivePhoto);
-    setDraftRole(userProfile?.roleLabel || '');
-    setDraftArea(userProfile?.area || '');
-    setDraftPhone(userProfile?.phone || '');
-    setDraftBio(userProfile?.bio || '');
+    const cached = profileEditDraftCache.get(user.uid);
+    if (cached) {
+      setDraftName(cached.displayName);
+      setDraftPhoto(cached.photoUrl);
+      setDraftRole(cached.roleLabel);
+      setDraftArea(cached.area);
+      setDraftPhone(cached.phone);
+      setDraftBio(cached.bio);
+    } else {
+      setDraftName(effectiveName);
+      setDraftPhoto(effectivePhoto);
+      setDraftRole(userProfile?.roleLabel || '');
+      setDraftArea(userProfile?.area || '');
+      setDraftPhone(userProfile?.phone || '');
+      setDraftBio(userProfile?.bio || '');
+    }
     setProfileErr('');
     setProfileOk('');
     setEditing(true);
@@ -221,6 +258,7 @@ export function UserProfileModal({
         phone: draftPhone.trim().slice(0, 24),
         bio: draftBio.trim().slice(0, 200),
       });
+      profileEditDraftCache.delete(user.uid);
       setEditing(false);
       setProfileOk('আপনার প্রোফাইল তথ্য সফলভাবে আপডেট হয়েছে!');
     } catch (err) {
@@ -654,7 +692,10 @@ export function UserProfileModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditing(false)}
+                  onClick={() => {
+                    profileEditDraftCache.delete(user.uid);
+                    setEditing(false);
+                  }}
                   className="min-h-[40px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
                 >
                   বাতিল

@@ -31,6 +31,7 @@ const DOCTOR_CATEGORY_OPTIONS: { id: DoctorCategory; label: string }[] = (
   .map((id) => ({ id, label: DOCTOR_CATEGORY_LABELS[id] }));
 
 const DRAFT_PREFIX = 'reh_doctor_form_draft_v1_';
+const doctorFormMemoryDrafts = new Map<string, Record<string, string>>();
 
 export function DoctorFormModal({
   mode,
@@ -75,12 +76,15 @@ export function DoctorFormModal({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const hydratedRef = useRef(false);
 
-  // Restore unsaved draft on reopen if accidental backdrop tap closed the modal
+  // Restore unsaved draft on reopen if accidental close happened (memory fallback + sessionStorage)
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(draftKey);
-      if (raw) {
-        const d = JSON.parse(raw) as Record<string, string>;
+      let d: Record<string, string> | null = doctorFormMemoryDrafts.get(draftKey) || null;
+      if (!d) {
+        const raw = sessionStorage.getItem(draftKey);
+        if (raw) d = JSON.parse(raw) as Record<string, string>;
+      }
+      if (d) {
         if (d.name !== undefined) setName(d.name);
         if (d.nameEn !== undefined) setNameEn(d.nameEn);
         if (d.degrees !== undefined) setDegrees(d.degrees);
@@ -113,38 +117,37 @@ export function DoctorFormModal({
     }
   }, [draftKey]);
 
-  // Continuously persist unsaved inputs to sessionStorage
+  // Continuously persist unsaved inputs to both in-memory Map and sessionStorage
   useEffect(() => {
     if (!hydratedRef.current) return;
+    const snapshot: Record<string, string> = {
+      name,
+      nameEn,
+      degrees,
+      specialty,
+      specialtyCategory,
+      experience,
+      workplace,
+      chamber,
+      roomNo,
+      area,
+      location,
+      visitingHours,
+      visitingDays,
+      feeNew,
+      feeFollowup,
+      serialPhone,
+      whatsapp,
+      mapUrl,
+      photoUrl,
+      gender,
+      sourceNote,
+      sourceUrl,
+      requestNote,
+    };
+    doctorFormMemoryDrafts.set(draftKey, snapshot);
     try {
-      sessionStorage.setItem(
-        draftKey,
-        JSON.stringify({
-          name,
-          nameEn,
-          degrees,
-          specialty,
-          specialtyCategory,
-          experience,
-          workplace,
-          chamber,
-          roomNo,
-          area,
-          location,
-          visitingHours,
-          visitingDays,
-          feeNew,
-          feeFollowup,
-          serialPhone,
-          whatsapp,
-          mapUrl,
-          photoUrl,
-          gender,
-          sourceNote,
-          sourceUrl,
-          requestNote,
-        })
-      );
+      sessionStorage.setItem(draftKey, JSON.stringify(snapshot));
     } catch {
       // ignore quota error
     }
@@ -176,6 +179,7 @@ export function DoctorFormModal({
   ]);
 
   function clearDraftAndClose() {
+    doctorFormMemoryDrafts.delete(draftKey);
     try {
       sessionStorage.removeItem(draftKey);
     } catch {
@@ -284,7 +288,6 @@ export function DoctorFormModal({
       role="dialog"
       aria-modal="true"
       aria-label={titleText}
-      onClick={onClose}
     >
       <div
         className="animate-sheet-up w-full md:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"

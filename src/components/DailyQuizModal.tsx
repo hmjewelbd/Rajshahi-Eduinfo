@@ -247,6 +247,9 @@ function normalizeExamCycleKey(exam: LiveExamConfig): string {
   return `${idPart}_${datePart}_${exam.startAtMs || 0}`;
 }
 
+// Preserves Super Admin unsaved exam edits across accidental modal closes until saved or page refreshed
+let unsavedExamAdminDraftCache: { draft: LiveExamConfig; dirty: boolean } | null = null;
+
 export function DailyQuizModal({
   initialTab = 'quiz',
   progress,
@@ -431,6 +434,11 @@ export function DailyQuizModal({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [resultsRetryTick, setResultsRetryTick] = useState(0);
   const [showArchiveList, setShowArchiveList] = useState(false);
+  useEffect(() => {
+    if (!isAdmin && showArchiveList) {
+      setShowArchiveList(false);
+    }
+  }, [isAdmin, showArchiveList]);
   const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
   const [adminSubExamId, setAdminSubExamId] = useState<string>(() => activeExam.id);
   const [submissionsLoadedFor, setSubmissionsLoadedFor] = useState<string>('');
@@ -526,8 +534,12 @@ export function DailyQuizModal({
   }, [publicResults, targetExam.totalMarks]);
 
   // -------------------- 4. SUPER ADMIN EXAM CONTROLLER STATE --------------------
-  const [adminDraft, setAdminDraft] = useState<LiveExamConfig>(() => activeExam);
-  const [adminDirty, setAdminDirty] = useState(false);
+  const [adminDraft, setAdminDraft] = useState<LiveExamConfig>(() =>
+    isAdmin && unsavedExamAdminDraftCache?.dirty ? unsavedExamAdminDraftCache.draft : activeExam
+  );
+  const [adminDirty, setAdminDirty] = useState<boolean>(() =>
+    Boolean(isAdmin && unsavedExamAdminDraftCache?.dirty)
+  );
   const [generatingAi, setGeneratingAi] = useState(false);
   const [candidatePool, setCandidatePool] = useState<LiveExamQuestion[]>([]);
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
@@ -536,6 +548,13 @@ export function DailyQuizModal({
   const [adminSubmissions, setAdminSubmissions] = useState<LiveExamSubmission[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
   const [editingQuestionIdx, setEditingQuestionIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (adminDirty) {
+      unsavedExamAdminDraftCache = { draft: adminDraft, dirty: true };
+    }
+  }, [isAdmin, adminDirty, adminDraft]);
 
   useEffect(() => {
     if (!adminDirty && liveExam) {
@@ -1031,6 +1050,7 @@ export function DailyQuizModal({
         setSelectedResultExamId(saved.id);
         setAdminSubExamId(saved.id);
       }
+      unsavedExamAdminDraftCache = null;
       setAdminDirty(false);
     } finally {
       setSavingAdminExam(false);
@@ -1078,9 +1098,6 @@ export function DailyQuizModal({
       role="dialog"
       aria-modal="true"
       aria-label="কুইজ, অনলাইন ক্লাসভিত্তিক পরীক্ষা ও লার্নিং ড্যাশবোর্ড"
-      onClick={() => {
-        if (!examStarted) onClose();
-      }}
     >
       <div
         className="animate-sheet-up w-full md:max-w-3xl max-h-[93dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"
@@ -1814,27 +1831,29 @@ export function DailyQuizModal({
                     <Download className="w-3.5 h-3.5" />
                     HTML ডাউনলোড
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowArchiveList((v) => !v)}
-                    aria-expanded={showArchiveList}
-                    className={`min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition ${
-                      showArchiveList ? 'ring-2 ring-amber-700/40' : ''
-                    }`}
-                  >
-                    <Trophy className="w-3.5 h-3.5" />
-                    রেজাল্ট আর্কাইভ
-                    {showArchiveList ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setShowArchiveList((v) => !v)}
+                      aria-expanded={showArchiveList}
+                      className={`min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition ${
+                        showArchiveList ? 'ring-2 ring-amber-700/40' : ''
+                      }`}
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      রেজাল্ট আর্কাইভ
+                      {showArchiveList ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Class-wise Chronological Result Archive Panel (toggled ONLY by the yellow button) */}
-              {showArchiveList && (
+              {/* Class-wise Chronological Result Archive Panel (STRICTLY Super Admin only) */}
+              {isAdmin && showArchiveList && (
                 <div className="rounded-2xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold text-slate-900 dark:text-amber-100">

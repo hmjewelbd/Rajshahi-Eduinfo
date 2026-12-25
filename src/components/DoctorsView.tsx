@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Award,
@@ -95,6 +95,8 @@ function DoctorAvatar({ doctor }: { doctor: DoctorProfile }) {
   );
 }
 
+const doctorReviewDrafts = new Map<string, { rating: number; comment: string }>();
+
 export function DoctorsView({
   doctors,
   reviews = [],
@@ -118,6 +120,23 @@ export function DoctorsView({
   const [reviewComment, setReviewComment] = useState('');
   const [reviewError, setReviewError] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+
+  useEffect(() => {
+    if (!selectedDoctor) return;
+    const saved = doctorReviewDrafts.get(selectedDoctor.id);
+    setReviewRating(saved?.rating ?? 5);
+    setReviewComment(saved?.comment ?? '');
+    setReviewError('');
+  }, [selectedDoctor]);
+
+  useEffect(() => {
+    if (!selectedDoctor) return;
+    if (reviewComment.trim().length > 0 || reviewRating !== 5) {
+      doctorReviewDrafts.set(selectedDoctor.id, { rating: reviewRating, comment: reviewComment });
+    } else {
+      doctorReviewDrafts.delete(selectedDoctor.id);
+    }
+  }, [selectedDoctor, reviewRating, reviewComment]);
 
   const [liveSyncing, setLiveSyncing] = useState(false);
   const [liveSyncItems, setLiveSyncItems] = useState<LiveDoctorSyncItem[]>([]);
@@ -209,6 +228,7 @@ export function DoctorsView({
     setSubmittingReview(true);
     try {
       await onAddReview(selectedDoctor.id, reviewRating, clean);
+      doctorReviewDrafts.delete(selectedDoctor.id);
       setReviewComment('');
       setReviewRating(5);
     } catch {
@@ -638,7 +658,6 @@ export function DoctorsView({
           className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setSelectedDoctor(null)}
         >
           <div
             className="animate-sheet-up w-full md:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-5 sm:p-6 space-y-4 shadow-2xl"

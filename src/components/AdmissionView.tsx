@@ -279,6 +279,9 @@ interface Props {
   onNotify: (msg: string) => void;
 }
 
+// Keeps unsaved Admission editor drafts across accidental closes until saved, cancelled, or page refreshed
+const admissionEditorDraftCache = new Map<string, EditorDraft>();
+
 export function AdmissionView({
   isAdmin = false,
   admissionOverrides = {},
@@ -297,6 +300,36 @@ export function AdmissionView({
   const [editorDraft, setEditorDraft] = useState<EditorDraft | null>(null);
   const [editorError, setEditorError] = useState('');
   const [savingEditor, setSavingEditor] = useState(false);
+
+  useEffect(() => {
+    if (!editorDraft) return;
+    const key = editorDraft.id || 'new';
+    admissionEditorDraftCache.set(key, editorDraft);
+  }, [editorDraft]);
+
+  function openCreateEditor() {
+    setEditorError('');
+    const saved = admissionEditorDraftCache.get('new');
+    setEditorDraft(saved ? { ...saved } : { ...EMPTY_DRAFT });
+  }
+
+  function openItemEditor(item: EnrichedCircular) {
+    setEditorError('');
+    const saved = admissionEditorDraftCache.get(item.id);
+    setEditorDraft(saved ? { ...saved } : draftFromItem(item));
+  }
+
+  function closeEditorKeepingDraft() {
+    setEditorDraft(null);
+  }
+
+  function cancelAndClearEditorDraft() {
+    if (editorDraft) {
+      admissionEditorDraftCache.delete(editorDraft.id || 'new');
+    }
+    setEditorError('');
+    setEditorDraft(null);
+  }
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const syncingRef = useRef(false);
@@ -581,6 +614,7 @@ export function AdmissionView({
         // Stamp editedAtMs = now so admin edit shows immediately AND next live auto-update applies on top!
         editedAtMs: Date.now(),
       });
+      admissionEditorDraftCache.delete(editorDraft.id || 'new');
       setEditorDraft(null);
       setSelected(null);
     } catch (err) {
@@ -677,7 +711,7 @@ export function AdmissionView({
               type="button"
               onClick={() => {
                 setEditorError('');
-                setEditorDraft({ ...EMPTY_DRAFT });
+                openCreateEditor();
               }}
               className="min-h-[38px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
             >
@@ -903,7 +937,7 @@ export function AdmissionView({
                       type="button"
                       onClick={() => {
                         setEditorError('');
-                        setEditorDraft(draftFromItem(item));
+                        openItemEditor(item);
                       }}
                       className="flex-1 min-h-[40px] px-2.5 rounded-xl border border-dashed border-amber-500/80 text-amber-800 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-100/70 text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
@@ -943,7 +977,7 @@ export function AdmissionView({
                         disabled={isBusy}
                         onClick={() => {
                           setEditorError('');
-                          setEditorDraft(draftFromItem(item));
+                          openItemEditor(item);
                         }}
                         className="min-h-[30px] px-2.5 rounded-lg border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] hover:bg-slate-50 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
                       >
@@ -1066,7 +1100,7 @@ export function AdmissionView({
                         disabled={isBusy}
                         onClick={() => {
                           setEditorError('');
-                          setEditorDraft(draftFromItem(item));
+                          openItemEditor(item);
                         }}
                         aria-label="এডিট"
                         className="min-h-[38px] px-2.5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold inline-flex items-center gap-1"
@@ -1279,7 +1313,7 @@ export function AdmissionView({
                     type="button"
                     onClick={() => {
                       setEditorError('');
-                      setEditorDraft(draftFromItem(selected));
+                      openItemEditor(selected);
                     }}
                     className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
                   >
@@ -1312,7 +1346,6 @@ export function AdmissionView({
           className="fixed inset-0 z-[60] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
           role="dialog"
           aria-modal="true"
-          onClick={() => !savingEditor && setEditorDraft(null)}
         >
           <form
             onSubmit={handleSubmitEditor}
@@ -1331,7 +1364,7 @@ export function AdmissionView({
               <button
                 type="button"
                 disabled={savingEditor}
-                onClick={() => setEditorDraft(null)}
+                onClick={closeEditorKeepingDraft}
                 aria-label="বন্ধ করুন"
                 className="min-h-[38px] min-w-[38px] rounded-full hover:bg-black/10 flex items-center justify-center"
               >
@@ -1626,7 +1659,7 @@ export function AdmissionView({
               <button
                 type="button"
                 disabled={savingEditor}
-                onClick={() => setEditorDraft(null)}
+                onClick={cancelAndClearEditorDraft}
                 className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs font-semibold"
               >
                 বাতিল
