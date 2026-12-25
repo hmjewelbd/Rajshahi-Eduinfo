@@ -82,6 +82,7 @@ interface DailyQuizModalProps {
   hasProAccess: boolean;
   isAdmin?: boolean;
   liveExam?: LiveExamConfig | null;
+  allExams?: LiveExamConfig[];
   onSaveLiveExam?: (config: LiveExamConfig) => Promise<void>;
   onGenerateExamQuestions?: (input: {
     classLevel: string;
@@ -92,6 +93,7 @@ interface DailyQuizModalProps {
   }) => Promise<LiveExamQuestion[]>;
   onPublishResultsNow?: (exam: LiveExamConfig) => Promise<void>;
   onFetchExamSubmissions?: (examId: string) => Promise<LiveExamSubmission[]>;
+  onDeleteExam?: (examId: string) => Promise<void>;
   onClose: () => void;
   onUpdateProgress: (next: LearningProgressState) => Promise<void> | void;
   onOpenPayment: () => void;
@@ -236,10 +238,12 @@ export function DailyQuizModal({
   hasProAccess,
   isAdmin = false,
   liveExam,
+  allExams = [],
   onSaveLiveExam,
   onGenerateExamQuestions,
   onPublishResultsNow,
   onFetchExamSubmissions,
+  onDeleteExam,
   onClose,
   onUpdateProgress,
   onOpenPayment,
@@ -271,6 +275,12 @@ export function DailyQuizModal({
     [liveExam]
   );
   const examCycleKey = useMemo(() => normalizeExamCycleKey(activeExam), [activeExam]);
+
+  const [selectedResultExamId, setSelectedResultExamId] = useState<string>(activeExam?.id || 'current');
+  const targetExam = useMemo(() => {
+    if (!allExams || allExams.length === 0) return activeExam;
+    return allExams.find((e) => e.id === selectedResultExamId) || activeExam;
+  }, [allExams, selectedResultExamId, activeExam]);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -331,6 +341,9 @@ export function DailyQuizModal({
   const isResultReleased =
     activeExam.resultPublished || (activeExam.isEnabled && nowMs >= activeExam.resultAtMs);
 
+  const isTargetResultReleased =
+    targetExam.resultPublished || (targetExam.isEnabled && nowMs >= targetExam.resultAtMs);
+
   // -------------------- 3. PUBLIC RESULTS STATE (REAL-TIME WITHOUT LOGIN) --------------------
   const [publicResults, setPublicResults] = useState<LiveExamPublicResult[]>([]);
   const [loadingResults, setLoadingResults] = useState(false);
@@ -340,13 +353,13 @@ export function DailyQuizModal({
   const [resultsRetryTick, setResultsRetryTick] = useState(0);
 
   const buildPublicResultsQuery = useCallback(() => {
-    const colRef = collection(db, 'liveExams', activeExam.id, 'publicResults');
-    if (isAdmin || activeExam.resultPublished) {
+    const colRef = collection(db, 'liveExams', targetExam.id, 'publicResults');
+    if (isAdmin || targetExam.resultPublished) {
       return query(colRef, limit(200));
     }
-    const safeMs = Math.min(Date.now() - 1000, activeExam.resultAtMs || Date.now());
+    const safeMs = Math.min(Date.now() - 1000, targetExam.resultAtMs || Date.now());
     return query(colRef, where('releaseAt', '<=', Timestamp.fromMillis(safeMs)), limit(200));
-  }, [activeExam.id, activeExam.resultAtMs, activeExam.resultPublished, isAdmin]);
+  }, [targetExam.id, targetExam.resultAtMs, targetExam.resultPublished, isAdmin]);
 
   const loadPublicResults = useCallback(async () => {
     if (!isResultReleased) return;

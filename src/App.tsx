@@ -1912,16 +1912,15 @@ export default function App() {
   }, [authReady, user, isAdmin]);
 
   // Real-time Online Class-wise Live Exam config listener (public read)
+  const [allExams, setAllExams] = useState<LiveExamConfig[]>([]);
   useEffect(() => {
     const unsub = onSnapshot(
-      doc(db, 'liveExams', 'current'),
+      collection(db, 'liveExams'),
       (snap) => {
-        if (!snap.exists()) {
-          setLiveExamConfig(null);
-          return;
-        }
-        const data = snap.data() as Omit<LiveExamConfig, 'id'>;
-        setLiveExamConfig({ id: snap.id, ...data });
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamConfig, 'id'>) }));
+        setAllExams(list);
+        const current = list.find((e) => e.id === 'current') || list[0] || null;
+        setLiveExamConfig(current);
       },
       () => {
         // Ignore if not yet created
@@ -1929,6 +1928,16 @@ export default function App() {
     );
     return () => unsub();
   }, []);
+
+  async function handleDeleteExam(examId: string) {
+    if (!isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'liveExams', examId));
+      showToast('পরীক্ষা সফলভাবে মুছে ফেলা হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `liveExams/${examId}`);
+    }
+  }
 
   // Real-time Help & Support Chat listener (strictly login-gated)
   useEffect(() => {
@@ -6139,10 +6148,12 @@ export default function App() {
             hasProAccess={hasProAccess}
             isAdmin={isAdmin}
             liveExam={liveExamConfig}
+            allExams={allExams}
             onSaveLiveExam={handleSaveLiveExam}
             onGenerateExamQuestions={handleGenerateExamQuestions}
             onPublishResultsNow={handlePublishResultsNow}
             onFetchExamSubmissions={handleFetchExamSubmissions}
+            onDeleteExam={handleDeleteExam}
             onClose={() => setShowDailyQuizModal(false)}
             onUpdateProgress={handleUpdateLearningProgress}
             onOpenPayment={() => setShowPaymentModal(true)}
