@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Check,
   Copy,
@@ -174,15 +175,16 @@ export function PWAInstallButton({
             className="animate-sheet-up w-full md:max-w-md rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-5 sm:p-6 space-y-4 text-slate-900 dark:text-slate-100 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setShowGuide(false)} />
                 <img
                   src={`${import.meta.env.BASE_URL}logo-transparent.png`}
                   alt={`${APP_BRAND_NAME} আইকন`}
-                  className="w-12 h-11 object-contain shrink-0"
+                  className="w-10 h-9 object-contain shrink-0"
                 />
-                <div>
-                  <h3 className="text-base font-bold">Android মোবাইলে অ্যাপ ইনস্টল করুন</h3>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold truncate">Android মোবাইলে অ্যাপ ইনস্টল করুন</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {APP_BRAND_NAME} — দ্রুত ও ফুল-স্ক্রিন হোম স্ক্রিন অ্যাপ
                   </p>

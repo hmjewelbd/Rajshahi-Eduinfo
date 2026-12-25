@@ -1,3 +1,4 @@
+import { ModalBackButton } from './ModalBackButton';
 import {
   BookOpen,
   Clock,
@@ -94,16 +95,17 @@ export function FooterInfoModal({
     >
       <div className="w-full sm:max-w-2xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#101A18] border border-slate-200 dark:border-[#223532] shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-[#1E2E2B]">
-          <div className="flex items-center gap-3">
+        <div className="flex items-start justify-between gap-2.5 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#1E2E2B]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton onClick={onClose} />
             <span className="w-9 h-9 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 inline-flex items-center justify-center shrink-0">
               <Icon className="w-4.5 h-4.5" />
             </span>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
                 {meta.title}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{meta.subtitle}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{meta.subtitle}</p>
             </div>
           </div>
           <button

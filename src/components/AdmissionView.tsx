@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Bookmark,
   Calendar,
@@ -1172,13 +1173,16 @@ export function AdmissionView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className={`bg-gradient-to-br ${selected.accentColor} text-white p-5 flex items-start justify-between gap-3 rounded-t-3xl`}>
-              <div className="space-y-1 min-w-0">
-                <p className="text-[11px] font-bold text-white/80">
-                  {selected.shortCode} · সেশন {selected.session}
-                </p>
-                <h2 className="font-display text-lg font-bold leading-snug">{selected.name}</h2>
-                <p className="text-xs text-white/80">{selected.nameEn}</p>
+            <div className={`bg-gradient-to-br ${selected.accentColor} text-white p-4 sm:p-5 flex items-start justify-between gap-2.5 rounded-t-3xl`}>
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton variant="onDark" onClick={() => setSelected(null)} />
+                <div className="space-y-1 min-w-0">
+                  <p className="text-[11px] font-bold text-white/80">
+                    {selected.shortCode} · সেশন {selected.session}
+                  </p>
+                  <h2 className="font-display text-lg font-bold leading-snug">{selected.name}</h2>
+                  <p className="text-xs text-white/80">{selected.nameEn}</p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1352,14 +1356,17 @@ export function AdmissionView({
             onClick={(e) => e.stopPropagation()}
             className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/80 dark:bg-amber-950/25 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  {editorDraft.id ? 'ভর্তি তথ্য এডিট করুন' : 'নতুন ভর্তি প্রতিষ্ঠান যুক্ত করুন'}
-                </h2>
-                <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
-                  সংরক্ষণের পর আপনার এডিট সাথে সাথে দেখাবে; পরবর্তী অটো-আপডেটে নতুন তথ্য স্বয়ংক্রিয়ভাবে অ্যাপ্লাই হবে।
-                </p>
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/80 dark:bg-amber-950/25 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton disabled={savingEditor} onClick={closeEditorKeepingDraft} />
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                    {editorDraft.id ? 'ভর্তি তথ্য এডিট করুন' : 'নতুন ভর্তি প্রতিষ্ঠান যুক্ত করুন'}
+                  </h2>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                    সংরক্ষণের পর আপনার এডিট সাথে সাথে দেখাবে; পরবর্তী অটো-আপডেটে নতুন তথ্য স্বয়ংক্রিয়ভাবে অ্যাপ্লাই হবে।
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

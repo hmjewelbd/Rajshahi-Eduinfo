@@ -10,6 +10,7 @@ import {
   type PlanId,
   type UserSubscription,
 } from '../types';
+import { ModalBackButton } from './ModalBackButton';
 
 interface Props {
   user: User | null;
@@ -115,10 +116,11 @@ export function PaymentModal({
         className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
-          <div className="flex items-center gap-2">
-            <Crown className="w-5 h-5 text-amber-600" />
-            <h2 className="text-lg font-bold">Rajshahi Edu Hub প্রো প্ল্যান</h2>
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton onClick={onClose} />
+            <Crown className="w-5 h-5 text-amber-600 shrink-0" />
+            <h2 className="text-base sm:text-lg font-bold truncate">Rajshahi Edu Hub প্রো প্ল্যান</h2>
           </div>
           <button
             type="button"

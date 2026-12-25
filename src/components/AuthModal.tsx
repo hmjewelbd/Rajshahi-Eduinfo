@@ -21,6 +21,7 @@ import {
 import { auth } from '../firebase';
 import { APP_BRAND_NAME } from '../types';
 import { isEmbeddedWebView, isNativeCapacitor } from '../utils/fileExport';
+import { ModalBackButton } from './ModalBackButton';
 
 type AuthMode = 'login' | 'signup' | 'reset';
 
@@ -189,15 +190,26 @@ export function AuthModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton
+              onClick={() => {
+                if (mode !== 'login') {
+                  setMode('login');
+                  setError('');
+                  setNotice('');
+                } else {
+                  onClose();
+                }
+              }}
+            />
             <img
               src={`${import.meta.env.BASE_URL}logo-transparent.png`}
               alt={`${APP_BRAND_NAME} লোগো`}
-              className="w-11 h-10 object-contain shrink-0"
+              className="w-10 h-9 object-contain shrink-0"
             />
             <div className="min-w-0">
-              <h2 id="auth-modal-title" className="font-display text-xl font-bold leading-snug">
+              <h2 id="auth-modal-title" className="font-display text-lg sm:text-xl font-bold leading-snug">
                 {APP_BRAND_NAME}-এ প্রবেশ করুন
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">

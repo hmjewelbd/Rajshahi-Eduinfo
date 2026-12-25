@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Check,
   Crop,
@@ -191,10 +192,11 @@ export function ImageCropModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-[#223330]">
-          <div className="flex items-center gap-2">
-            <Crop className="w-4 h-4 text-teal-700 dark:text-teal-300" />
-            <h3 className="text-sm sm:text-base font-bold">{title}</h3>
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-[#223330]">
+          <div className="flex items-center gap-2 min-w-0">
+            <ModalBackButton onClick={onCancel} />
+            <Crop className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
+            <h3 className="text-sm sm:text-base font-bold truncate">{title}</h3>
           </div>
           <button
             type="button"

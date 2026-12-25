@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import type { User } from 'firebase/auth';
 import {
   Award,
@@ -663,9 +664,11 @@ export function DoctorsView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-5 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3.5">
-                <DoctorAvatar doctor={selectedDoctor} />
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setSelectedDoctor(null)} />
+                <div className="flex items-start gap-3 min-w-0">
+                  <DoctorAvatar doctor={selectedDoctor} />
                 <div>
                   <span className="inline-block px-2 py-0.5 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 text-[10px] font-bold mb-1">
                     {DOCTOR_CATEGORY_LABELS[selectedDoctor.specialtyCategory]}
@@ -679,6 +682,7 @@ export function DoctorsView({
                   <p className="text-xs font-semibold text-cyan-700 dark:text-cyan-300 mt-0.5">
                     {selectedDoctor.degrees}
                   </p>
+                </div>
                 </div>
               </div>
               <button

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Bath,
   BedDouble,
@@ -600,16 +601,19 @@ export function HouseView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131820] border border-slate-200 dark:border-slate-700 p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span
-                  className={`inline-flex px-2.5 py-0.5 rounded-lg text-xs font-bold ${
-                    HOUSE_TYPE_BADGE[selected.houseType]
-                  }`}
-                >
-                  {HOUSE_TYPE_LABELS[selected.houseType]} · {selected.area}
-                </span>
-                <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.title}</h2>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setSelected(null)} />
+                <div className="min-w-0">
+                  <span
+                    className={`inline-flex px-2.5 py-0.5 rounded-lg text-xs font-bold ${
+                      HOUSE_TYPE_BADGE[selected.houseType]
+                    }`}
+                  >
+                    {HOUSE_TYPE_LABELS[selected.houseType]} · {selected.area}
+                  </span>
+                  <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.title}</h2>
+                </div>
               </div>
               <button
                 type="button"
@@ -778,10 +782,18 @@ export function HouseView({
             onClick={(e) => e.stopPropagation()}
             className="animate-sheet-up w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131820] border border-slate-200 dark:border-slate-700 p-6 space-y-3 shadow-2xl"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold">
-                {editingTarget ? 'বাসা ভাড়ার তথ্য এডিট করুন' : 'নতুন বাসা / To-Let যুক্ত করুন'}
-              </h2>
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton
+                  onClick={() => {
+                    setShowAdd(false);
+                    setEditingTarget(null);
+                  }}
+                />
+                <h2 className="text-base sm:text-lg font-bold truncate">
+                  {editingTarget ? 'বাসা ভাড়ার তথ্য এডিট করুন' : 'নতুন বাসা / To-Let যুক্ত করুন'}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={() => {

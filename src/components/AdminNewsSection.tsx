@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   CheckCircle2,
   Clock,
@@ -972,8 +973,17 @@ export function AdminNewsSection({
           aria-modal="true"
         >
           <div className="w-full md:max-w-3xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-teal-300 dark:border-teal-800 shadow-2xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <ModalBackButton
+                  onClick={() => {
+                    if (enhancePreview.editing) {
+                      setEnhancePreview((prev) => (prev ? { ...prev, editing: false } : prev));
+                    } else {
+                      setEnhancePreview(null);
+                    }
+                  }}
+                />
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-800 text-teal-800 dark:text-teal-200 text-xs font-bold">
                   <Sparkles className="w-3.5 h-3.5" />
                   {enhancePreview.mode === 'ai_grounded'

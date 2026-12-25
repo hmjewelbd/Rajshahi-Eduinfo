@@ -42,6 +42,7 @@ import {
 } from '../types';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 import { AreaSelect } from './AreaSelect';
+import { ModalBackButton } from './ModalBackButton';
 
 export interface SaveProfileInput {
   displayName: string;
@@ -313,8 +314,26 @@ export function UserProfileModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton
+              onClick={() => {
+                if (editing) {
+                  profileEditDraftCache.set(user.uid, {
+                    editing: false,
+                    displayName: draftName,
+                    photoUrl: draftPhoto,
+                    roleLabel: draftRole,
+                    area: draftArea,
+                    phone: draftPhone,
+                    bio: draftBio,
+                  });
+                  setEditing(false);
+                } else {
+                  onClose();
+                }
+              }}
+            />
             {effectivePhoto ? (
               <img
                 src={effectivePhoto}

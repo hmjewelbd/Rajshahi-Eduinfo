@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   BookOpen,
   Check,
@@ -505,12 +506,15 @@ export function NotesView({
             className="animate-sheet-up w-full md:max-w-2xl max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-5 md:p-6 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {MATERIAL_LABELS[activeNote.materialType]} · {activeNote.classLevel} · {activeNote.subject}
-                </p>
-                <h3 className="text-xl font-bold leading-snug">{activeNote.title}</h3>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setActiveNote(null)} />
+                <div className="space-y-1 min-w-0">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {MATERIAL_LABELS[activeNote.materialType]} · {activeNote.classLevel} · {activeNote.subject}
+                  </p>
+                  <h3 className="text-lg sm:text-xl font-bold leading-snug">{activeNote.title}</h3>
+                </div>
               </div>
               <button
                 type="button"
@@ -624,9 +628,13 @@ export function NotesView({
           onClick={() => setProGateTitle(null)}
         >
           <div
-            className="animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-amber-300/80 dark:border-amber-700/60 p-6 space-y-4 text-center shadow-2xl"
+            className="relative animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-amber-300/80 dark:border-amber-700/60 p-6 space-y-4 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
+            <ModalBackButton
+              onClick={() => setProGateTitle(null)}
+              className="absolute top-3 left-3"
+            />
             <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
               <Crown className="w-6 h-6" />
             </div>
@@ -673,8 +681,11 @@ export function NotesView({
             className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
-              <h3 className="text-lg font-bold">নতুন লেকচার শীট / নোট আপলোড করুন</h3>
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2.5 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setShowAddForm(false)} />
+                <h3 className="text-base sm:text-lg font-bold truncate">নতুন লেকচার শীট / নোট আপলোড করুন</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}

@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 import { AreaSelect } from './AreaSelect';
+import { ModalBackButton } from './ModalBackButton';
 
 export type DoctorFormMode = 'create' | 'admin_edit' | 'edit_request';
 
@@ -294,8 +295,9 @@ export function DoctorFormModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-cyan-800 to-teal-700 text-white flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-cyan-800 to-teal-700 text-white flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton onClick={onClose} variant="onDark" />
             <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Stethoscope className="w-5 h-5" />
             </span>

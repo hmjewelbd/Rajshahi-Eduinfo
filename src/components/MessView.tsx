@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   CheckCircle2,
   Edit3,
@@ -475,12 +476,15 @@ export function MessView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex px-2.5 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 text-xs font-bold">
-                  {MESS_GENDER_LABELS[selected.gender]} · {selected.area}
-                </span>
-                <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setSelected(null)} />
+                <div className="min-w-0">
+                  <span className="inline-flex px-2.5 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-200 text-xs font-bold">
+                    {MESS_GENDER_LABELS[selected.gender]} · {selected.area}
+                  </span>
+                  <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
+                </div>
               </div>
               <button
                 type="button"
@@ -618,10 +622,18 @@ export function MessView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">
-                {editingTarget ? 'মেস তথ্য এডিট করুন' : 'নতুন স্টুডেন্ট মেস যুক্ত করুন'}
-              </h3>
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton
+                  onClick={() => {
+                    setShowAdd(false);
+                    setEditingTarget(null);
+                  }}
+                />
+                <h3 className="text-base sm:text-lg font-bold truncate">
+                  {editingTarget ? 'মেস তথ্য এডিট করুন' : 'নতুন স্টুডেন্ট মেস যুক্ত করুন'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => {

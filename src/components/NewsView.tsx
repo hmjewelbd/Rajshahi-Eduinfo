@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Check,
   Copy,
@@ -656,6 +657,14 @@ export function NewsView({
                 className="w-full h-full"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/25 pointer-events-none" />
+              <ModalBackButton
+                variant="overlay"
+                onClick={() => {
+                  setConfirmDeleteId(null);
+                  setActiveArticle(null);
+                }}
+                className="absolute top-3 left-3 min-h-[40px] min-w-[40px]"
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -1099,8 +1108,11 @@ export function NewsView({
             className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 border-b border-slate-200 dark:border-[#223330]">
-              <h3 className="text-lg font-bold">নতুন শিক্ষা সংবাদ প্রকাশ করুন</h3>
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2.5 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 border-b border-slate-200 dark:border-[#223330]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setShowAdd(false)} />
+                <h3 className="text-base sm:text-lg font-bold truncate">নতুন শিক্ষা সংবাদ প্রকাশ করুন</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}

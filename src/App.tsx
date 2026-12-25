@@ -1,4 +1,5 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ModalBackButton } from './components/ModalBackButton';
 import {
   BookOpen,
   Building,
@@ -6006,14 +6007,17 @@ export default function App() {
             className="animate-sheet-up w-full max-h-[82vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#131E1C] border-t border-slate-200 dark:border-[#223330] p-5 pb-safe space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  {mobileOverflowItems.length > 0 ? 'অতিরিক্ত মেনু ও সব সেবা' : 'সকল মেনু ও সেবা'}
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  শিক্ষা, ভর্তি, মেস, বাসা ও অন্যান্য সেবায় দ্রুত যান
-                </p>
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setShowMoreMenu(false)} />
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white truncate">
+                    {mobileOverflowItems.length > 0 ? 'অতিরিক্ত মেনু ও সব সেবা' : 'সকল মেনু ও সেবা'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    শিক্ষা, ভর্তি, মেস, বাসা ও অন্যান্য সেবায় দ্রুত যান
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -6305,7 +6309,10 @@ export default function App() {
             className="animate-sheet-up w-full md:max-w-md rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-slate-900 dark:text-slate-100 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-lg font-bold">Google লগইন সহায়তা</h3>
+            <div className="flex items-center gap-2.5">
+              <ModalBackButton onClick={() => setShowApkLoginNotice(false)} />
+              <h3 className="text-lg font-bold">Google লগইন সহায়তা</h3>
+            </div>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               Android APK-এর সাধারণ WebView-তে Google নিরাপত্তা নীতির কারণে সরাসরি ওয়েব পপআপ লগইন বন্ধ থাকে। তবে নিচের যেকোনো একটি উপায়ে সহজেই লগইন করতে পারবেন:
             </p>
@@ -6368,9 +6375,16 @@ export default function App() {
           }}
         >
           <div
-            className="animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-center shadow-2xl"
+            className="relative animate-sheet-up w-full max-w-sm rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
+            <ModalBackButton
+              onClick={() => {
+                setShowExitConfirm(false);
+                ensureGuardRef.current();
+              }}
+              className="absolute top-3 left-3"
+            />
             <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 flex items-center justify-center font-display font-bold text-xl">
               ?
             </div>

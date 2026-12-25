@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   collection,
   doc,
@@ -272,6 +273,12 @@ export function DailyQuizModal({
   const [activeTab, setActiveTab] = useState<DailyQuizModalTab>(() =>
     initialTab === 'exam_admin' && !isAdmin ? 'live_exam' : initialTab
   );
+  const [tabHistory, setTabHistory] = useState<DailyQuizModalTab[]>([]);
+  function navigateTab(next: DailyQuizModalTab) {
+    if (next === activeTab) return;
+    setTabHistory((prev) => [...prev.slice(-15), activeTab]);
+    setActiveTab(next);
+  }
 
   // -------------------- 1. DAILY PRACTICE QUIZ STATE --------------------
   const [roundNumber, setRoundNumber] = useState(1);
@@ -1105,9 +1112,29 @@ export function DailyQuizModal({
       >
         {/* Header */}
         <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-teal-700 via-emerald-700 to-cyan-800 text-white space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <ModalBackButton
+                variant="onDark"
+                onClick={() => {
+                  if (activeTab === 'exam_admin' && editingQuestionIdx !== null) {
+                    setEditingQuestionIdx(null);
+                  } else if (activeTab === 'results' && showArchiveList) {
+                    setShowArchiveList(false);
+                  } else if (activeTab === 'results' && showAnswerKeyInResults) {
+                    setShowAnswerKeyInResults(false);
+                  } else if (activeTab === 'dashboard' && expandedSavedId !== null) {
+                    setExpandedSavedId(null);
+                  } else if (tabHistory.length > 0 && !examStarted) {
+                    const prevTab = tabHistory[tabHistory.length - 1];
+                    setTabHistory((prev) => prev.slice(0, -1));
+                    setActiveTab(prevTab);
+                  } else {
+                    onClose();
+                  }
+                }}
+              />
+              <div className="hidden sm:flex w-9 h-9 rounded-xl bg-white/20 items-center justify-center shrink-0">
                 <GraduationCap className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -1138,7 +1165,7 @@ export function DailyQuizModal({
                 <button
                   type="button"
                   onClick={() =>
-                    setActiveTab(activeTab === 'exam_admin' ? 'live_exam' : 'exam_admin')
+                    navigateTab(activeTab === 'exam_admin' ? 'live_exam' : 'exam_admin')
                   }
                   className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
                     activeTab === 'exam_admin'
@@ -1166,7 +1193,7 @@ export function DailyQuizModal({
             <button
               type="button"
               disabled={examStarted}
-              onClick={() => setActiveTab('quiz')}
+              onClick={() => navigateTab('quiz')}
               className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'quiz' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
@@ -1176,7 +1203,7 @@ export function DailyQuizModal({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('live_exam')}
+              onClick={() => navigateTab('live_exam')}
               className={`relative min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'live_exam' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
@@ -1190,7 +1217,7 @@ export function DailyQuizModal({
             <button
               type="button"
               disabled={examStarted}
-              onClick={() => setActiveTab('results')}
+              onClick={() => navigateTab('results')}
               className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'results' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
@@ -1201,7 +1228,7 @@ export function DailyQuizModal({
             <button
               type="button"
               disabled={examStarted}
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => navigateTab('dashboard')}
               className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'dashboard' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}

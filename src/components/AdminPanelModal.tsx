@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   Camera,
   CheckCircle2,
@@ -189,6 +190,21 @@ export function AdminPanelModal({
   onOpenSupportChat,
 }: Props) {
   const [tab, setTab] = useState<AdminTab>(initialTab);
+  const [tabHistory, setTabHistory] = useState<AdminTab[]>([]);
+  function navigateTab(next: AdminTab) {
+    if (next === tab) return;
+    setTabHistory((prev) => [...prev.slice(-15), tab]);
+    setTab(next);
+  }
+  function handleBack() {
+    if (tabHistory.length > 0) {
+      const prevTab = tabHistory[tabHistory.length - 1];
+      setTabHistory((prev) => prev.slice(0, -1));
+      setTab(prevTab);
+    } else {
+      onClose();
+    }
+  }
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draftSettings, setDraftSettings] = useState<PaymentSettings>(paymentSettings);
   const [draftSite, setDraftSite] = useState<SiteSettings>(() => ({
@@ -323,12 +339,13 @@ export function AdminPanelModal({
         className="animate-sheet-up w-full md:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/70 dark:bg-amber-950/20">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300" />
-            <div>
-              <h2 className="text-lg font-bold">সুপার এডমিন কন্ট্রোল প্যানেল</h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/70 dark:bg-amber-950/20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ModalBackButton onClick={handleBack} />
+            <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold truncate">সুপার এডমিন কন্ট্রোল প্যানেল</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                 সকল প্রতিষ্ঠান/শিক্ষক আবেদন অনুমোদন, এডিট, ডিলিট ও পেমেন্ট যাচাই
               </p>
             </div>
@@ -349,7 +366,7 @@ export function AdminPanelModal({
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => navigateTab(t.id)}
               className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
                 tab === t.id
                   ? 'bg-teal-700 text-white'

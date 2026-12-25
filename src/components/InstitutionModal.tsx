@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   CheckCircle2,
   Clock,
@@ -141,6 +142,11 @@ export function InstitutionModal({
             </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/30 to-transparent" />
+          <ModalBackButton
+            variant="overlay"
+            onClick={onClose}
+            className="absolute top-3 left-3 min-h-[44px] min-w-[44px]"
+          />
           <button
             type="button"
             onClick={onClose}

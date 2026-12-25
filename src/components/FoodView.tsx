@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import {
   CheckCircle2,
   Clock,
@@ -438,12 +439,15 @@ export function FoodView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-200 text-xs font-bold">
-                  {FOOD_CATEGORY_LABELS[selected.category]} · {selected.area}
-                </span>
-                <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => setSelected(null)} />
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-200 text-xs font-bold">
+                    {FOOD_CATEGORY_LABELS[selected.category]} · {selected.area}
+                  </span>
+                  <h2 className="mt-1.5 text-lg font-bold leading-snug">{selected.name}</h2>
+                </div>
               </div>
               <button
                 type="button"
@@ -576,10 +580,18 @@ export function FoodView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] p-6 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">
-                {editingSpot ? 'খাবার স্পট এডিট করুন' : 'নতুন খাবার / ফাস্টফুড স্পট যোগ করুন'}
-              </h3>
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton
+                  onClick={() => {
+                    setShowAdd(false);
+                    setEditingSpot(null);
+                  }}
+                />
+                <h3 className="text-base sm:text-lg font-bold truncate">
+                  {editingSpot ? 'খাবার স্পট এডিট করুন' : 'নতুন খাবার / ফাস্টফুড স্পট যোগ করুন'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => {

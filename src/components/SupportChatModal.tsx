@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   CheckCircle2,
   Headphones,
   LogIn,
@@ -43,6 +42,7 @@ import {
   type SupportMessage,
 } from '../types';
 import { checkActionCooldown, stripControlChars } from '../utils/security';
+import { ModalBackButton } from './ModalBackButton';
 
 interface Props {
   user: User | null;
@@ -483,19 +483,18 @@ export function SupportChatModal({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            {isAdmin && selectedChatId && (
-              <button
-                type="button"
-                onClick={() => {
+            <ModalBackButton
+              variant="onDark"
+              label={isAdmin && selectedChatId ? 'তালিকায় ফিরুন' : 'পেছনে যান'}
+              onClick={() => {
+                if (isAdmin && selectedChatId) {
                   setSelectedChatId(null);
                   setConfirmDeleteId(null);
-                }}
-                aria-label="তালিকায় ফিরুন"
-                className="md:hidden min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-            )}
+                } else {
+                  onClose();
+                }
+              }}
+            />
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                 isAdmin ? 'bg-amber-500 text-slate-950' : 'bg-white/15 text-white'

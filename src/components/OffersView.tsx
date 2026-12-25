@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalBackButton } from './ModalBackButton';
 import { AreaSelect } from './AreaSelect';
 import {
   BadgeCheck,
@@ -514,9 +515,11 @@ export function OffersView({
             className="animate-sheet-up w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-5 border-b border-slate-200 dark:border-[#223330] flex items-start justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#223330] flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ModalBackButton onClick={() => onSelectOffer(null)} />
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
                       (BADGE_STYLE[activeOffer.badge] || BADGE_STYLE.hot).bg
@@ -536,6 +539,7 @@ export function OffersView({
                   {activeOffer.institutionName}
                   {activeOffer.area ? ` · ${activeOffer.area}, রাজশাহী` : ''}
                 </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -661,14 +665,22 @@ export function OffersView({
             className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330] flex items-center justify-between">
-              <h3 className="text-base font-bold">
-                {editingOffer
-                  ? 'অফার / নোটিশ এডিট করুন'
-                  : isAdmin
-                  ? 'নতুন অফার / নোটিশ প্রকাশ করুন'
-                  : 'অফার পোস্ট করার আবেদন'}
-              </h3>
+            <div className="sticky top-0 z-10 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 backdrop-blur border-b border-slate-200 dark:border-[#223330] flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ModalBackButton
+                  onClick={() => {
+                    setShowAddForm(false);
+                    setEditingOffer(null);
+                  }}
+                />
+                <h3 className="text-base font-bold truncate">
+                  {editingOffer
+                    ? 'অফার / নোটিশ এডিট করুন'
+                    : isAdmin
+                    ? 'নতুন অফার / নোটিশ প্রকাশ করুন'
+                    : 'অফার পোস্ট করার আবেদন'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => {
