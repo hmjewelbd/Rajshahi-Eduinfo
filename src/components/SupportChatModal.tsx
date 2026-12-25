@@ -461,14 +461,14 @@ export function SupportChatModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
+      className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 md:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="লাইভ হেল্প চ্যাট"
     >
       <div
-        className={`animate-sheet-up w-full ${
-          isAdmin ? 'md:max-w-5xl' : 'md:max-w-2xl'
+        className={`animate-sheet-up w-full max-w-full min-w-0 ${
+          isAdmin ? 'md:max-w-3xl lg:max-w-4xl' : 'md:max-w-xl'
         } h-[92dvh] md:h-[85vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border ${
           isAdmin ? 'border-amber-400/50 dark:border-amber-500/40' : 'border-slate-200 dark:border-[#223330]'
         } overflow-hidden shadow-2xl`}
@@ -476,13 +476,13 @@ export function SupportChatModal({
       >
         {/* Top Modal Header */}
         <div
-          className={`flex items-center justify-between px-4 sm:px-5 py-3.5 border-b shrink-0 ${
+          className={`w-full min-w-0 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-3 border-b shrink-0 ${
             isAdmin
               ? 'bg-gradient-to-r from-[#241B10] via-[#1C1610] to-[#241B10] text-amber-50 border-amber-500/40'
               : 'bg-teal-800 text-white border-teal-900'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <ModalBackButton
               variant="onDark"
               label={isAdmin && selectedChatId ? 'তালিকায় ফিরুন' : 'পেছনে যান'}
@@ -569,14 +569,14 @@ export function SupportChatModal({
           </div>
         ) : isAdmin ? (
           /* Super Admin Split-Pane Live Inbox */
-          <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[310px_1fr]">
+          <div className="flex-1 min-h-0 min-w-0 w-full max-w-full grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[265px_minmax(0,1fr)] overflow-hidden">
             {/* Left Conversation List */}
             <aside
               className={`${
                 selectedChatId ? 'hidden md:flex' : 'flex'
-              } flex-col min-h-0 border-r border-slate-200 dark:border-[#223330] bg-slate-50/60 dark:bg-[#0E1615]`}
+              } flex-col min-h-0 min-w-0 overflow-hidden border-r border-slate-200 dark:border-[#223330] bg-slate-50/60 dark:bg-[#0E1615]`}
             >
-              <div className="p-3 space-y-2.5 border-b border-slate-200 dark:border-[#223330]">
+              <div className="p-2.5 sm:p-3 space-y-2 border-b border-slate-200 dark:border-[#223330] min-w-0">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -587,7 +587,7 @@ export function SupportChatModal({
                     className="w-full min-h-[38px] pl-8 pr-3 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#131E1C] text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1">
+                <div className="grid grid-cols-4 gap-1 min-w-0">
                   {(
                     [
                       { id: 'all', label: 'সব' },
@@ -600,7 +600,7 @@ export function SupportChatModal({
                       key={f.id}
                       type="button"
                       onClick={() => setAdminFilter(f.id)}
-                      className={`min-h-[32px] px-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                      className={`min-h-[32px] min-w-0 px-1 rounded-lg text-[10.5px] font-semibold truncate transition-colors ${
                         adminFilter === f.id
                           ? 'bg-amber-600 text-white'
                           : 'bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-950/20'
@@ -612,7 +612,7 @@ export function SupportChatModal({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-200/80 dark:divide-[#1E2E2B]">
+              <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden divide-y divide-slate-200/80 dark:divide-[#1E2E2B]">
                 {sortedAdminChats.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
                     <MessageSquareText className="w-8 h-8 mx-auto opacity-40" />
@@ -629,7 +629,7 @@ export function SupportChatModal({
                           setSelectedChatId(chat.id);
                           setConfirmDeleteId(null);
                         }}
-                        className={`w-full text-left p-3.5 transition-colors space-y-1.5 ${
+                        className={`w-full min-w-0 overflow-hidden text-left p-3 transition-colors space-y-1.5 ${
                           isActive
                             ? 'bg-amber-100/80 dark:bg-amber-950/35 border-l-4 border-amber-500'
                             : 'hover:bg-slate-100/80 dark:hover:bg-[#162220]'
@@ -687,7 +687,7 @@ export function SupportChatModal({
             <section
               className={`${
                 selectedChatId ? 'flex' : 'hidden md:flex'
-              } flex-col min-h-0 bg-white dark:bg-[#131E1C]`}
+              } flex-col min-h-0 min-w-0 w-full overflow-hidden bg-white dark:bg-[#131E1C]`}
             >
               {!activeChat ? (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-500 dark:text-slate-400 space-y-2">
@@ -698,8 +698,8 @@ export function SupportChatModal({
               ) : (
                 <>
                   {/* Thread Metadata Header */}
-                  <div className="px-4 py-3 border-b border-slate-200 dark:border-[#223330] bg-amber-50/40 dark:bg-amber-950/15 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="min-w-0">
+                  <div className="w-full min-w-0 px-3.5 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 dark:border-[#223330] bg-amber-50/40 dark:bg-amber-950/15 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="text-sm font-bold truncate">{activeChat.userName}</p>
                         <span
@@ -775,7 +775,7 @@ export function SupportChatModal({
                   </div>
 
                   {/* Messages Stream */}
-                  <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50 dark:bg-[#0D1514]">
+                  <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3 bg-slate-50/50 dark:bg-[#0D1514]">
                     {loadingMessages ? (
                       <p className="text-xs text-center text-slate-500 py-8">বার্তা লোড হচ্ছে...</p>
                     ) : messages.length === 0 ? (
@@ -821,7 +821,7 @@ export function SupportChatModal({
                   </div>
 
                   {/* Admin Quick Reply Snippets */}
-                  <div className="px-3 pt-2 pb-1 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  <div className="w-full max-w-full min-w-0 px-3 pt-2 pb-1 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                     {ADMIN_QUICK_REPLIES.map((snippet, idx) => (
                       <button
                         key={idx}
@@ -829,7 +829,7 @@ export function SupportChatModal({
                         onClick={() => setDraftText(snippet)}
                         className="px-2.5 py-1 rounded-lg border border-amber-300/70 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 text-[11px] text-amber-900 dark:text-amber-200 whitespace-nowrap shrink-0 hover:bg-amber-100 dark:hover:bg-amber-900/40"
                       >
-                        {snippet.slice(0, 32)}...
+                        {snippet.slice(0, 28)}...
                       </button>
                     ))}
                   </div>
@@ -840,7 +840,7 @@ export function SupportChatModal({
                       e.preventDefault();
                       void sendMessage(draftText);
                     }}
-                    className="p-3 bg-white dark:bg-[#131E1C] flex items-end gap-2 shrink-0"
+                    className="w-full min-w-0 p-2.5 sm:p-3 bg-white dark:bg-[#131E1C] flex items-end gap-2 shrink-0"
                   >
                     <textarea
                       rows={1}
@@ -854,13 +854,13 @@ export function SupportChatModal({
                         }
                       }}
                       placeholder="শিক্ষক বা প্রতিষ্ঠান মালিককে উত্তর লিখুন..."
-                      className="flex-1 min-h-[42px] max-h-28 resize-y rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="flex-1 min-w-0 w-full min-h-[42px] max-h-28 resize-y rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                     <button
                       type="submit"
                       disabled={sending || !draftText.trim()}
                       aria-label="উত্তর পাঠান"
-                      className="min-h-[42px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0"
+                      className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0"
                     >
                       <Send className="w-4 h-4" />
                       <span className="hidden sm:inline">{sending ? 'যাচ্ছে...' : 'পাঠান'}</span>
@@ -872,7 +872,7 @@ export function SupportChatModal({
           </div>
         ) : (
           /* Teacher / Institution Owner Chat View */
-          <div className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-hidden">
             {/* Compact Profile / Context Bar */}
             {!myChat || editingMeta ? (
               <div className="p-4 border-b border-slate-200 dark:border-[#223330] bg-teal-50/60 dark:bg-teal-950/25 space-y-3 shrink-0">
@@ -984,7 +984,7 @@ export function SupportChatModal({
             )}
 
             {/* Live Messages Stream */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50 dark:bg-[#0D1514]">
+            <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3 bg-slate-50/50 dark:bg-[#0D1514]">
               {loadingMessages ? (
                 <p className="text-xs text-center text-slate-500 py-8">চ্যাট লোড হচ্ছে...</p>
               ) : messages.length === 0 ? (
@@ -1067,7 +1067,7 @@ export function SupportChatModal({
                 e.preventDefault();
                 void sendMessage(draftText);
               }}
-              className="p-3 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex items-end gap-2 shrink-0"
+              className="w-full min-w-0 p-2.5 sm:p-3 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex items-end gap-2 shrink-0"
             >
               <textarea
                 rows={1}
@@ -1081,7 +1081,7 @@ export function SupportChatModal({
                   }
                 }}
                 placeholder="আপনার প্রশ্ন বা সমস্যার বিবরণ লিখুন..."
-                className="flex-1 min-h-[44px] max-h-28 resize-y rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="flex-1 min-w-0 w-full min-h-[44px] max-h-28 resize-y rounded-xl border border-slate-300 dark:border-[#2B403C] bg-slate-50 dark:bg-[#0F1817] px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
               <button
                 type="submit"

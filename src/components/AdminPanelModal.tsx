@@ -331,16 +331,16 @@ export function AdminPanelModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 md:p-6 overflow-hidden"
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="animate-sheet-up w-full md:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
+        className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-3xl max-h-[92dvh] md:max-h-[90vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/70 dark:bg-amber-950/20">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="w-full min-w-0 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/70 dark:bg-amber-950/20">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <ModalBackButton onClick={handleBack} />
             <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0" />
             <div className="min-w-0">
@@ -361,7 +361,7 @@ export function AdminPanelModal({
         </div>
 
         {/* Tab Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-5 py-3 border-b border-slate-200 dark:border-[#223330]">
+        <div className="w-full max-w-full min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3.5 sm:px-5 py-3 border-b border-slate-200 dark:border-[#223330]">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -424,7 +424,7 @@ export function AdminPanelModal({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-4">
           {/* Pending Applications */}
           {tab === 'pending' && (
             pendingInstitutions.length === 0 ? (

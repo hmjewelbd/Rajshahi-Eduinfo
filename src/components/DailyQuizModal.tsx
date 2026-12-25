@@ -1101,19 +1101,19 @@ export function DailyQuizModal({
 
   return (
     <div
-      className="fixed inset-0 z-[72] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
+      className="fixed inset-0 z-[72] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 md:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="কুইজ, অনলাইন ক্লাসভিত্তিক পরীক্ষা ও লার্নিং ড্যাশবোর্ড"
     >
       <div
-        className="animate-sheet-up w-full md:max-w-3xl max-h-[93dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"
+        className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-2xl lg:max-w-3xl max-h-[93dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-teal-700 via-emerald-700 to-cyan-800 text-white space-y-3">
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="w-full min-w-0 shrink-0 px-3.5 sm:px-6 pt-3.5 sm:pt-4 pb-3 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-teal-700 via-emerald-700 to-cyan-800 text-white space-y-3">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <ModalBackButton
                 variant="onDark"
                 onClick={() => {
@@ -1189,12 +1189,12 @@ export function DailyQuizModal({
           </div>
 
           {/* Mode Tabs */}
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/20">
+          <div className="w-full min-w-0 grid grid-cols-4 gap-1 p-1 rounded-xl bg-black/20">
             <button
               type="button"
               disabled={examStarted}
               onClick={() => navigateTab('quiz')}
-              className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-lg text-[10.5px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'quiz' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
             >
@@ -1204,7 +1204,7 @@ export function DailyQuizModal({
             <button
               type="button"
               onClick={() => navigateTab('live_exam')}
-              className={`relative min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`relative min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-lg text-[10.5px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'live_exam' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
             >
@@ -1218,7 +1218,7 @@ export function DailyQuizModal({
               type="button"
               disabled={examStarted}
               onClick={() => navigateTab('results')}
-              className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-lg text-[10.5px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'results' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
             >
@@ -1229,7 +1229,7 @@ export function DailyQuizModal({
               type="button"
               disabled={examStarted}
               onClick={() => navigateTab('dashboard')}
-              className={`min-h-[36px] px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
+              className={`min-h-[36px] min-w-0 px-1.5 sm:px-2 rounded-lg text-[10.5px] sm:text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'dashboard' ? 'bg-white text-teal-900 shadow-xs' : 'text-white/90 hover:bg-white/10'
               }`}
             >
@@ -1240,7 +1240,7 @@ export function DailyQuizModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 space-y-4">
           {/* ======================= TAB 1: DAILY PRACTICE QUIZ ======================= */}
           {activeTab === 'quiz' &&
             (finished ? (

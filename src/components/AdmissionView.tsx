@@ -1164,13 +1164,13 @@ export function AdmissionView({
       {/* Detail Bottom Sheet / Modal */}
       {selected && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm md:p-6"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm p-0 md:p-6 overflow-hidden"
           role="dialog"
           aria-modal="true"
           onClick={() => setSelected(null)}
         >
           <div
-            className="animate-sheet-up w-full md:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
+            className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-lg max-h-[88dvh] overflow-y-auto overflow-x-hidden rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className={`bg-gradient-to-br ${selected.accentColor} text-white p-4 sm:p-5 flex items-start justify-between gap-2.5 rounded-t-3xl`}>
@@ -1347,14 +1347,14 @@ export function AdmissionView({
       {/* Super Admin Add / Edit Admission Modal */}
       {isAdmin && editorDraft && (
         <div
-          className="fixed inset-0 z-[60] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
+          className="fixed inset-0 z-[60] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 md:p-6 overflow-hidden"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSubmitEditor}
             onClick={(e) => e.stopPropagation()}
-            className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
+            className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] overflow-hidden"
           >
             <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#223330] bg-amber-50/80 dark:bg-amber-950/25 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">

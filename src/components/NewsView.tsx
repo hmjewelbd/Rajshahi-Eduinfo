@@ -636,7 +636,7 @@ export function NewsView({
       {/* Rich Illustrated Reading Modal */}
       {activeArticle && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-6"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 md:p-6 overflow-hidden"
           role="dialog"
           aria-modal="true"
           onClick={() => {
@@ -645,7 +645,7 @@ export function NewsView({
           }}
         >
           <div
-            className="animate-sheet-up w-full md:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
+            className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-2xl max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cover Image */}
@@ -1100,12 +1100,12 @@ export function NewsView({
       {/* Add News Modal */}
       {showAdd && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm md:p-6"
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/55 backdrop-blur-sm p-0 md:p-6 overflow-hidden"
           role="dialog"
           aria-modal="true"
         >
           <div
-            className="animate-sheet-up w-full md:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
+            className="animate-sheet-up w-full max-w-full min-w-0 md:max-w-xl max-h-[92dvh] overflow-y-auto overflow-x-hidden rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2.5 px-4 sm:px-5 py-4 bg-white/95 dark:bg-[#131E1C]/95 border-b border-slate-200 dark:border-[#223330]">

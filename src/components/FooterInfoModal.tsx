@@ -85,7 +85,7 @@ export function FooterInfoModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+      className="no-print fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={meta.title}
@@ -93,7 +93,7 @@ export function FooterInfoModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-2xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#101A18] border border-slate-200 dark:border-[#223532] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-full min-w-0 sm:max-w-2xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#101A18] border border-slate-200 dark:border-[#223532] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-2.5 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-[#1E2E2B]">
           <div className="flex items-center gap-2.5 min-w-0">

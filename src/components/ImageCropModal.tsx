@@ -183,12 +183,12 @@ export function ImageCropModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="animate-sheet-up w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#243734] overflow-hidden shadow-2xl"
+        className="animate-sheet-up w-full max-w-full min-w-0 sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#243734] overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
