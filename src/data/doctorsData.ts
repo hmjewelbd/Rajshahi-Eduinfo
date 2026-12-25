@@ -852,3 +852,77 @@ export function getDoctorInitials(name: string): string {
   if (words.length === 1) return words[0].slice(0, 2);
   return `${words[0][0] || ''}${words[1][0] || ''}`;
 }
+
+export const DOCTOR_DISEASE_KEYWORDS: Record<DoctorCategory, string> = {
+  medicine:
+    'জ্বর ডেঙ্গু টাইফয়েড ম্যালেরিয়া ভাইরাল জ্বর দুর্বলতা ক্লান্তি শরীর ব্যথা সর্দি কাশি সংক্রমণ ডায়রিয়া বমি রক্তস্বল্পতা অ্যানিমিয়া অ্যালার্জি জেনারেল মেডিসিন বাতব্যথা fever dengue typhoid malaria weakness viral infection anemia general medicine',
+  cardiology:
+    'হৃদরোগ হার্ট বুক ব্যথা বুকে ব্যথা বুক ধড়ফড় হার্ট অ্যাটাক হার্ট ব্লক এনজিওগ্রাম রিং প্রেসার উচ্চ রক্তচাপ রক্তচাপ বাতজ্বর কোলেস্টেরল শ্বাসকষ্ট ইকো ইসিজি heart chest pain cardiac hypertension high blood pressure bp palpitation rheumatic cholesterol',
+  gynae:
+    'গাইনি প্রসূতি গর্ভবতী ডেলিভারি নরমাল ডেলিভারি সিজার মাসিক অনিয়মিত পিরিয়ড বন্ধ্যাত্ব জরায়ু ডিম্বাশয় সাদা স্রাব তলপেট ব্যথা মেয়েলী রোগ স্ত্রীরোগ মেনোপজ পিসিওএস গর্ভপাত gynae gynecology obstetrics pregnancy delivery caesarean infertility period pcos uterus female',
+  pediatrics:
+    'শিশু বাচ্চা নবজাতক বাচ্চার জ্বর বাচ্চার কাশি বাচ্চার ডায়রিয়া বাচ্চার বমি নিউমোনিয়া টিকা ওজন কম অপুষ্টি অটিজম শিশু বক্ষব্যাধি child baby newborn pediatric infant fever cough pneumonia vaccine',
+  neurology:
+    'মাথা ব্যথা মাইগ্রেন মাথা ঘোরা স্ট্রোক প্যারালাইসিস অবশ খিঁচুনি মৃগী স্মৃতিভ্রম হাত পা কাঁপা স্নায়ু নার্ভ ঘাড় ব্যথা কোমর ব্যথা পিঠ ব্যথা ঘুম না হওয়া বিষণ্ণতা ব্রেন নিউরো neurology brain stroke migraine headache dizziness paralysis epilepsy nerve tremor spine',
+  orthopedics:
+    'হাড় হাড় ভাঙা জয়েন্ট ব্যথা হাঁটু ব্যথা কোমর ব্যথা ঘাড় ব্যথা কাঁধ ব্যথা মেরুদণ্ড স্পাইন আর্থ্রাইটিস বাত গেঁটেবাত মচকে যাওয়া আঘাত প্লাস্টার ব্যাক পেইন পা ব্যথা গোড়ালি ব্যথা orthopedics bone fracture joint knee back pain arthritis spine sprain',
+  gastro:
+    'গ্যাস্ট্রিক আলসার পেট ব্যথা পেট ফাঁপা বুক জ্বালা এসিডিটি বদহজম লিভার জন্ডিস হেপাটাইটিস ফ্যাটি লিভার লিভার সিরোসিস কোষ্ঠকাঠিন্য পাইলস মলদ্বারে রক্ত বমি ক্ষুধামন্দা অগ্ন্যাশয় পিত্তথলি gastric acidity ulcer stomach pain liver jaundice hepatitis fatty liver constipation ibs',
+  skin:
+    'চর্ম এলার্জি চুলকানি র‍্যাশ দাদ ছুলি একজিমা সোরিয়াসিস ব্রণ পিম্পল মেছতা চুল পড়া টাক শ্বেতী যৌনরোগ সিফিলিস গনোরিয়া নখের রোগ ঘামাচি ফাঙ্গাস ছত্রাক ত্বক skin allergy itching eczema psoriasis acne pimple hair fall vitiligo fungal sex std',
+  ent:
+    'নাক কান গলা টনসিল সাইনাস সাইনোসাইটিস কান ব্যথা কান পাকা কানে কম শোনা নাক ডাকা নাক বন্ধ পলিপ গলা ব্যথা গলা ভাঙা থাইরয়েড টিউমার মাথা ঘোরা ent ear nose throat sinus tonsil hearing snoring thyroid voice',
+  eye:
+    'চোখ চক্ষু ছানি চশমা ঝাপসা দেখা চোখে ব্যথা চোখ লাল চোখ ওঠা গ্লুকোমা রেটিনা চোখে পানি পড়া মাংস বৃদ্ধি অশ্রুনালী ট্যারা চোখ eye vision cataract glasses glaucoma retina red eye blurred',
+  diabetes:
+    'ডায়াবেটিস সুগার ইনসুলিন থাইরয়েড হরমোন গলগণ্ড ওজন বাড়া ওজন কমা পিসিওএস গ্রোথ হরমোন প্রোল্যাক্টিন পিটুইটারি রক্তে শর্করা diabetes sugar insulin thyroid hormone goiter endocrine pcos obesity',
+  surgery:
+    'সার্জারি অপারেশন হার্নিয়া অ্যাপেন্ডিক্স পিত্তথলি পাথর গলব্লাডার পাইলস ফিস্টুলা ফিশার ব্রেস্ট টিউমার স্তন চাকা ফোঁড়া অণ্ডকোষ হাইড্রোসিল ল্যাপারোস্কোপি কাটাছেঁড়া surgery operation hernia appendix gallstone piles fistula tumor lump',
+  chest:
+    'হাঁপানি অ্যাজমা শ্বাসকষ্ট বক্ষব্যাধি ফুসফুস যক্ষ্মা টিবি দীর্ঘমেয়াদি কাশি বুকে কফ ব্রঙ্কাইটিস নিউমোনিয়া সিওপিডি প্লুরিসি নাক ডাকা asthma breathing chest lung tuberculosis tb cough bronchitis copd pneumonia',
+  oncology:
+    'ক্যান্সার টিউমার কেমোথেরাপি রেডিওথেরাপি স্তন ক্যান্সার জরায়ু ক্যান্সার ফুসফুস ক্যান্সার লিভার ক্যান্সার রক্তের ক্যান্সার লিউকেমিয়া লাম্প গাঁট বায়োপসি cancer tumor oncology chemotherapy radiotherapy lump biopsy leukemia',
+  urology:
+    'কিডনি পাথর প্রস্রাব প্রস্রাব জ্বালাপোড়া মূত্রনালী প্রোস্টেট প্রস্রাব আটকে যাওয়া ইউরিন ইনফেকশন অণ্ডকোষ ব্লাডার পাথর কিডনি ব্যথা urology kidney stone urine prostate bladder urinary infection',
+  dental:
+    'দাঁত মাড়ি দাঁত ব্যথা আক্কেল দাঁত রুট ক্যানেল স্কেলিং ফিলিং ক্যাপ ব্রিজ ব্রেসেস মুখের ঘা মাড়ি থেকে রক্ত দাঁতের শিরশিরানি dental toothache gum root canal scaling braces',
+  other:
+    'বিশেষজ্ঞ চিকিৎসা পরামর্শ মানসিক স্বাস্থ্য রিহ্যাব ফিজিওথেরাপি পুষ্টি নিউট্রিশন',
+};
+
+function normalizeSearchDigits(text: string): string {
+  const bnDigits = '০১২৩৪৫৬৭৮৯';
+  return text.replace(/[০-৯]/g, (d) => String(bnDigits.indexOf(d)));
+}
+
+export function matchesDoctorSearch(doc: DoctorProfile, rawQuery: string): boolean {
+  const q = normalizeSearchDigits(rawQuery.trim().toLowerCase());
+  if (!q) return true;
+  const diseaseKw = DOCTOR_DISEASE_KEYWORDS[doc.specialtyCategory] || '';
+  const hay = normalizeSearchDigits(
+    [
+      doc.name,
+      doc.nameEn || '',
+      doc.degrees,
+      doc.specialty,
+      doc.experience,
+      doc.workplace,
+      doc.chamber,
+      doc.roomNo || '',
+      doc.location,
+      doc.area,
+      doc.visitingHours,
+      doc.visitingDays,
+      doc.feeNew,
+      doc.feeFollowup || '',
+      doc.serialPhone,
+      diseaseKw,
+    ]
+      .join(' ')
+      .toLowerCase()
+  );
+  if (hay.includes(q)) return true;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return tokens.length > 1 && tokens.every((t) => hay.includes(t));
+}
+

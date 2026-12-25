@@ -2803,10 +2803,19 @@ export default function App() {
             : 0,
         explanation: (q.explanation || '').trim().slice(0, 400),
       }));
+      const difficulty: LiveExamConfig['difficulty'] =
+        config.difficulty === 'easy' ||
+        config.difficulty === 'medium' ||
+        config.difficulty === 'hard' ||
+        config.difficulty === 'very_hard'
+          ? config.difficulty
+          : 'very_hard';
+      const medium: LiveExamConfig['medium'] = config.medium === 'en' ? 'en' : 'bn';
       const payload: Record<string, unknown> = {
         title: config.title.trim().slice(0, 180),
         classLevel: config.classLevel.trim().slice(0, 80),
         subject: config.subject.trim().slice(0, 100),
+        medium,
         examDate: config.examDate.trim().slice(0, 20),
         startTime: config.startTime.trim().slice(0, 10),
         endTime: config.endTime.trim().slice(0, 10),
@@ -2817,7 +2826,7 @@ export default function App() {
         resultAt: Timestamp.fromMillis(Math.max(0, Math.round(config.resultAtMs))),
         durationSec: Math.max(60, Math.min(7200, Math.round(config.durationSec || 300))),
         totalMarks: Math.max(1, Math.min(100, cleanQuestions.length || config.totalMarks || 20)),
-        difficulty: 'very_hard',
+        difficulty,
         isEnabled: Boolean(config.isEnabled),
         resultPublished: Boolean(config.resultPublished),
         questionSource: config.questionSource === 'manual' ? 'manual' : 'online_ai',
@@ -2833,6 +2842,8 @@ export default function App() {
       setLiveExamConfig({
         ...config,
         id: 'current',
+        medium,
+        difficulty,
         questions: cleanQuestions,
         totalMarks: payload.totalMarks as number,
       });
@@ -2847,6 +2858,8 @@ export default function App() {
     classLevel: string;
     subject: string;
     topic?: string;
+    medium?: LiveExamConfig['medium'];
+    difficulty?: LiveExamConfig['difficulty'];
   }): Promise<LiveExamQuestion[]> {
     if (!isAdmin || !user) {
       throw new Error('শুধুমাত্র সুপার এডমিন প্রশ্ন সংগ্রহ করতে পারবেন।');
@@ -2871,21 +2884,14 @@ export default function App() {
 
   async function handlePublishResultsNow(exam: LiveExamConfig) {
     if (!isAdmin || !user) return;
-    const nowMs = Date.now() - 5000;
+    const nowMs = Date.now() - 60_000;
     const nowTs = Timestamp.fromMillis(nowMs);
     const dhakaHm = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Dhaka',
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
-    }).format(new Date(nowMs));
-
-    await handleSaveLiveExam({
-      ...exam,
-      resultPublished: true,
-      resultAtMs: nowMs,
-      resultTime: dhakaHm,
-    });
+    }).format(new Date());
 
     try {
       const resultsSnap = await getDocs(collection(db, 'liveExams', exam.id, 'publicResults'));
@@ -2897,10 +2903,17 @@ export default function App() {
         }
         await batch.commit();
       }
-      showToast('ফলাফল সবার জন্য এখনই উন্মুক্ত করা হয়েছে!');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `liveExams/${exam.id}/publicResults`);
     }
+
+    await handleSaveLiveExam({
+      ...exam,
+      resultPublished: true,
+      resultAtMs: Math.max(exam.startAtMs || 0, nowMs),
+      resultTime: dhakaHm,
+    });
+    showToast('ফলাফল সবার জন্য এখনই উন্মুক্ত করা হয়েছে!');
   }
 
   async function handleFetchExamSubmissions(examId: string): Promise<LiveExamSubmission[]> {
@@ -4879,14 +4892,14 @@ export default function App() {
     { id: 'offers', label: getMenuLabel(siteSettings, 'offers'), shortLabel: getMenuLabel(siteSettings, 'offers'), desc: 'ডিসকাউন্ট, প্যাকেজ ও নোটিশ', icon: Flame },
     { id: 'admission', label: getMenuLabel(siteSettings, 'admission'), shortLabel: getMenuLabel(siteSettings, 'admission'), desc: 'পাবলিক ভার্সিটি ও বোর্ড ফরম পূরণ', icon: GraduationCap },
     { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
-    { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'স্মার্ট A4 বোর্ড প্রশ্নপত্র', icon: FileText },
+    { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'শুধুমাত্র প্রো ইউজার (A4/A3)', icon: FileText },
+    { id: 'doctors', label: getMenuLabel(siteSettings, 'doctors'), shortLabel: getMenuLabel(siteSettings, 'doctors'), desc: 'বিশেষজ্ঞ ডাক্তার, চেম্বার ও মোবাইল নং', icon: Stethoscope },
     { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
     ...(isNewsMenuActive
       ? [{ id: 'news' as AppTab, label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper }]
       : []),
-    { id: 'doctors', label: getMenuLabel(siteSettings, 'doctors'), shortLabel: getMenuLabel(siteSettings, 'doctors'), desc: 'বিশেষজ্ঞ ডাক্তার, চেম্বার ও সিরিয়াল', icon: Stethoscope },
   ];
 
   const mobilePrimaryItems = navItems.slice(0, mobileVisibleCount);
@@ -5067,6 +5080,9 @@ export default function App() {
                 >
                   <Icon className="reh-nav-icon w-3.5 h-3.5 shrink-0" />
                   <span className="whitespace-nowrap shrink-0">{item.label}</span>
+                  {item.id === 'generator' && !hasProAccess && (
+                    <Crown className="w-3 h-3 text-amber-500 shrink-0" aria-label="প্রো ফিচার" />
+                  )}
                 </button>
               );
             })}
@@ -5651,19 +5667,53 @@ export default function App() {
           )}
 
           {activeTab === 'generator' && (
-            <QuestionGeneratorView
-              user={user}
-              hasProAccess={Boolean(
-                isAdmin ||
-                  (subscription?.status === 'active' &&
-                    new Date(subscription.expiresAt).getTime() > Date.now())
-              )}
-              savedPapers={savedPapers}
-              onSavePaper={handleSavePaper}
-              onDeletePaper={handleDeletePaper}
-              onRequireLogin={handleLogin}
-              onOpenPayment={() => setShowPaymentModal(true)}
-            />
+            hasProAccess ? (
+              <QuestionGeneratorView
+                user={user}
+                hasProAccess={hasProAccess}
+                savedPapers={savedPapers}
+                onSavePaper={handleSavePaper}
+                onDeletePaper={handleDeletePaper}
+                onRequireLogin={handleLogin}
+                onOpenPayment={() => setShowPaymentModal(true)}
+              />
+            ) : (
+              <div className="max-w-xl mx-auto my-6 sm:my-10 rounded-3xl border border-amber-300/80 dark:border-amber-700/60 bg-white dark:bg-[#131E1C] p-6 sm:p-8 text-center space-y-5 shadow-lg">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-md">
+                  <Crown className="w-7 h-7" />
+                </div>
+                <div className="space-y-2">
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-extrabold">
+                    প্রো ইউজার এক্সক্লুসিভ ফিচার
+                  </span>
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+                    স্মার্ট প্রশ্নপত্র জেনারেটর শুধুমাত্র প্রো মেম্বারদের জন্য
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    বোর্ড ও স্কুল/কলেজ স্ট্যান্ডার্ড প্রশ্নপত্র তৈরি, কাস্টম প্রশ্ন সেট, Word/PDF এক্সপোর্ট এবং আনলিমিটেড প্রিন্ট-রেডি ফরম্যাটিং ব্যবহার করতে আপনার প্রো প্ল্যান সক্রিয় করুন।
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(true)}
+                    className="btn-cta-hover min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-sm font-extrabold inline-flex items-center gap-2 shadow-sm"
+                  >
+                    <Crown className="w-4 h-4" />
+                    প্রো প্ল্যান চালু করুন
+                  </button>
+                  {!user && (
+                    <button
+                      type="button"
+                      onClick={handleLogin}
+                      className="min-h-[44px] px-5 rounded-xl border border-slate-300 dark:border-[#2B403C] text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#1C2B28]"
+                    >
+                      ইতিমধ্যে প্রো? লগইন করুন
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
           )}
 
           {activeTab === 'news' && isNewsMenuActive && (
@@ -5696,6 +5746,8 @@ export default function App() {
           {activeTab === 'doctors' && (
             <DoctorsView
               doctors={publicDoctors}
+              reviews={allReviews}
+              user={user}
               isAdmin={isAdmin}
               onOpenAddDoctor={() =>
                 setDoctorFormState({ open: true, mode: 'create', target: null })
@@ -5707,6 +5759,9 @@ export default function App() {
                 setDoctorFormState({ open: true, mode: 'edit_request', target: docItem })
               }
               onDeleteDoctor={handleDeleteDoctor}
+              onAddReview={handleAddReview}
+              onDeleteReview={handleDeleteReview}
+              onRequireLogin={handleLogin}
               onNotify={showToast}
             />
           )}
@@ -5890,6 +5945,11 @@ export default function App() {
                       {item.id === 'compare' && compareIds.length > 0 && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold tabular-nums">
                           {toBengaliDigits(compareIds.length)}
+                        </span>
+                      )}
+                      {item.id === 'generator' && !hasProAccess && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold inline-flex items-center gap-0.5">
+                          <Crown className="w-2.5 h-2.5" /> প্রো
                         </span>
                       )}
                     </div>

@@ -2956,30 +2956,91 @@ app.post('/api/exam/generate-questions', questionGenMinuteLimiter, verifyCsrfOri
     classLevel?: unknown;
     subject?: unknown;
     topic?: unknown;
+    medium?: unknown;
+    difficulty?: unknown;
   };
   const classLevel = cleanText(body.classLevel, '৯ম-১০ম (SSC)', 80);
   const subject = cleanText(body.subject, 'সাধারণ বিজ্ঞান ও গণিত', 100);
   const topic = cleanText(body.topic, 'সম্পূর্ণ বই ও বোর্ড/ভর্তি স্ট্যান্ডার্ড', 180);
+  const medium = body.medium === 'en' ? 'en' : 'bn';
+  const difficultyRaw = typeof body.difficulty === 'string' ? body.difficulty : 'very_hard';
+  const difficulty: 'easy' | 'medium' | 'hard' | 'very_hard' =
+    difficultyRaw === 'easy' || difficultyRaw === 'medium' || difficultyRaw === 'hard' || difficultyRaw === 'very_hard'
+      ? difficultyRaw
+      : 'very_hard';
 
-  const examPrompt = `বাংলাদেশের "${classLevel}" শ্রেণির "${subject}" বিষয়ের (অধ্যায়/টপিক: ${topic}) উপর অনলাইন প্রতিযোগিতামূলক পরীক্ষার জন্য ঠিক ২০টি অত্যন্ত কঠিন (Very Hard / উচ্চতর দক্ষতা, প্রয়োগমূলক, বিশ্লেষণধর্মী ও ভর্তি/অলিম্পিয়াড/বোর্ড স্ট্যান্ডার্ড) বহুনির্বাচনি প্রশ্ন (MCQ) সংগ্রহ ও প্রণয়ন করুন।
+  const difficultyGuide: Record<typeof difficulty, string> = {
+    easy: 'সহজ (Easy — মৌলিক ধারণা, সরাসরি পাঠ্যবই ও প্রাথমিক অনুধাবনমূলক)',
+    medium: 'মধ্যম (Medium — বোর্ড পরীক্ষার স্বাভাবিক স্ট্যান্ডার্ড, অনুধাবন ও সাধারণ প্রয়োগমূলক)',
+    hard: 'কঠিন (Hard — বিশ্লেষণধর্মী, সৃজনশীল প্রয়োগ ও গাণিতিক যুক্তিনির্ভর)',
+    very_hard: 'খুব কঠিন (Very Hard — উচ্চতর দক্ষতা, বহুপদী সমাপ্তিসূচক, অলিম্পিয়াড ও ভর্তি পরীক্ষার গভীর বিশ্লেষণমূলক)',
+  };
+
+  const mediumGuide =
+    medium === 'en'
+      ? 'English Medium / English Version: Write ALL questions, 4 options, and concise explanations in clear, grammatically accurate academic English (use standard Unicode symbols like x², √, θ, H₂O).'
+      : 'বাংলা মাধ্যম: প্রশ্ন, ৪টি বিকল্প ও সংক্ষিপ্ত ব্যাখ্যা শুদ্ধ ও প্রাঞ্জল বাংলায় লিখুন (ইংরেজি বা ICT-র প্রযোজ্য পরিভাষা ও গণিত/বিজ্ঞানের পরিষ্কার ইউনিকোড চিহ্ন x², √, θ, H₂O ব্যবহার করুন)।';
+
+  const buildExamPrompt = (neededCount: number, existingQuestions: string[] = []) => {
+    const avoidBlock =
+      existingQuestions.length > 0
+        ? `\n\nএই প্রশ্নগুলো ইতিমধ্যে নেওয়া হয়েছে, এগুলোর কোনো পুনরাবৃত্তি করবেন না:\n- ${existingQuestions.slice(0, 30).join('\n- ')}`
+        : '';
+    return `বাংলাদেশের NCTB পাঠ্যক্রম অনুযায়ী "${classLevel}" শ্রেণির "${subject}" বিষয়ের (অধ্যায়/টপিক: ${topic}) উপর অনলাইন পরীক্ষার প্রশ্নব্যাংক থেকে অন্তত ${neededCount}টি সম্পূর্ণ মৌলিক, নির্ভুল ও মানসম্মত বহুনির্বাচনি প্রশ্ন (MCQ) সংগ্রহ ও প্রণয়ন করুন যাতে সুপার এডমিন যাচাই করে সেরা ২০টি বাছাই করতে পারেন।
 
 কঠোর নিয়মাবলি:
-1. মোট প্রশ্ন সংখ্যা অবশ্যই ঠিক ২০টি হতে হবে (২০ মার্ক, প্রতিটি ১ মার্ক)।
-2. প্রতিটি প্রশ্নের মান খুব কঠিন হতে হবে — সাধারণ মুখস্থ প্রশ্ন বাদ দিয়ে গাণিতিক সমস্যা, তাত্ত্বিক গভীর বিশ্লেষণ, বহুপদী সমাপ্তিসূচক (i, ii, iii যুক্ত) ও বাস্তব প্রয়োগভিত্তিক প্রশ্ন দিন।
-3. প্রতিটি প্রশ্নে options অ্যারেতে ঠিক ৪টি স্পষ্ট বিকল্প উত্তর দিন (বিকল্পগুলোর সামনে ক/খ/গ/ঘ লিখবেন না)।
-4. correctIndex হবে 0, 1, 2 বা 3 (সঠিক বিকল্পের শূন্য-ভিত্তিক ইনডেক্স)।
-5. explanation-এ ২–৩ লাইনে পরিষ্কার ব্যাখ্যা দিন।
-6. ভাষা: প্রশ্ন ও অপশন শুদ্ধ বাংলায় (ইংরেজি বা ICT-র প্রযোজ্য পরিভাষা ছাড়া); গণিত/বিজ্ঞানের প্রতীক পরিষ্কার ইউনিকোডে লিখুন (x², √, θ, H₂O)।`;
+1. মোট প্রশ্ন সংখ্যা অবশ্যই ${neededCount}টি হতে হবে (কোনোভাবেই এর কম নয়)।
+2. মাধ্যম: ${mediumGuide}
+3. কঠিনতার মান: ${difficultyGuide[difficulty]}
+4. প্রতিটি প্রশ্নে options অ্যারেতে ঠিক ৪টি স্পষ্ট ও পরস্পর ভিন্ন বিকল্প দিন (বিকল্পগুলোর সামনে ক/খ/গ/ঘ বা A/B/C/D লিখবেন না)।
+5. correctIndex হবে 0, 1, 2 বা 3 (সঠিক বিকল্পের শূন্য-ভিত্তিক ইনডেক্স)।
+6. explanation-এ ১–২ লাইনে সংক্ষিপ্ত ও নির্ভুল ব্যাখ্যা দিন।${avoidBlock}`;
+  };
 
-  let interaction;
-  let grounded = false;
-  try {
-    try {
-      interaction = await ai.interactions.create({
+  const parseQuestionsFromRaw = (rawText: string, prefixSeed: number) => {
+    let rawJson = (rawText || '').trim();
+    if (rawJson.startsWith('```')) {
+      rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    }
+    const parsed = JSON.parse(rawJson || '{"questions":[]}') as {
+      questions?: Array<Record<string, unknown>>;
+    };
+    return (Array.isArray(parsed.questions) ? parsed.questions : [])
+      .map((q, idx) => {
+        const optsRaw = Array.isArray(q.options) ? q.options : [];
+        const opts = optsRaw
+          .map((o) => cleanText(o, '', 220).replace(/^[কখগঘABCDabcd][.)]\s*/, ''))
+          .filter(Boolean)
+          .slice(0, 4);
+        while (opts.length < 4) opts.push(medium === 'en' ? `Option ${opts.length + 1}` : `বিকল্প ${opts.length + 1}`);
+        const rawIdx = Number(q.correctIndex);
+        const correctIndex = (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx <= 3 ? rawIdx : 0) as
+          | 0
+          | 1
+          | 2
+          | 3;
+        return {
+          id: `exam-q-${prefixSeed}-${idx + 1}`,
+          question: cleanText(q.question, '', 500),
+          options: [opts[0], opts[1], opts[2], opts[3]] as [string, string, string, string],
+          correctIndex,
+          explanation: cleanText(
+            q.explanation,
+            medium === 'en' ? 'Review the relevant textbook chapter.' : 'পাঠ্যবইয়ের সংশ্লিষ্ট অধ্যায় দেখুন।',
+            450
+          ),
+        };
+      })
+      .filter((q) => q.question.length >= 6);
+  };
+
+  const runPoolCall = async (promptText: string, useSearch: boolean) => {
+    if (useSearch) {
+      return ai.interactions.create({
         model: 'gemini-helium',
-        input: examPrompt,
+        input: promptText,
         system_instruction:
-          'আপনি বাংলাদেশের একজন শীর্ষ বোর্ড পরীক্ষক ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। অনলাইন ও NCTB সিলেবাস যাচাই করে ২০টি খুব কঠিন, নির্ভুল ও মানসম্মত MCQ JSON আকারে প্রদান করুন।',
+          'আপনি বাংলাদেশের একজন অভিজ্ঞ বোর্ড ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। অনলাইন ও NCTB সিলেবাস অনুসরণ করে চাওয়া সংখ্যক সম্পূর্ণ নির্ভুল MCQ JSON আকারে প্রদান করুন।',
         tools: [{ type: 'google_search' }],
         generation_config: { thinking_level: 'low' },
         store: false,
@@ -2989,56 +3050,56 @@ app.post('/api/exam/generate-questions', questionGenMinuteLimiter, verifyCsrfOri
           schema: LIVE_EXAM_MCQ_SCHEMA,
         },
       });
+    }
+    return ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: promptText,
+      system_instruction:
+        'আপনি বাংলাদেশের একজন অভিজ্ঞ বোর্ড ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। চাওয়া সংখ্যক নির্ভুল ও মানসম্মত MCQ JSON আকারে প্রদান করুন।',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: LIVE_EXAM_MCQ_SCHEMA,
+      },
+    });
+  };
+
+  let grounded = false;
+  try {
+    const seed = Date.now();
+    let interaction;
+    try {
+      interaction = await runPoolCall(buildExamPrompt(42), true);
       grounded = true;
     } catch {
-      interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        input: examPrompt,
-        system_instruction:
-          'আপনি বাংলাদেশের একজন শীর্ষ বোর্ড পরীক্ষক ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। ঠিক ২০টি খুব কঠিন, নির্ভুল ও মানসম্মত MCQ JSON আকারে প্রদান করুন।',
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: LIVE_EXAM_MCQ_SCHEMA,
-        },
-      });
+      interaction = await runPoolCall(buildExamPrompt(42), false);
     }
 
-    let rawJson = (interaction.output_text || '').trim();
-    if (rawJson.startsWith('```')) {
-      rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    const dedupeMap = new Map<string, ReturnType<typeof parseQuestionsFromRaw>[number]>();
+    for (const item of parseQuestionsFromRaw(interaction.output_text || '', seed)) {
+      const key = item.question.toLowerCase().replace(/\s+/g, ' ').trim();
+      if (!dedupeMap.has(key)) dedupeMap.set(key, item);
     }
-    const parsed = JSON.parse(rawJson || '{"questions":[]}') as {
-      questions?: Array<Record<string, unknown>>;
-    };
 
-    const normalized = (Array.isArray(parsed.questions) ? parsed.questions : [])
-      .map((q, idx) => {
-        const optsRaw = Array.isArray(q.options) ? q.options : [];
-        const opts = optsRaw
-          .map((o) => cleanText(o, '', 220).replace(/^[কখগঘABCDabcd][.)]\s*/, ''))
-          .filter(Boolean)
-          .slice(0, 4);
-        while (opts.length < 4) opts.push(`বিকল্প ${opts.length + 1}`);
-        const rawIdx = Number(q.correctIndex);
-        const correctIndex = (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx <= 3 ? rawIdx : 0) as
-          | 0
-          | 1
-          | 2
-          | 3;
-        return {
-          id: `exam-q-${Date.now()}-${idx + 1}`,
-          question: cleanText(q.question, '', 500),
-          options: [opts[0], opts[1], opts[2], opts[3]] as [string, string, string, string],
-          correctIndex,
-          explanation: cleanText(q.explanation, 'পাঠ্যবইয়ের সংশ্লিষ্ট অধ্যায় দেখুন।', 600),
-        };
-      })
-      .filter((q) => q.question.length >= 6)
-      .slice(0, 20);
+    // Top-up pass if fewer than 40 unique questions returned
+    if (dedupeMap.size < 40) {
+      const remaining = Math.max(12, 42 - dedupeMap.size);
+      const existingTitles = Array.from(dedupeMap.values()).map((q) => q.question);
+      try {
+        const topUp = await runPoolCall(buildExamPrompt(remaining, existingTitles), false);
+        for (const item of parseQuestionsFromRaw(topUp.output_text || '', seed + 1000)) {
+          const key = item.question.toLowerCase().replace(/\s+/g, ' ').trim();
+          if (!dedupeMap.has(key)) dedupeMap.set(key, item);
+        }
+      } catch {
+        // Proceed with whatever unique pool was fetched
+      }
+    }
 
-    if (normalized.length < 10) {
+    const pool = Array.from(dedupeMap.values()).slice(0, 48);
+
+    if (pool.length < 20) {
       return res.status(502).json({
         ok: false,
         error: 'পর্যাপ্ত মানসম্মত প্রশ্ন তৈরি হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
@@ -3048,7 +3109,7 @@ app.post('/api/exam/generate-questions', questionGenMinuteLimiter, verifyCsrfOri
     return res.json({
       ok: true,
       grounded,
-      questions: normalized,
+      questions: pool,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';

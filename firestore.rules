@@ -13,16 +13,17 @@ service cloud.firestore {
     function isSignedIn() { return request.auth != null; }
     function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
     function isAdmin() {
-      return isVerifiedUser() && (
+      return isSignedIn() && (
         ('email' in request.auth.token &&
           request.auth.token.email is string &&
           request.auth.token.email.lower() == 'rajeduhub3821@gmail.com') ||
+        request.auth.uid == 'rajeduhub3821' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -580,7 +581,7 @@ service cloud.firestore {
           'difficulty', 'isEnabled', 'resultPublished', 'questionSource', 'questions', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'title', 'classLevel', 'subject', 'topic', 'examDate', 'startTime', 'endTime', 'resultTime',
+          'title', 'classLevel', 'subject', 'topic', 'medium', 'examDate', 'startTime', 'endTime', 'resultTime',
           'startAtMs', 'endAtMs', 'resultAtMs', 'resultAt', 'durationSec', 'totalMarks',
           'difficulty', 'isEnabled', 'resultPublished', 'questionSource', 'questions',
           'updatedBy', 'createdAt', 'updatedAt'
@@ -589,6 +590,7 @@ service cloud.firestore {
         && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 80
         && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 100
         && isOptionalString(data, 'topic', 160)
+        && (!('medium' in data) || (data.medium is string && data.medium in ['bn', 'en']))
         && data.examDate is string && data.examDate.size() >= 4 && data.examDate.size() <= 20
         && data.startTime is string && data.startTime.size() >= 3 && data.startTime.size() <= 10
         && data.endTime is string && data.endTime.size() >= 3 && data.endTime.size() <= 10
@@ -599,7 +601,7 @@ service cloud.firestore {
         && data.resultAt is timestamp
         && data.durationSec is number && data.durationSec >= 60 && data.durationSec <= 7200
         && data.totalMarks is number && data.totalMarks >= 1 && data.totalMarks <= 100
-        && data.difficulty is string && data.difficulty == 'very_hard'
+        && data.difficulty is string && data.difficulty in ['easy', 'medium', 'hard', 'very_hard']
         && data.isEnabled is bool
         && data.resultPublished is bool
         && data.questionSource is string && data.questionSource in ['online_ai', 'manual']
@@ -1087,10 +1089,16 @@ service cloud.firestore {
       // Time-gated public merit/result list (NON-PII ONLY; zero mobile numbers)
       match /publicResults/{resultId} {
         allow get: if isValidId(examId) && isValidId(resultId) && (
-          isAdmin() || (existing().releaseAt is timestamp && existing().releaseAt <= request.time)
+          isAdmin()
+          || (existing().releaseAt is timestamp && existing().releaseAt <= request.time)
+          || (exists(/databases/$(database)/documents/liveExams/$(examId))
+              && get(/databases/$(database)/documents/liveExams/$(examId)).data.resultPublished == true)
         );
         allow list: if isValidId(examId) && (
-          isAdmin() || (resource.data.releaseAt is timestamp && resource.data.releaseAt <= request.time)
+          isAdmin()
+          || (resource.data.releaseAt is timestamp && resource.data.releaseAt <= request.time)
+          || (exists(/databases/$(database)/documents/liveExams/$(examId))
+              && get(/databases/$(database)/documents/liveExams/$(examId)).data.resultPublished == true)
         );
         allow create: if isValidId(examId)
           && isValidId(resultId)

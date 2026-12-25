@@ -342,7 +342,16 @@ export function SiteFooter({
                   onClick={() => onNavigateTab('generator')}
                   className="hover:text-blue-300 transition-colors"
                 >
-                  • {getMenuLabel(settings, 'generator')} জেনারেটর
+                  • {getMenuLabel(settings, 'generator')} জেনারেটর (প্রো)
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('doctors')}
+                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
+                >
+                  • {getMenuLabel(settings, 'doctors')} ও চেম্বার তথ্য
                 </button>
               </li>
               <li>
@@ -383,15 +392,6 @@ export function SiteFooter({
                   </button>
                 </li>
               )}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('doctors')}
-                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
-                >
-                  • {getMenuLabel(settings, 'doctors')} ও চেম্বার সিরিয়াল
-                </button>
-              </li>
               <li className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"

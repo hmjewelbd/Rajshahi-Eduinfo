@@ -249,11 +249,20 @@ export function SmartWidgetsGrid({
     {
       id: 'generator',
       label: 'প্রশ্নপত্র',
-      value: hasProAccess ? 'প্রো চালু' : 'প্রো টুল',
+      value: hasProAccess ? 'প্রো চালু' : 'শুধু প্রো',
       sub: 'A4 / A3 বুকলেট',
       icon: hasProAccess ? FileText : Crown,
       tone: 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50',
       onClick: () => onNavigateTab('generator'),
+    },
+    {
+      id: 'doctors',
+      label: 'বিশেষজ্ঞ ডাক্তার',
+      value: 'রাজশাহী',
+      sub: 'চেম্বার, ফি ও যোগাযোগ',
+      icon: Stethoscope,
+      tone: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50',
+      onClick: () => onNavigateTab('doctors'),
     },
     {
       id: 'compare',
@@ -302,15 +311,6 @@ export function SmartWidgetsGrid({
       icon: LayoutGrid,
       tone: 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50',
       onClick: () => onFilterCategory('all'),
-    },
-    {
-      id: 'doctors',
-      label: 'বিশেষজ্ঞ ডাক্তার',
-      value: 'রাজশাহী',
-      sub: 'চেম্বার, ফি ও সিরিয়াল',
-      icon: Stethoscope,
-      tone: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50',
-      onClick: () => onNavigateTab('doctors'),
     },
   ];
 

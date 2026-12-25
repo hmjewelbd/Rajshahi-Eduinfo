@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   Timestamp,
@@ -23,6 +24,7 @@ import {
   Crown,
   Download,
   FileCheck2,
+  FileDown,
   Flame,
   GraduationCap,
   LayoutDashboard,
@@ -30,10 +32,10 @@ import {
   Lock,
   Phone,
   Plus,
-  Printer,
   RotateCcw,
   Save,
   Settings,
+  Shuffle,
   Sparkles,
   Timer,
   Trash2,
@@ -57,12 +59,17 @@ import {
 import {
   APP_BRAND_NAME,
   CLASS_LEVELS,
+  EXAM_DIFFICULTY_LABELS,
+  EXAM_MEDIUM_LABELS,
   toBengaliDigits,
+  type ExamDifficulty,
+  type ExamMedium,
   type LiveExamConfig,
   type LiveExamPublicResult,
   type LiveExamQuestion,
   type LiveExamSubmission,
 } from '../types';
+import { downloadExamResultsPdf } from '../utils/examPdfExport';
 import { saveBlobFile } from '../utils/fileExport';
 import { QuickShareBar } from './QuickShareBar';
 import { SmartEmptyState } from './UxPolish';
@@ -80,6 +87,8 @@ interface DailyQuizModalProps {
     classLevel: string;
     subject: string;
     topic?: string;
+    medium?: ExamMedium;
+    difficulty?: ExamDifficulty;
   }) => Promise<LiveExamQuestion[]>;
   onPublishResultsNow?: (exam: LiveExamConfig) => Promise<void>;
   onFetchExamSubmissions?: (examId: string) => Promise<LiveExamSubmission[]>;
@@ -125,6 +134,7 @@ export function buildDefaultLiveExamConfig(): LiveExamConfig {
     classLevel: '৯ম-১০ম (SSC)',
     subject: 'গণিত ও সাধারণ বিজ্ঞান',
     topic: '',
+    medium: 'bn',
     examDate: today,
     startTime,
     endTime,
@@ -321,48 +331,76 @@ export function DailyQuizModal({
   const isResultReleased =
     activeExam.resultPublished || (activeExam.isEnabled && nowMs >= activeExam.resultAtMs);
 
-  // -------------------- 3. PUBLIC RESULTS STATE --------------------
+  // -------------------- 3. PUBLIC RESULTS STATE (REAL-TIME WITHOUT LOGIN) --------------------
   const [publicResults, setPublicResults] = useState<LiveExamPublicResult[]>([]);
   const [loadingResults, setLoadingResults] = useState(false);
   const [resultsError, setResultsError] = useState('');
   const [showAnswerKeyInResults, setShowAnswerKeyInResults] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [resultsRetryTick, setResultsRetryTick] = useState(0);
+
+  const buildPublicResultsQuery = useCallback(() => {
+    const colRef = collection(db, 'liveExams', activeExam.id, 'publicResults');
+    if (isAdmin || activeExam.resultPublished) {
+      return query(colRef, limit(200));
+    }
+    const safeMs = Math.min(Date.now() - 1000, activeExam.resultAtMs || Date.now());
+    return query(colRef, where('releaseAt', '<=', Timestamp.fromMillis(safeMs)), limit(200));
+  }, [activeExam.id, activeExam.resultAtMs, activeExam.resultPublished, isAdmin]);
 
   const loadPublicResults = useCallback(async () => {
     if (!isResultReleased) return;
     setLoadingResults(true);
     setResultsError('');
     try {
-      const safeCutoff = Timestamp.fromMillis(Date.now() - 2000);
-      const q = isAdmin
-        ? query(collection(db, 'liveExams', activeExam.id, 'publicResults'), limit(200))
-        : query(
-            collection(db, 'liveExams', activeExam.id, 'publicResults'),
-            where('releaseAt', '<=', safeCutoff),
-            limit(200)
-          );
-      const snap = await getDocs(q);
+      const snap = await getDocs(buildPublicResultsQuery());
       const list = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamPublicResult, 'id'>) }))
         .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec || a.submittedAtMs - b.submittedAtMs);
       setPublicResults(list);
     } catch (err) {
       console.error('Load live exam results error:', err);
-      setResultsError('ফলাফল লোড করা যায়নি। নির্ধারিত সময়ের কয়েক সেকেন্ড পর রিফ্রেশ করুন।');
+      setResultsError('ফলাফল লোড করা যায়নি। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।');
     } finally {
       setLoadingResults(false);
     }
-  }, [activeExam.id, isAdmin, isResultReleased]);
+  }, [buildPublicResultsQuery, isResultReleased]);
 
   useEffect(() => {
-    if (activeTab === 'results' && isResultReleased) {
-      void loadPublicResults();
-    }
-  }, [activeTab, isResultReleased, loadPublicResults]);
+    if (activeTab !== 'results' || !isResultReleased) return;
+    setLoadingResults(true);
+    setResultsError('');
+    let retryTimer: number | undefined;
+    const unsub = onSnapshot(
+      buildPublicResultsQuery(),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamPublicResult, 'id'>) }))
+          .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec || a.submittedAtMs - b.submittedAtMs);
+        setPublicResults(list);
+        setLoadingResults(false);
+        setResultsError('');
+      },
+      (err) => {
+        console.error('Realtime publicResults listener error:', err);
+        setLoadingResults(false);
+        // Handle slight client/server clock skew right on release boundary
+        retryTimer = window.setTimeout(() => setResultsRetryTick((t) => t + 1), 2000);
+        setResultsError('ফলাফল আপডেট হচ্ছে... অনুগ্রহ করে ১–২ সেকেন্ড অপেক্ষা করুন।');
+      }
+    );
+    return () => {
+      unsub();
+      if (retryTimer) window.clearTimeout(retryTimer);
+    };
+  }, [activeTab, isResultReleased, buildPublicResultsQuery, resultsRetryTick]);
 
   // -------------------- 4. SUPER ADMIN EXAM CONTROLLER STATE --------------------
   const [adminDraft, setAdminDraft] = useState<LiveExamConfig>(() => activeExam);
   const [adminDirty, setAdminDirty] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
+  const [candidatePool, setCandidatePool] = useState<LiveExamQuestion[]>([]);
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
   const [savingAdminExam, setSavingAdminExam] = useState(false);
   const [publishingNow, setPublishingNow] = useState(false);
   const [adminSubmissions, setAdminSubmissions] = useState<LiveExamSubmission[]>([]);
@@ -551,19 +589,33 @@ export function DailyQuizModal({
     setExamStarted(true);
   }
 
-  // -------------------- PRINTING / PDF EXPORT --------------------
-  function handlePrintResultsPdf() {
-    document.body.dataset.printingExam = 'true';
-    const cleanup = () => {
-      delete document.body.dataset.printingExam;
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    window.print();
-    window.setTimeout(cleanup, 3000);
+  // -------------------- DIRECT 1-CLICK PDF & HTML EXPORT (ZERO PRINT UI) --------------------
+  async function handleDownloadResultPdf() {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      const outcome = await downloadExamResultsPdf({
+        exam: activeExam,
+        results: publicResults,
+        dateLabelBn: formatDhakaDateBn(activeExam.examDate),
+        myReceipt: localReceipt,
+      });
+      onNotify(
+        outcome === 'shared'
+          ? 'ফলাফলের PDF ফাইল শেয়ার/সংরক্ষণ হয়েছে!'
+          : 'ফলাফল সরাসরি PDF হিসেবে ডাউনলোড হয়েছে!'
+      );
+    } catch (err) {
+      console.error('PDF export error:', err);
+      onNotify('PDF তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+    } finally {
+      setDownloadingPdf(false);
+    }
   }
 
   async function handleDownloadOfflineResultHtml() {
+    const diffLabel = EXAM_DIFFICULTY_LABELS[activeExam.difficulty || 'very_hard'] || 'খুব কঠিন';
+    const mediumLabel = EXAM_MEDIUM_LABELS[activeExam.medium || 'bn'] || 'বাংলা মাধ্যম';
     const rowsHtml = publicResults
       .map(
         (r, i) => `
@@ -596,7 +648,7 @@ export function DailyQuizModal({
 </head>
 <body>
   <h1>${escapeHtml(APP_BRAND_NAME)} — ${escapeHtml(activeExam.title)}</h1>
-  <p class="meta">শ্রেণি: ${escapeHtml(activeExam.classLevel)} | বিষয়: ${escapeHtml(activeExam.subject)} | তারিখ: ${escapeHtml(formatDhakaDateBn(activeExam.examDate))} | মোট নম্বর: ${toBengaliDigits(activeExam.totalMarks)} | সময়: ${toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট</p>
+  <p class="meta">শ্রেণি: ${escapeHtml(activeExam.classLevel)} | বিষয়: ${escapeHtml(activeExam.subject)} | মাধ্যম: ${escapeHtml(mediumLabel)} | মান: ${escapeHtml(diffLabel)} | তারিখ: ${escapeHtml(formatDhakaDateBn(activeExam.examDate))} | মোট নম্বর: ${toBengaliDigits(activeExam.totalMarks)} | সময়: ${toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট</p>
   <table>
     <thead>
       <tr>
@@ -612,13 +664,13 @@ export function DailyQuizModal({
       ${rowsHtml || '<tr><td colspan="6">কোনো ফলাফল পাওয়া যায়নি।</td></tr>'}
     </tbody>
   </table>
-  <p class="footer">প্রিন্ট করতে ব্রাউজারে Ctrl+P (বা Save as PDF) চাপুন · ${escapeHtml(APP_BRAND_NAME)}</p>
+  <p class="footer">চূড়ান্ত মেধা তালিকা · ${escapeHtml(APP_BRAND_NAME)}</p>
 </body>
 </html>`;
 
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     await saveBlobFile(blob, `exam-result-${activeExam.examDate}.html`, `${activeExam.title} ফলাফল`);
-    onNotify('ফলাফল শিট ডাউনলোড হয়েছে! যেকোনো ব্রাউজারে খুলে PDF সংরক্ষণ করতে পারবেন।');
+    onNotify('ফলাফল HTML ফাইল ডাউনলোড হয়েছে!');
   }
 
   // -------------------- DAILY QUIZ HELPERS --------------------
@@ -806,20 +858,62 @@ export function DailyQuizModal({
         classLevel: adminDraft.classLevel,
         subject: adminDraft.subject,
         topic: adminDraft.topic,
+        medium: adminDraft.medium || 'bn',
+        difficulty: adminDraft.difficulty || 'very_hard',
       });
-      setAdminDirty(true);
-      setAdminDraft((prev) => ({
-        ...prev,
-        questionSource: 'online_ai',
-        questions: generated.slice(0, 20),
-        totalMarks: Math.min(20, generated.length || 20),
-      }));
-      onNotify(`অনলাইন থেকে ${toBengaliDigits(generated.length)}টি খুব কঠিন MCQ প্রশ্ন লোড হয়েছে! এখন সংরক্ষণ করুন।`);
+      setCandidatePool(generated);
+      // Pre-clear selection so Admin explicitly reviews & picks 20 (or uses 1-tap helpers)
+      setSelectedCandidateIds([]);
+      const diffLabel = EXAM_DIFFICULTY_LABELS[adminDraft.difficulty || 'very_hard'];
+      onNotify(
+        `অনলাইন থেকে ${toBengaliDigits(generated.length)}টি ${diffLabel} MCQ সংগ্রহ হয়েছে! নিচ থেকে যাচাই করে ২০টি প্রশ্ন বাছাই করুন।`
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'অনলাইন থেকে প্রশ্ন সংগ্রহ করা যায়নি।');
     } finally {
       setGeneratingAi(false);
     }
+  }
+
+  function handleToggleCandidateQuestion(qId: string) {
+    setSelectedCandidateIds((prev) => {
+      if (prev.includes(qId)) {
+        return prev.filter((id) => id !== qId);
+      }
+      if (prev.length >= 20) {
+        onNotify('সর্বোচ্চ ২০টি প্রশ্ন বাছাই করা যাবে। নতুন প্রশ্ন নিতে আগের একটি আনচেক করুন।');
+        return prev;
+      }
+      return [...prev, qId];
+    });
+  }
+
+  function handleSelectFirst20Candidates() {
+    setSelectedCandidateIds(candidatePool.slice(0, 20).map((q) => q.id));
+  }
+
+  function handleSelectRandom20Candidates() {
+    const shuffled = [...candidatePool].sort(() => Math.random() - 0.5);
+    setSelectedCandidateIds(shuffled.slice(0, 20).map((q) => q.id));
+  }
+
+  function handleApplySelectedCandidatesToExam() {
+    const chosenSet = new Set(selectedCandidateIds);
+    const chosen = candidatePool.filter((q) => chosenSet.has(q.id)).slice(0, 20);
+    if (chosen.length === 0) {
+      onNotify('কমপক্ষে একটি (সর্বোচ্চ ২০টি) প্রশ্ন বাছাই করুন।');
+      return;
+    }
+    setAdminDirty(true);
+    setAdminDraft((prev) => ({
+      ...prev,
+      questionSource: 'online_ai',
+      questions: chosen,
+      totalMarks: chosen.length,
+    }));
+    setCandidatePool([]);
+    setSelectedCandidateIds([]);
+    onNotify(`নির্বাচিত ${toBengaliDigits(chosen.length)}টি প্রশ্ন পরীক্ষার সেটে যোগ করা হয়েছে! এখন সংরক্ষণ করুন।`);
   }
 
   async function handleAdminSaveExamConfig(e: React.FormEvent) {
@@ -831,12 +925,13 @@ export function DailyQuizModal({
     const nextConfig: LiveExamConfig = {
       ...adminDraft,
       id: 'current',
+      medium: adminDraft.medium === 'en' ? 'en' : 'bn',
       startAtMs,
       endAtMs,
       resultAtMs,
       durationSec: Math.max(60, Math.min(7200, Number(adminDraft.durationSec) || 300)),
       totalMarks: Math.max(1, Math.min(100, adminDraft.questions.length || Number(adminDraft.totalMarks) || 20)),
-      difficulty: 'very_hard',
+      difficulty: adminDraft.difficulty || 'very_hard',
       questions: adminDraft.questions.slice(0, 25),
     };
     setSavingAdminExam(true);
@@ -864,9 +959,12 @@ export function DailyQuizModal({
   const inputCls =
     'w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
 
+  const activeDifficultyLabel = EXAM_DIFFICULTY_LABELS[activeExam.difficulty || 'very_hard'] || 'খুব কঠিন';
+  const activeMediumLabel = EXAM_MEDIUM_LABELS[activeExam.medium || 'bn'] || 'বাংলা মাধ্যম';
+
   return (
     <div
-      className="exam-print-backdrop fixed inset-0 z-[72] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
+      className="fixed inset-0 z-[72] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="কুইজ, অনলাইন ক্লাসভিত্তিক পরীক্ষা ও লার্নিং ড্যাশবোর্ড"
@@ -875,11 +973,11 @@ export function DailyQuizModal({
       }}
     >
       <div
-        className="exam-print-dialog animate-sheet-up w-full md:max-w-3xl max-h-[93dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"
+        className="animate-sheet-up w-full md:max-w-3xl max-h-[93dvh] flex flex-col rounded-t-3xl md:rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#223330] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="no-exam-print shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-teal-700 via-emerald-700 to-cyan-800 text-white space-y-3">
+        <div className="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-slate-200 dark:border-[#223330] bg-gradient-to-r from-teal-700 via-emerald-700 to-cyan-800 text-white space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -1275,7 +1373,7 @@ export function DailyQuizModal({
                           প্রশ্ন {toBengaliDigits(examIndex + 1)} / {toBengaliDigits(activeExam.questions.length)}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300">
-                          মান: খুব কঠিন · ১ মার্ক
+                          মান: {activeDifficultyLabel} · ১ মার্ক
                         </span>
                       </div>
                       <p className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">
@@ -1392,9 +1490,11 @@ export function DailyQuizModal({
                         <p className="text-[11px] text-cyan-100 truncate">{activeExam.subject}</p>
                       </div>
                       <div className="rounded-xl bg-white/10 p-2.5">
-                        <p className="text-[10px] text-cyan-200">পরীক্ষার তারিখ</p>
+                        <p className="text-[10px] text-cyan-200">পরীক্ষার তারিখ ও মান</p>
                         <p className="font-bold">{formatDhakaDateBn(activeExam.examDate)}</p>
-                        <p className="text-[11px] text-cyan-100">মান: খুব কঠিন MCQ</p>
+                        <p className="text-[11px] text-cyan-100">
+                          {activeMediumLabel} · {activeDifficultyLabel}
+                        </p>
                       </div>
                       <div className="rounded-xl bg-white/10 p-2.5">
                         <p className="text-[10px] text-cyan-200">পরীক্ষার সময়</p>
@@ -1482,7 +1582,7 @@ export function DailyQuizModal({
                           পরীক্ষায় অংশ নিতে আপনার তথ্য দিন (বাধ্যতামূলক)
                         </h4>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          শুরু করার পর ঠিক {toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট সময় পাবেন এবং {toBengaliDigits(activeExam.totalMarks)}টি খুব কঠিন MCQ সমাধান করতে হবে।
+                          শুরু করার পর ঠিক {toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট সময় পাবেন এবং {toBengaliDigits(activeExam.totalMarks)}টি {activeDifficultyLabel} মানের MCQ সমাধান করতে হবে।
                         </p>
                       </div>
 
@@ -1607,8 +1707,8 @@ export function DailyQuizModal({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {/* Action Strip */}
-                  <div className="no-exam-print flex flex-wrap items-center justify-between gap-2">
+                  {/* Action Strip: 1-Click PDF Download + HTML Download (Zero Print UI) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => void loadPublicResults()}
@@ -1620,11 +1720,16 @@ export function DailyQuizModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={handlePrintResultsPdf}
-                        className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        disabled={downloadingPdf}
+                        onClick={() => void handleDownloadResultPdf()}
+                        className="btn-cta-hover min-h-[38px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
                       >
-                        <Printer className="w-3.5 h-3.5" />
-                        প্রিন্ট / PDF সেভ করুন
+                        {downloadingPdf ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FileDown className="w-3.5 h-3.5" />
+                        )}
+                        {downloadingPdf ? 'PDF তৈরি হচ্ছে...' : 'PDF ডাউনলোড'}
                       </button>
                       <button
                         type="button"
@@ -1632,13 +1737,13 @@ export function DailyQuizModal({
                         className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        ফাইল ডাউনলোড
+                        HTML ডাউনলোড
                       </button>
                     </div>
                   </div>
 
-                  {/* Printable Merit List Sheet */}
-                  <div className="exam-result-print-sheet rounded-2xl border border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0E1715] p-4 sm:p-5 space-y-4">
+                  {/* Merit List Sheet */}
+                  <div className="rounded-2xl border border-slate-200 dark:border-[#243734] bg-white dark:bg-[#0E1715] p-4 sm:p-5 space-y-4">
                     <div className="border-b border-slate-200 dark:border-[#223330] pb-3 text-center space-y-1">
                       <p className="text-[11px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
                         {APP_BRAND_NAME} · চূড়ান্ত ফলাফল ও মেধা তালিকা
@@ -1720,7 +1825,7 @@ export function DailyQuizModal({
 
                   {/* Answer Key & Explanations (Revealed ONLY after result release) */}
                   {activeExam.questions.length > 0 && (
-                    <div className="no-exam-print space-y-2">
+                    <div className="space-y-2">
                       <button
                         type="button"
                         onClick={() => setShowAnswerKeyInResults((v) => !v)}
@@ -1998,6 +2103,36 @@ export function DailyQuizModal({
                     />
                   </div>
                   <div>
+                    <label className="block text-xs font-semibold mb-1">মাধ্যম (Medium) *</label>
+                    <select
+                      value={adminDraft.medium || 'bn'}
+                      onChange={(e) => {
+                        setAdminDirty(true);
+                        setAdminDraft({ ...adminDraft, medium: e.target.value as ExamMedium });
+                      }}
+                      className={inputCls}
+                    >
+                      <option value="bn">বাংলা মাধ্যম</option>
+                      <option value="en">ইংরেজি মাধ্যম (English Version)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">প্রশ্নের কঠিনতা (Difficulty) *</label>
+                    <select
+                      value={adminDraft.difficulty || 'very_hard'}
+                      onChange={(e) => {
+                        setAdminDirty(true);
+                        setAdminDraft({ ...adminDraft, difficulty: e.target.value as ExamDifficulty });
+                      }}
+                      className={inputCls}
+                    >
+                      <option value="easy">সহজ (Easy)</option>
+                      <option value="medium">মধ্যম (Medium)</option>
+                      <option value="hard">কঠিন (Hard)</option>
+                      <option value="very_hard">খুব কঠিন (Very Hard)</option>
+                    </select>
+                  </div>
+                  <div>
                     <label className="block text-xs font-semibold mb-1">শ্রেণি *</label>
                     <select
                       value={adminDraft.classLevel}
@@ -2112,7 +2247,7 @@ export function DailyQuizModal({
                   </div>
                 </div>
 
-                {/* Online AI Fetch + Manual Question Controls */}
+                {/* Online AI Fetch (40+ Pool -> Pick 20) + Manual Question Controls */}
                 <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/60 dark:bg-teal-950/20 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2120,7 +2255,7 @@ export function DailyQuizModal({
                         প্রশ্ন ব্যবস্থাপনা ({toBengaliDigits(adminDraft.questions.length)} / ২০টি প্রশ্ন)
                       </h4>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                        অনলাইন থেকে শ্রেণি ও বিষয়ভিত্তিক ২০টি খুব কঠিন MCQ সংগ্রহ করুন অথবা নিজে প্রশ্ন লিখুন/এডিট করুন।
+                        মাধ্যম, শ্রেণি, বিষয় ও কঠিনতা সেট করে অনলাইন থেকে অন্তত ৪০টি MCQ সংগ্রহ করুন ও যাচাই করে সেরা ২০টি বাছাই করুন।
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -2136,7 +2271,7 @@ export function DailyQuizModal({
                           ) : (
                             <Sparkles className="w-3.5 h-3.5" />
                           )}
-                          {generatingAi ? 'প্রশ্ন সংগ্রহ হচ্ছে...' : 'অনলাইন থেকে ২০টি কঠিন প্রশ্ন আনুন'}
+                          {generatingAi ? '৪০+ প্রশ্ন সংগ্রহ হচ্ছে...' : 'অনলাইন থেকে ৪০+ প্রশ্ন সংগ্রহ করুন'}
                         </button>
                       )}
                       <button
@@ -2167,6 +2302,121 @@ export function DailyQuizModal({
                       </button>
                     </div>
                   </div>
+
+                  {/* 40+ Candidate Selection Pool (Admin picks 20 verified questions) */}
+                  {candidatePool.length > 0 && (
+                    <div className="rounded-2xl border-2 border-amber-400/70 bg-white dark:bg-[#0E1715] p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-300">
+                            সংগৃহীত {toBengaliDigits(candidatePool.length)}টি প্রশ্ন থেকে যাচাই করে ২০টি বাছাই করুন
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            নির্বাচিত: <strong className="text-teal-700 dark:text-teal-300">{toBengaliDigits(selectedCandidateIds.length)} / ২০টি</strong>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleSelectFirst20Candidates}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#1C2B28] text-[11px] font-bold hover:bg-slate-200"
+                          >
+                            প্রথম ২০টি
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSelectRandom20Candidates}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#1C2B28] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-slate-200"
+                          >
+                            <Shuffle className="w-3 h-3" />
+                            র‍্যান্ডম ২০টি
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCandidateIds([])}
+                            className="min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                          >
+                            মুছুন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCandidatePool([])}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700"
+                            aria-label="পুল বন্ধ করুন"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                        {candidatePool.map((cq, cIdx) => {
+                          const checked = selectedCandidateIds.includes(cq.id);
+                          return (
+                            <label
+                              key={cq.id}
+                              className={`block rounded-xl border p-2.5 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/35'
+                                  : 'border-slate-200 dark:border-[#223330] hover:border-teal-400'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => handleToggleCandidateQuestion(cq.id)}
+                                  className="mt-0.5 h-4 w-4 accent-teal-700 shrink-0"
+                                />
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <p className="font-bold text-slate-900 dark:text-white leading-snug">
+                                    {toBengaliDigits(cIdx + 1)}. {cq.question}
+                                  </p>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px]">
+                                    {cq.options.map((opt, oIdx) => (
+                                      <span
+                                        key={oIdx}
+                                        className={
+                                          cq.correctIndex === oIdx
+                                            ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                            : 'text-slate-600 dark:text-slate-300'
+                                        }
+                                      >
+                                        ({OPTION_LABELS[oIdx]}) {opt}
+                                        {cq.correctIndex === oIdx ? ' ✓' : ''}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  {cq.explanation && (
+                                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                                      ব্যাখ্যা: {cq.explanation}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {selectedCandidateIds.length === 20
+                            ? 'ঠিক ২০টি প্রশ্ন নির্বাচন সম্পন্ন!'
+                            : 'আরও প্রশ্ন নির্বাচন করুন অথবা ২০টি পূর্ণ হলে সেটে যোগ করুন।'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={selectedCandidateIds.length === 0}
+                          onClick={handleApplySelectedCandidatesToExam}
+                          className="btn-cta-hover min-h-[38px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          নির্বাচিত {toBengaliDigits(selectedCandidateIds.length)}টি প্রশ্ন পরীক্ষার সেটে যোগ করুন
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Question List / Editor */}
                   {adminDraft.questions.length > 0 && (

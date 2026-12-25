@@ -784,12 +784,29 @@ export interface LiveExamQuestion {
   explanation: string;
 }
 
+export type ExamDifficulty = 'easy' | 'medium' | 'hard' | 'very_hard';
+
+export const EXAM_DIFFICULTY_LABELS: Record<ExamDifficulty, string> = {
+  easy: 'সহজ',
+  medium: 'মধ্যম',
+  hard: 'কঠিন',
+  very_hard: 'খুব কঠিন',
+};
+
+export type ExamMedium = 'bn' | 'en';
+
+export const EXAM_MEDIUM_LABELS: Record<ExamMedium, string> = {
+  bn: 'বাংলা মাধ্যম',
+  en: 'ইংরেজি মাধ্যম',
+};
+
 export interface LiveExamConfig {
   id: string;
   title: string;
   classLevel: string;
   subject: string;
   topic?: string;
+  medium?: ExamMedium;
   examDate: string; // YYYY-MM-DD (Asia/Dhaka)
   startTime: string; // HH:mm 24h (Asia/Dhaka)
   endTime: string; // HH:mm 24h (Asia/Dhaka)
@@ -800,7 +817,7 @@ export interface LiveExamConfig {
   resultAt?: unknown;
   durationSec: number;
   totalMarks: number;
-  difficulty: 'very_hard';
+  difficulty: ExamDifficulty;
   isEnabled: boolean;
   resultPublished: boolean;
   questionSource: 'online_ai' | 'manual';

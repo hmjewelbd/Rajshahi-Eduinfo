@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Award,
   Building2,
@@ -10,11 +11,13 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Phone,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Star,
   Stethoscope,
   Trash2,
   Wallet,
@@ -27,10 +30,11 @@ import {
   toBengaliDigits,
   type DoctorCategory,
   type DoctorProfile,
+  type Review,
 } from '../types';
 import {
   getDoctorCategoryTheme,
-  getDoctorInitials,
+  matchesDoctorSearch,
   RAJSHAHI_DIAGNOSTIC_CENTERS,
 } from '../data/doctorsData';
 import { sanitizeExternalUrl } from '../utils/security';
@@ -52,18 +56,22 @@ interface LiveDoctorSyncItem {
 
 interface Props {
   doctors: DoctorProfile[];
+  reviews?: Review[];
+  user?: User | null;
   isAdmin: boolean;
   onOpenAddDoctor: () => void;
   onAdminEditDoctor: (doc: DoctorProfile) => void;
   onRequestEditDoctor: (doc: DoctorProfile) => void;
   onDeleteDoctor?: (id: string) => Promise<void>;
+  onAddReview?: (doctorId: string, rating: number, comment: string) => Promise<void>;
+  onDeleteReview?: (reviewId: string) => Promise<void>;
+  onRequireLogin?: () => void;
   onNotify: (msg: string) => void;
 }
 
 function DoctorAvatar({ doctor }: { doctor: DoctorProfile }) {
   const [imgErr, setImgErr] = useState(false);
   const theme = getDoctorCategoryTheme(doctor.specialtyCategory);
-  const initials = getDoctorInitials(doctor.name);
 
   if (doctor.photoUrl && !imgErr) {
     return (
@@ -79,26 +87,26 @@ function DoctorAvatar({ doctor }: { doctor: DoctorProfile }) {
 
   return (
     <div
-      className={`relative w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-2xl bg-gradient-to-br ${theme.gradient} text-white flex flex-col items-center justify-center shrink-0 ring-2 ${theme.ring} shadow-sm select-none`}
+      className={`relative w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-2xl bg-gradient-to-br ${theme.gradient} text-white flex items-center justify-center shrink-0 ring-2 ${theme.ring} shadow-sm select-none`}
+      aria-hidden="true"
     >
-      <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight leading-none">
-        {initials}
-      </span>
-      <span className="mt-1 inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-black/20 text-white/95">
-        <Stethoscope className="w-2.5 h-2.5" />
-        {doctor.gender === 'female' ? 'ডা.' : 'বিশেষজ্ঞ'}
-      </span>
+      <Stethoscope className="w-8 h-8 sm:w-9 sm:h-9 text-white drop-shadow-xs" />
     </div>
   );
 }
 
 export function DoctorsView({
   doctors,
+  reviews = [],
+  user = null,
   isAdmin,
   onOpenAddDoctor,
   onAdminEditDoctor,
   onRequestEditDoctor,
   onDeleteDoctor,
+  onAddReview,
+  onDeleteReview,
+  onRequireLogin,
   onNotify,
 }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -106,10 +114,25 @@ export function DoctorsView({
   const [selectedChamber, setSelectedChamber] = useState('সকল চেম্বার');
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorProfile | null>(null);
 
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
   const [liveSyncing, setLiveSyncing] = useState(false);
   const [liveSyncItems, setLiveSyncItems] = useState<LiveDoctorSyncItem[]>([]);
   const [liveSources, setLiveSources] = useState<Array<{ url: string; title?: string }>>([]);
   const [liveSyncedAt, setLiveSyncedAt] = useState('');
+
+  const reviewsByDoctor = useMemo(() => {
+    const map: Record<string, Review[]> = {};
+    for (const r of reviews) {
+      if (!r.institutionId) continue;
+      if (!map[r.institutionId]) map[r.institutionId] = [];
+      map[r.institutionId].push(r);
+    }
+    return map;
+  }, [reviews]);
 
   const chamberOptions = useMemo(() => {
     const set = new Set<string>();
@@ -136,13 +159,10 @@ export function DoctorsView({
   );
 
   const filteredDoctors = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return doctors.filter((d) => {
       if (selectedCategory !== 'all' && d.specialtyCategory !== selectedCategory) return false;
       if (selectedChamber !== 'সকল চেম্বার' && d.chamber.trim() !== selectedChamber) return false;
-      if (!q) return true;
-      const hay = `${d.name} ${d.nameEn || ''} ${d.degrees} ${d.specialty} ${d.workplace} ${d.chamber} ${d.location} ${d.area} ${d.serialPhone}`.toLowerCase();
-      return hay.includes(q);
+      return matchesDoctorSearch(d, searchQuery);
     });
   }, [doctors, searchQuery, selectedCategory, selectedChamber]);
 
@@ -177,6 +197,34 @@ export function DoctorsView({
     }
   }
 
+  async function handleDoctorReviewSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDoctor || !onAddReview) return;
+    const clean = reviewComment.trim();
+    if (clean.length < 2) {
+      setReviewError('কমপক্ষে ২ অক্ষরের একটি মতামত লিখুন।');
+      return;
+    }
+    setReviewError('');
+    setSubmittingReview(true);
+    try {
+      await onAddReview(selectedDoctor.id, reviewRating, clean);
+      setReviewComment('');
+      setReviewRating(5);
+    } catch {
+      setReviewError('রিভিউ সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।');
+    } finally {
+      setSubmittingReview(false);
+    }
+  }
+
+  const selectedDocReviews = selectedDoctor ? reviewsByDoctor[selectedDoctor.id] || [] : [];
+  const selectedDocAvgRating = useMemo(() => {
+    if (selectedDocReviews.length === 0) return 0;
+    const total = selectedDocReviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0);
+    return total / selectedDocReviews.length;
+  }, [selectedDocReviews]);
+
   return (
     <div className="space-y-6">
       {/* Clinical Hero Header */}
@@ -189,10 +237,10 @@ export function DoctorsView({
               রাজশাহী বিশেষজ্ঞ চিকিৎসক ও চেম্বার নির্দেশিকা
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold leading-tight [text-wrap:balance]">
-              রাজশাহীর সেরা বিশেষজ্ঞ ডাক্তার, চেম্বার, সময়সূচি ও সিরিয়াল
+              রাজশাহীর সেরা বিশেষজ্ঞ ডাক্তার, চেম্বার, সময়সূচি ও যোগাযোগ
             </h1>
             <p className="text-xs sm:text-sm text-cyan-100/90 leading-relaxed">
-              মেডিসিন, হৃদরোগ, গাইনি, শিশু, নিউরোলজি, অর্থোপেডিক্স ও চক্ষুসহ সকল বিভাগের অভিজ্ঞ চিকিৎসকদের চাকুরিস্থল, চেম্বার, রুম নম্বর, ভিজিট ফি এবং হটলাইন নম্বর এক ঠিকানায়।
+              মেডিসিন, হৃদরোগ, গাইনি, শিশু, নিউরোলজি, অর্থোপেডিক্স ও চক্ষুসহ সকল বিভাগের অভিজ্ঞ চিকিৎসকদের চাকুরিস্থল, চেম্বার, রুম নম্বর, ভিজিট ফি, পাবলিক রিভিউ ও হটলাইন নম্বর এক ঠিকানায়।
             </p>
           </div>
 
@@ -280,7 +328,7 @@ export function DoctorsView({
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-700 dark:text-cyan-300 hover:underline pt-0.5 tabular-nums"
                   >
                     <Phone className="w-3 h-3" />
-                    {item.serialPhone}
+                    মোবাইল নং: {item.serialPhone}
                   </a>
                 )}
               </div>
@@ -306,7 +354,7 @@ export function DoctorsView({
         </section>
       )}
 
-      {/* Search & Filters */}
+      {/* Search & Filters (Single Search Box supporting disease/time/name/degree/specialty/chamber) */}
       <div className="space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <div className="relative md:col-span-8">
@@ -315,7 +363,7 @@ export function DoctorsView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ডাক্তারের নাম, বিশেষজ্ঞ বিষয়, চেম্বার (পপুলার/ইবনে সিনা), রুম বা এলাকা লিখুন..."
+              placeholder="রোগের নাম/ধরন, সময়, ডাক্তারের নাম, যোগ্যতা, বিশেষজ্ঞ বা চেম্বার লিখুন..."
               className="w-full min-h-[46px] pl-10 pr-10 rounded-xl border border-slate-300 dark:border-[#243734] bg-white dark:bg-[#131E1C] text-sm focus:outline-none focus:ring-2 focus:ring-cyan-600"
             />
             {searchQuery && (
@@ -402,7 +450,7 @@ export function DoctorsView({
         <div className="rounded-3xl border border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] p-10 text-center space-y-3">
           <Stethoscope className="w-10 h-10 mx-auto text-cyan-600 opacity-75" />
           <p className="font-bold text-slate-800 dark:text-white">কোনো ডাক্তার খুঁজে পাওয়া যায়নি</p>
-          <p className="text-xs text-slate-500">সার্চ শব্দ পরিবর্তন করুন বা ফিল্টার রিসেট করুন।</p>
+          <p className="text-xs text-slate-500">রোগের নাম, সময়, ডাক্তারের নাম বা ফিল্টার পরিবর্তন করে চেষ্টা করুন।</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -410,9 +458,14 @@ export function DoctorsView({
             const theme = getDoctorCategoryTheme(docItem.specialtyCategory);
             const waUrl = buildWhatsAppUrl(
               docItem.whatsapp || docItem.serialPhone,
-              `আসসালামু আলাইকুম, ${docItem.name}-এর সিরিয়াল সম্পর্কে জানতে চাই।`
+              `আসসালামু আলাইকুম, ${docItem.name}-এর অ্যাপয়েন্টমেন্ট সম্পর্কে জানতে চাই।`
             );
             const safeMap = buildMapsUrl(docItem.chamber, docItem.area, docItem.mapUrl);
+            const docRevs = reviewsByDoctor[docItem.id] || [];
+            const avgScore =
+              docRevs.length > 0
+                ? docRevs.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / docRevs.length
+                : 0;
 
             return (
               <article
@@ -420,22 +473,39 @@ export function DoctorsView({
                 className="group rounded-3xl bg-white dark:bg-[#131E1C] border border-slate-200/90 dark:border-[#223330] hover:border-cyan-500/70 dark:hover:border-cyan-600/60 shadow-xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
               >
                 <div className="p-4 sm:p-5 space-y-3.5">
-                  {/* Top Header: Portrait + Name + Degrees */}
+                  {/* Top Header: Portrait/Stethoscope + Name + Degrees */}
                   <div className="flex items-start gap-3.5">
                     <DoctorAvatar doctor={docItem} />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10.5px] font-bold ${theme.badge}`}
                         >
                           {DOCTOR_CATEGORY_LABELS[docItem.specialtyCategory]}
                         </span>
-                        {docItem.verifiedAt && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                            <CheckCircle2 className="w-3 h-3" />
-                            যাচাইকৃত
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDoctor(docItem)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10.5px] font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50"
+                            title="পাবলিক রিভিউ ও রেটিং দেখুন বা লিখুন"
+                          >
+                            <Star className="w-3 h-3 fill-current" />
+                            {docRevs.length > 0 ? (
+                              <span className="tabular-nums">
+                                {toBengaliDigits(avgScore.toFixed(1))} ({toBengaliDigits(docRevs.length)})
+                              </span>
+                            ) : (
+                              <span>রিভিউ</span>
+                            )}
+                          </button>
+                          {docItem.verifiedAt && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                              <CheckCircle2 className="w-3 h-3" />
+                              যাচাইকৃত
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <h3
                         onClick={() => setSelectedDoctor(docItem)}
@@ -498,51 +568,63 @@ export function DoctorsView({
                   </div>
                 </div>
 
-                {/* Action Bar */}
-                <div className="px-4 pb-4 pt-1 flex flex-wrap items-center gap-1.5">
+                {/* Action Bar: Full-width Mobile Phone Row so number never clips on small phones */}
+                <div className="px-4 pb-4 pt-1 space-y-2">
                   <a
                     href={`tel:${docItem.serialPhone.replace(/[^\d+]/g, '')}`}
-                    className="btn-cta-hover flex-1 min-h-[38px] px-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                    className="btn-cta-hover w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <Phone className="w-3.5 h-3.5 shrink-0" />
-                    <span className="tabular-nums">সিরিয়াল: {docItem.serialPhone}</span>
+                    <span className="tabular-nums break-all">মোবাইল নং: {docItem.serialPhone}</span>
                   </a>
 
-                  {docItem.whatsapp && waUrl && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {docItem.whatsapp && waUrl && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="WhatsApp"
+                        className="btn-wa-hover min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+
                     <a
-                      href={waUrl}
+                      href={safeMap}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label="WhatsApp"
-                      className="btn-wa-hover min-h-[38px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center"
+                      aria-label="লোকেশন ম্যাপ"
+                      title="Google Map লোকেশন"
+                      className="btn-map-hover min-h-[36px] px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>ম্যাপ</span>
                     </a>
-                  )}
 
-                  <a
-                    href={safeMap}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="লোকেশন ম্যাপ"
-                    title="Google Map লোকেশন"
-                    className="btn-map-hover min-h-[38px] px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>ম্যাপ</span>
-                  </a>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDoctor(docItem)}
+                      className="min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-[#243734] bg-slate-50 dark:bg-[#0E1715] hover:border-cyan-500 text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                      <span>রিভিউ ({toBengaliDigits(docRevs.length)})</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      isAdmin ? onAdminEditDoctor(docItem) : onRequestEditDoctor(docItem)
-                    }
-                    title={isAdmin ? 'তথ্য এডিট করুন' : 'ভুল তথ্য সংশোধন আবেদন করুন'}
-                    className="min-h-[38px] px-2.5 rounded-xl border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{isAdmin ? 'এডিট' : 'তথ্য সংশোধন'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isAdmin ? onAdminEditDoctor(docItem) : onRequestEditDoctor(docItem)
+                      }
+                      title={isAdmin ? 'তথ্য এডিট করুন' : 'ভুল তথ্য সংশোধন আবেদন করুন'}
+                      className="ml-auto min-h-[36px] px-2.5 rounded-xl border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>{isAdmin ? 'এডিট' : 'তথ্য সংশোধন'}</span>
+                    </button>
+                  </div>
                 </div>
               </article>
             );
@@ -550,7 +632,7 @@ export function DoctorsView({
         </div>
       )}
 
-      {/* Detail Modal */}
+      {/* Detail Modal with Full Info + Open Public Reviews */}
       {selectedDoctor && (
         <div
           className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm md:p-4"
@@ -605,7 +687,7 @@ export function DoctorsView({
                 <strong>ভিজিট ফি:</strong> {selectedDoctor.feeNew}
                 {selectedDoctor.feeFollowup ? ` (ফলো-আপ: ${selectedDoctor.feeFollowup})` : ''}
               </p>
-              <p><strong>সিরিয়াল নম্বর:</strong> {selectedDoctor.serialPhone}</p>
+              <p className="tabular-nums"><strong>মোবাইল নং:</strong> {selectedDoctor.serialPhone}</p>
               {selectedDoctor.sourceNote && (
                 <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200 dark:border-[#223330]">
                   <strong>তথ্যসূত্র:</strong> {selectedDoctor.sourceNote}
@@ -629,8 +711,8 @@ export function DoctorsView({
                 href={`tel:${selectedDoctor.serialPhone.replace(/[^\d+]/g, '')}`}
                 className="flex-1 min-h-[42px] px-4 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
               >
-                <Phone className="w-4 h-4" />
-                সিরিয়াল কল করুন
+                <Phone className="w-4 h-4 shrink-0" />
+                <span className="tabular-nums">মোবাইল নং: {selectedDoctor.serialPhone}</span>
               </a>
               <a
                 href={buildMapsUrl(selectedDoctor.chamber, selectedDoctor.area, selectedDoctor.mapUrl)}
@@ -667,6 +749,141 @@ export function DoctorsView({
                   <Trash2 className="w-4 h-4" />
                   মুছুন
                 </button>
+              )}
+            </div>
+
+            {/* Open Public Reviews Section */}
+            <div className="pt-4 border-t border-slate-200 dark:border-[#223330] space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+                  পাবলিক রিভিউ ও রেটিং
+                </h3>
+                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {selectedDocReviews.length > 0
+                    ? `★ ${toBengaliDigits(selectedDocAvgRating.toFixed(1))} (${toBengaliDigits(selectedDocReviews.length)}টি)`
+                    : '০টি রিভিউ'}
+                </span>
+              </div>
+
+              {onAddReview && (
+                <form
+                  onSubmit={(e) => void handleDoctorReviewSubmit(e)}
+                  className="space-y-2.5 pb-3.5 border-b border-slate-200 dark:border-[#223330]"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">আপনার রেটিং:</span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setReviewRating(num)}
+                          aria-label={`${toBengaliDigits(num)} স্টার`}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-[#1C2B28] transition-colors"
+                        >
+                          <Star
+                            className={`w-4 h-4 ${
+                              num <= reviewRating
+                                ? 'text-amber-500 fill-amber-500'
+                                : 'text-slate-300 dark:text-slate-600'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    maxLength={1000}
+                    placeholder="এই ডাক্তারের চিকিৎসা, ব্যবহার ও চেম্বার সেবা সম্পর্কে আপনার অভিজ্ঞতা লিখুন..."
+                    className="w-full rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-cyan-600"
+                  />
+                  {reviewError && <p className="text-xs text-rose-600 dark:text-rose-400">{reviewError}</p>}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {!user ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          সবার জন্য প্রকাশ করতে লগইন করুন।
+                        </span>
+                        {onRequireLogin && (
+                          <button
+                            type="button"
+                            onClick={onRequireLogin}
+                            className="text-[11px] font-bold text-cyan-700 dark:text-cyan-300 hover:underline"
+                          >
+                            Google লগইন
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                        সকল ইউজারের জন্য উন্মুক্ত হবে
+                      </span>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={submittingReview}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+                    >
+                      {submittingReview ? 'জমা হচ্ছে...' : 'রিভিউ জমা দিন'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {selectedDocReviews.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                  এখনো কোনো পাবলিক রিভিউ নেই। প্রথম রিভিউটি আপনিই দিন।
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-[#1F2F2C] max-h-56 overflow-y-auto pr-1">
+                  {selectedDocReviews.map((rev) => {
+                    const canDelete =
+                      rev.id.startsWith('local-') ||
+                      (!rev.id.startsWith('sample-') &&
+                        Boolean(user && (rev.authorId === user.uid || isAdmin)));
+                    return (
+                      <div key={rev.id} className="py-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs flex-wrap">
+                            <span className="font-bold text-slate-900 dark:text-slate-100">
+                              {rev.authorName}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-bold tabular-nums">
+                              <Star className="w-3 h-3 fill-current" />
+                              {toBengaliDigits(rev.rating)}
+                            </span>
+                            {rev.createdAtLabel && (
+                              <>
+                                <span className="text-slate-400">·</span>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {rev.createdAtLabel}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          {canDelete && onDeleteReview && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteReview(rev.id)}
+                              className="p-1 rounded-lg text-slate-400 hover:text-rose-600"
+                              aria-label="রিভিউ মুছুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {rev.comment}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
