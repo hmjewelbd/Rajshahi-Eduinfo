@@ -103,7 +103,7 @@ export function buildPrintableExamResultHtml(params: {
   <style>
     @page {
       size: A4 portrait;
-      margin: 1in;
+      margin: 0.5in 0.8in 0.65in 0.8in;
     }
 
     * {
@@ -120,8 +120,8 @@ export function buildPrintableExamResultHtml(params: {
       background-color: #ffffff !important;
       color: #000000;
       font-family: "Times New Roman", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 11pt;
-      line-height: 1.4;
+      font-size: 9.5pt;
+      line-height: 1.24;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -146,49 +146,49 @@ export function buildPrintableExamResultHtml(params: {
 
     /* Official serif header matching user reference layout (image_abeabd2e.png), ZERO fill colors */
     .report-header {
-      margin-bottom: 10pt;
+      margin-bottom: 5pt;
       color: #000000;
     }
 
     .brand-title {
-      margin: 0 0 2pt 0;
+      margin: 0 0 0.5pt 0;
       text-align: center;
       font-family: "Times New Roman", Georgia, "Noto Serif Bengali", serif;
-      font-size: 22pt;
+      font-size: 18pt;
       font-weight: 700;
-      line-height: 1.18;
+      line-height: 1.08;
       letter-spacing: 0.02em;
       text-transform: uppercase;
       color: #000000;
     }
 
     .report-subtitle {
-      margin: 0 0 1pt 0;
+      margin: 0;
       text-align: center;
       font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 14.5pt;
+      font-size: 12pt;
       font-weight: 700;
-      line-height: 1.3;
+      line-height: 1.15;
       color: #000000;
     }
 
     .exam-title {
-      margin: 0 0 3pt 0;
+      margin: 0 0 1pt 0;
       text-align: center;
       font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 14.5pt;
+      font-size: 12pt;
       font-weight: 700;
-      line-height: 1.3;
+      line-height: 1.15;
       color: #000000;
     }
 
     .exam-meta {
-      margin: 0 0 2pt 0;
+      margin: 0;
       text-align: center;
       font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 11.5pt;
+      font-size: 9.5pt;
       font-weight: 400;
-      line-height: 1.45;
+      line-height: 1.2;
       color: #000000;
     }
 
@@ -199,12 +199,12 @@ export function buildPrintableExamResultHtml(params: {
     }
 
     .report-date {
-      margin: 14pt 0 0 0;
+      margin: 4pt 0 0 0;
       text-align: right;
       font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 11.5pt;
+      font-size: 9.5pt;
       font-weight: 400;
-      line-height: 1.35;
+      line-height: 1.15;
       color: #000000;
     }
 
@@ -213,21 +213,23 @@ export function buildPrintableExamResultHtml(params: {
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 8pt;
-      border: 1pt solid #0f766e;
-      border-radius: 4pt;
-      padding: 8pt 12pt;
-      margin-bottom: 14pt;
-      font-size: 10pt;
-      color: #0f172a;
+      gap: 6pt;
+      border: 0.9pt solid #0f766e;
+      border-radius: 3pt;
+      padding: 4.5pt 8pt;
+      margin-bottom: 6pt;
+      font-size: 8.8pt;
+      line-height: 1.2;
+      color: #000000;
     }
 
     table.merit-table {
       width: 100%;
       border-collapse: collapse;
-      border-top: 1.2pt solid #0f172a;
-      border-bottom: 1.2pt solid #0f172a;
-      font-size: 10pt;
+      border-top: 1pt solid #0f172a;
+      border-bottom: 1pt solid #0f172a;
+      font-size: 9pt;
+      line-height: 1.2;
     }
 
     table.merit-table thead {
@@ -241,17 +243,17 @@ export function buildPrintableExamResultHtml(params: {
 
     table.merit-table th {
       text-align: left;
-      padding: 8pt 7pt;
+      padding: 4pt 5pt;
       font-weight: 700;
-      color: #0f172a;
-      border-bottom: 1pt solid #64748b;
+      color: #000000;
+      border-bottom: 0.9pt solid #334155;
       white-space: nowrap;
     }
 
     table.merit-table td {
-      padding: 7.5pt 7pt;
-      border-bottom: 0.6pt solid #cbd5e1;
-      color: #0f172a;
+      padding: 2.8pt 5pt;
+      border-bottom: 0.5pt solid #94a3b8;
+      color: #000000;
       vertical-align: middle;
     }
 
@@ -263,26 +265,27 @@ export function buildPrintableExamResultHtml(params: {
       font-weight: 700;
     }
 
-    .col-rank { width: 13%; white-space: nowrap; }
-    .col-name { width: 34%; }
+    .col-rank { width: 12%; white-space: nowrap; }
+    .col-name { width: 35%; }
     .col-class { width: 19%; }
     .col-score { width: 14%; text-align: right !important; color: #0f766e !important; font-weight: 700; white-space: nowrap; }
-    .col-time { width: 11%; text-align: right !important; color: #475569 !important; white-space: nowrap; }
-    .col-pct { width: 9%; text-align: right !important; color: #475569 !important; white-space: nowrap; }
+    .col-time { width: 11%; text-align: right !important; color: #334155 !important; white-space: nowrap; }
+    .col-pct { width: 9%; text-align: right !important; color: #334155 !important; white-space: nowrap; }
 
     .empty-cell {
       text-align: center;
-      padding: 24pt 10pt;
-      color: #475569;
+      padding: 18pt 10pt;
+      color: #334155;
     }
 
     .report-footer {
-      margin-top: 18pt;
-      padding-top: 10pt;
-      border-top: 0.6pt solid #cbd5e1;
+      margin-top: 9pt;
+      padding-top: 5pt;
+      border-top: 0.5pt solid #94a3b8;
       text-align: center;
-      font-size: 8.5pt;
-      color: #64748b;
+      font-size: 7.8pt;
+      line-height: 1.2;
+      color: #475569;
     }
 
     /* Screen preview padding when opened directly as downloaded HTML */
@@ -293,7 +296,7 @@ export function buildPrintableExamResultHtml(params: {
       .page-content {
         max-width: 210mm;
         margin: 0 auto;
-        padding: 1in;
+        padding: 0.5in 0.8in 0.65in 0.8in;
         border: 1px solid #e2e8f0;
       }
       .print-toolbar {
@@ -377,8 +380,8 @@ export function buildPrintableExamResultHtml(params: {
 }
 
 /**
- * Generates a TRUE text-based (selectable/searchable Bengali) A4 PDF with 1-inch margins,
- * zero background fill colors, center-aligned header, and centered transparent logo watermark
+ * Generates a TRUE text-based (selectable/searchable Bengali) A4 PDF with a 0.5-inch top margin,
+ * compact header & crisp dense table rows, zero background fill colors, and centered watermark
  * using an isolated HTML -> PDF print iframe (zero window.open).
  * On native Android WebView (Capacitor), falls back to saving the printable A4 HTML file directly.
  */
