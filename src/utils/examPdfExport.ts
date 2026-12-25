@@ -30,6 +30,25 @@ function rankLabelBn(index: number): string {
   return `${toBengaliDigits(index + 1)}`;
 }
 
+function formatSmallCapsBrandHtml(brand: string): string {
+  return String(brand || APP_BRAND_NAME)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      const first = upper.charAt(0);
+      const rest = upper.slice(1);
+      return `<span class="brand-cap">${escapeHtml(first)}</span>${escapeHtml(rest)}`;
+    })
+    .join(' ');
+}
+
+function resolveFontBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.origin;
+}
+
 async function resolveLogoUrl(): Promise<string> {
   if (typeof window === 'undefined') return '/logo-transparent.png';
   const absoluteUrl = `${window.location.origin}/logo-transparent.png`;
@@ -64,6 +83,8 @@ export function buildPrintableExamResultHtml(params: {
 
   const normalizedTitle = normalizeExamTitle(exam.title);
   const docTitle = `${normalizedTitle} - ${exam.examDate || 'result'} - ফলাফল`;
+  const fontBase = resolveFontBaseUrl();
+  const brandSmallCapsHtml = formatSmallCapsBrandHtml(APP_BRAND_NAME);
 
   const rowsHtml =
     results.length === 0
@@ -101,9 +122,29 @@ export function buildPrintableExamResultHtml(params: {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
+    @font-face {
+      font-family: "Bornomala";
+      src:
+        url("${escapeHtml(fontBase)}/fonts/bornomala-regular.woff2") format("woff2"),
+        url("https://banglawebfonts.pages.dev/fonts/bornomala/bornomala-regular.woff2") format("woff2");
+      font-weight: 400;
+      font-style: normal;
+      font-display: block;
+    }
+
+    @font-face {
+      font-family: "Bornomala";
+      src:
+        url("${escapeHtml(fontBase)}/fonts/bornomala-bold.woff2") format("woff2"),
+        url("https://banglawebfonts.pages.dev/fonts/bornomala/bornomala-bold.woff2") format("woff2");
+      font-weight: 700;
+      font-style: normal;
+      font-display: block;
+    }
+
     @page {
       size: A4 portrait;
-      margin: 0.5in 0.8in 0.65in 0.8in;
+      margin: 0.5in 0.6in 0.6in 0.6in;
     }
 
     * {
@@ -119,7 +160,7 @@ export function buildPrintableExamResultHtml(params: {
       background: #ffffff !important;
       background-color: #ffffff !important;
       color: #000000;
-      font-family: "Times New Roman", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-family: "Bornomala", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
       font-size: 9.5pt;
       line-height: 1.24;
       -webkit-print-color-adjust: exact;
@@ -144,51 +185,46 @@ export function buildPrintableExamResultHtml(params: {
       width: 100%;
     }
 
-    /* Official serif header matching user reference layout (image_abeabd2e.png), ZERO fill colors */
+    /* Exact header layout, Bornomala typography, small-caps title, and double rule matching RAJSHAHI_EDU_HUB_8c00e150.pdf */
     .report-header {
-      margin-bottom: 5pt;
+      margin-bottom: 7pt;
       color: #000000;
+      font-family: "Bornomala", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
     }
 
     .brand-title {
-      margin: 0 0 0.5pt 0;
+      margin: 0;
       text-align: center;
-      font-family: "Times New Roman", Georgia, "Noto Serif Bengali", serif;
-      font-size: 18pt;
+      font-family: "Bornomala", "Noto Serif Bengali", Georgia, serif;
+      font-size: 16.5pt;
       font-weight: 700;
       line-height: 1.08;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
+      letter-spacing: 0.015em;
       color: #000000;
+    }
+
+    .brand-cap {
+      font-size: 21pt;
+      line-height: 1;
     }
 
     .report-subtitle {
-      margin: 0;
+      margin: 1pt 0 0.5pt 0;
       text-align: center;
-      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 12pt;
+      font-family: "Bornomala", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 11.5pt;
       font-weight: 700;
-      line-height: 1.15;
-      color: #000000;
-    }
-
-    .exam-title {
-      margin: 0 0 1pt 0;
-      text-align: center;
-      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 12pt;
-      font-weight: 700;
-      line-height: 1.15;
+      line-height: 1.25;
       color: #000000;
     }
 
     .exam-meta {
       margin: 0;
       text-align: center;
-      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 9.5pt;
+      font-family: "Bornomala", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 9.8pt;
       font-weight: 400;
-      line-height: 1.2;
+      line-height: 1.28;
       color: #000000;
     }
 
@@ -198,13 +234,21 @@ export function buildPrintableExamResultHtml(params: {
       color: #000000;
     }
 
+    .header-double-rule {
+      width: 100%;
+      height: 4.5pt;
+      margin: 2.5pt 0 3pt 0;
+      border-top: 1.5pt solid #000000;
+      border-bottom: 1.5pt solid #000000;
+    }
+
     .report-date {
-      margin: 4pt 0 0 0;
+      margin: 0;
       text-align: right;
-      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
-      font-size: 9.5pt;
+      font-family: "Bornomala", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 9.8pt;
       font-weight: 400;
-      line-height: 1.15;
+      line-height: 1.2;
       color: #000000;
     }
 
@@ -296,7 +340,7 @@ export function buildPrintableExamResultHtml(params: {
       .page-content {
         max-width: 210mm;
         margin: 0 auto;
-        padding: 0.5in 0.8in 0.65in 0.8in;
+        padding: 0.5in 0.6in 0.6in 0.6in;
         border: 1px solid #e2e8f0;
       }
       .print-toolbar {
@@ -339,15 +383,15 @@ export function buildPrintableExamResultHtml(params: {
 
   <div class="page-content">
     <header class="report-header">
-      <h1 class="brand-title">${escapeHtml(APP_BRAND_NAME.toUpperCase())}</h1>
-      <p class="report-subtitle">চূড়ান্ত ফলাফল ও মেধাতালিকা</p>
-      <p class="exam-title">${escapeHtml(normalizedTitle)}</p>
+      <h1 class="brand-title">${brandSmallCapsHtml}</h1>
+      <p class="report-subtitle">অনলাইন পরীক্ষার চূড়ান্ত ফলাফল ও মেধাতালিকা</p>
       <p class="exam-meta">
         <strong>শ্রেণি:</strong> ${escapeHtml(exam.classLevel)} | <strong>বিষয়:</strong> ${escapeHtml(exam.subject)}
       </p>
       <p class="exam-meta">
         <strong>মোট নম্বর:</strong> ${toBengaliDigits(exam.totalMarks)} | <strong>সময়:</strong> ${toBengaliDigits(durationMinutes)} মিনিট | <strong>মোট পরীক্ষার্থী:</strong> ${toBengaliDigits(totalParticipants)} জন | <strong>সর্বোচ্চ নম্বর:</strong> ${toBengaliDigits(topScore)}/${toBengaliDigits(exam.totalMarks)}
       </p>
+      <div class="header-double-rule" aria-hidden="true"></div>
       <p class="report-date">
         <strong>তারিখ:</strong> ${escapeHtml(dateLabelBn)}
       </p>
@@ -448,7 +492,7 @@ export async function downloadExamResultsPdf(params: {
         if (doc.fonts && doc.fonts.ready) {
           await Promise.race([
             doc.fonts.ready,
-            new Promise((r) => window.setTimeout(r, 1500)),
+            new Promise((r) => window.setTimeout(r, 2500)),
           ]);
         }
       } catch {
