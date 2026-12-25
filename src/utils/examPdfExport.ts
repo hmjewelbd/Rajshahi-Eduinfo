@@ -6,331 +6,466 @@ import {
   type LiveExamConfig,
   type LiveExamPublicResult,
 } from '../types';
-import { saveBlobFile } from './fileExport';
+import { isNativeCapacitor, saveBlobFile } from './fileExport';
 
-interface PdfExamSummary {
+export interface PdfExamSummary {
   studentName: string;
   score: number;
   totalMarks: number;
   durationSec: number;
 }
 
-const A4_PX_W = 1240;
-const A4_PX_H = 1754;
-const PDF_PT_W = 595.28;
-const PDF_PT_H = 841.89;
-
-function truncateToWidth(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  const clean = String(text || '').trim();
-  if (ctx.measureText(clean).width <= maxWidth) return clean;
-  let cut = clean;
-  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) {
-    cut = cut.slice(0, -1);
-  }
-  return `${cut}…`;
+function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [''];
-  const lines: string[] = [];
-  let current = words[0];
-  for (let i = 1; i < words.length; i++) {
-    const next = `${current} ${words[i]}`;
-    if (ctx.measureText(next).width <= maxWidth) {
-      current = next;
-    } else {
-      lines.push(current);
-      current = words[i];
+function rankLabelBn(index: number): string {
+  if (index === 0) return '১ম';
+  if (index === 1) return '২য়';
+  if (index === 2) return '৩য়';
+  return `${toBengaliDigits(index + 1)}`;
+}
+
+async function resolveLogoUrl(): Promise<string> {
+  if (typeof window === 'undefined') return '/logo-transparent.png';
+  const absoluteUrl = `${window.location.origin}/logo-transparent.png`;
+  try {
+    const resp = await fetch(absoluteUrl, { cache: 'force-cache' });
+    if (!resp.ok) return absoluteUrl;
+    const blob = await resp.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : absoluteUrl);
+      reader.onerror = () => resolve(absoluteUrl);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return absoluteUrl;
+  }
+}
+
+export function buildPrintableExamResultHtml(params: {
+  exam: LiveExamConfig;
+  results: LiveExamPublicResult[];
+  dateLabelBn: string;
+  logoSrc?: string;
+  myReceipt?: PdfExamSummary | null;
+}): string {
+  const { exam, results, dateLabelBn, logoSrc = '/logo-transparent.png', myReceipt } = params;
+  const diffLabel = EXAM_DIFFICULTY_LABELS[exam.difficulty || 'very_hard'] || 'খুব কঠিন';
+  const mediumLabel = EXAM_MEDIUM_LABELS[exam.medium || 'bn'] || 'বাংলা মাধ্যম';
+  const totalParticipants = results.length;
+  const avgScore =
+    totalParticipants > 0
+      ? results.reduce((sum, r) => sum + (Number(r.score) || 0), 0) / totalParticipants
+      : 0;
+  const topScore =
+    totalParticipants > 0 ? Math.max(...results.map((r) => Number(r.score) || 0)) : 0;
+
+  const docTitle = `${exam.title} - ${exam.examDate || 'result'} - ফলাফল`;
+
+  const rowsHtml =
+    results.length === 0
+      ? `<tr><td colspan="6" class="empty-cell">এখনো কোনো শিক্ষার্থীর ফলাফল প্রকাশিত হয়নি।</td></tr>`
+      : results
+          .map((row, idx) => {
+            const pct = Math.round((row.score / Math.max(1, row.totalMarks)) * 100);
+            const medalPrefix = idx === 0 ? '১ম' : idx === 1 ? '২য়' : idx === 2 ? '৩য়' : rankLabelBn(idx);
+            const rowClass = idx < 3 ? 'top-rank' : '';
+            return `<tr class="${rowClass}">
+              <td class="col-rank">${medalPrefix}</td>
+              <td class="col-name">${escapeHtml(row.studentName)}</td>
+              <td class="col-class">${escapeHtml(row.studentClass)}</td>
+              <td class="col-score">${toBengaliDigits(row.score)} / ${toBengaliDigits(row.totalMarks)}</td>
+              <td class="col-time">${toBengaliDigits(row.durationSec)} সে.</td>
+              <td class="col-pct">${toBengaliDigits(pct)}%</td>
+            </tr>`;
+          })
+          .join('');
+
+  const myReceiptHtml = myReceipt
+    ? `<div class="receipt-box">
+        <span><strong>আপনার স্কোর (${escapeHtml(myReceipt.studentName)}):</strong> ${toBengaliDigits(myReceipt.score)} / ${toBengaliDigits(myReceipt.totalMarks)}</span>
+        <span>ব্যয়িত সময়: ${toBengaliDigits(myReceipt.durationSec)} সেকেন্ড</span>
+      </div>`
+    : '';
+
+  const statsHtml =
+    totalParticipants > 0
+      ? `<div class="stats-row">
+          <span>মোট পরীক্ষার্থী: <strong>${toBengaliDigits(totalParticipants)} জন</strong></span>
+          <span>·</span>
+          <span>সর্বোচ্চ নম্বর: <strong>${toBengaliDigits(topScore)} / ${toBengaliDigits(exam.totalMarks)}</strong></span>
+          <span>·</span>
+          <span>গড় নম্বর: <strong>${toBengaliDigits(avgScore.toFixed(1))}</strong></span>
+        </div>`
+      : '';
+
+  return `<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(docTitle)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 1in;
     }
-  }
-  lines.push(current);
-  return lines;
+
+    * {
+      box-sizing: border-box;
+      background: transparent !important;
+      background-color: transparent !important;
+      box-shadow: none !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff !important;
+      background-color: #ffffff !important;
+      color: #0f172a;
+      font-family: "Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", Arial, sans-serif;
+      font-size: 11pt;
+      line-height: 1.45;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .watermark {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 340px;
+      height: auto;
+      opacity: 0.08;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .page-content {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+    }
+
+    /* Center-aligned official header matching reference layout, ZERO fill colors */
+    .report-header {
+      text-align: center;
+      padding-bottom: 14pt;
+      margin-bottom: 16pt;
+      border-bottom: 1pt solid #cbd5e1;
+    }
+
+    .brand-kicker {
+      margin: 0 0 4pt 0;
+      font-size: 10pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #0f766e;
+    }
+
+    .exam-title {
+      margin: 0 0 6pt 0;
+      font-family: "Hind Siliguri", "Noto Sans Bengali", sans-serif;
+      font-size: 19pt;
+      font-weight: 700;
+      line-height: 1.25;
+      color: #0f172a;
+    }
+
+    .exam-meta {
+      margin: 0;
+      font-size: 9.5pt;
+      font-weight: 500;
+      color: #334155;
+    }
+
+    .stats-row {
+      text-align: center;
+      margin: 8pt 0 0 0;
+      font-size: 9pt;
+      color: #475569;
+    }
+
+    .stats-row span {
+      margin: 0 4pt;
+    }
+
+    .receipt-box {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8pt;
+      border: 1pt solid #0f766e;
+      border-radius: 4pt;
+      padding: 8pt 12pt;
+      margin-bottom: 14pt;
+      font-size: 10pt;
+      color: #0f172a;
+    }
+
+    table.merit-table {
+      width: 100%;
+      border-collapse: collapse;
+      border-top: 1.2pt solid #0f172a;
+      border-bottom: 1.2pt solid #0f172a;
+      font-size: 10pt;
+    }
+
+    table.merit-table thead {
+      display: table-header-group;
+    }
+
+    table.merit-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    table.merit-table th {
+      text-align: left;
+      padding: 8pt 7pt;
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: 1pt solid #64748b;
+      white-space: nowrap;
+    }
+
+    table.merit-table td {
+      padding: 7.5pt 7pt;
+      border-bottom: 0.6pt solid #cbd5e1;
+      color: #0f172a;
+      vertical-align: middle;
+    }
+
+    table.merit-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    table.merit-table tr.top-rank td {
+      font-weight: 700;
+    }
+
+    .col-rank { width: 13%; white-space: nowrap; }
+    .col-name { width: 34%; }
+    .col-class { width: 19%; }
+    .col-score { width: 14%; text-align: right !important; color: #0f766e !important; font-weight: 700; white-space: nowrap; }
+    .col-time { width: 11%; text-align: right !important; color: #475569 !important; white-space: nowrap; }
+    .col-pct { width: 9%; text-align: right !important; color: #475569 !important; white-space: nowrap; }
+
+    .empty-cell {
+      text-align: center;
+      padding: 24pt 10pt;
+      color: #475569;
+    }
+
+    .report-footer {
+      margin-top: 18pt;
+      padding-top: 10pt;
+      border-top: 0.6pt solid #cbd5e1;
+      text-align: center;
+      font-size: 8.5pt;
+      color: #64748b;
+    }
+
+    /* Screen preview padding when opened directly as downloaded HTML */
+    @media screen {
+      html, body {
+        padding: 18px;
+      }
+      .page-content {
+        max-width: 210mm;
+        margin: 0 auto;
+        padding: 1in;
+        border: 1px solid #e2e8f0;
+      }
+      .print-toolbar {
+        max-width: 210mm;
+        margin: 0 auto 14px;
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .print-btn {
+        border: 1px solid #0f766e;
+        color: #0f766e;
+        padding: 7px 14px;
+        border-radius: 8px;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    }
+
+    @media print {
+      .print-toolbar {
+        display: none !important;
+      }
+      .page-content {
+        padding: 0;
+        border: none;
+        max-width: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <button type="button" class="print-btn" onclick="window.print()">A4 PDF সেভ / প্রিন্ট করুন</button>
+  </div>
+
+  <img class="watermark" src="${escapeHtml(logoSrc)}" alt="" aria-hidden="true" />
+
+  <div class="page-content">
+    <header class="report-header">
+      <p class="brand-kicker">${escapeHtml(APP_BRAND_NAME)} · চূড়ান্ত ফলাফল ও মেধা তালিকা</p>
+      <h1 class="exam-title">${escapeHtml(exam.title)}</h1>
+      <p class="exam-meta">
+        শ্রেণি: ${escapeHtml(exam.classLevel)} · বিষয়: ${escapeHtml(exam.subject)} · মাধ্যম: ${escapeHtml(mediumLabel)} · মান: ${escapeHtml(diffLabel)} · তারিখ: ${escapeHtml(dateLabelBn)} · মোট মার্ক: ${toBengaliDigits(exam.totalMarks)}
+      </p>
+      ${statsHtml}
+    </header>
+
+    ${myReceiptHtml}
+
+    <table class="merit-table">
+      <thead>
+        <tr>
+          <th class="col-rank">মেধাক্রম</th>
+          <th class="col-name">শিক্ষার্থীর নাম</th>
+          <th class="col-class">শ্রেণি</th>
+          <th class="col-score">নম্বর</th>
+          <th class="col-time">সময়</th>
+          <th class="col-pct">হার</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+
+    <footer class="report-footer">
+      ${escapeHtml(APP_BRAND_NAME)} · অফিশিয়াল টেক্সট-বেইজড মেধা তালিকা · সময়সীমা: ${toBengaliDigits(Math.round((exam.durationSec || 300) / 60))} মিনিট
+    </footer>
+  </div>
+</body>
+</html>`;
 }
 
-function dataUrlToUint8Array(dataUrl: string): Uint8Array {
-  const base64 = dataUrl.split(',')[1] || '';
-  const bin = atob(base64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
-
-function buildMultiPageJpegPdf(pages: Array<{ jpeg: Uint8Array; width: number; height: number }>): Uint8Array {
-  const encoder = new TextEncoder();
-  const chunks: Uint8Array[] = [];
-  const offsets: number[] = [];
-  let byteLength = 0;
-
-  const pushBytes = (bytes: Uint8Array) => {
-    chunks.push(bytes);
-    byteLength += bytes.length;
-  };
-  const pushStr = (s: string) => pushBytes(encoder.encode(s));
-
-  pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
-
-  const pageCount = pages.length;
-  const pageObjNums: number[] = [];
-  for (let i = 0; i < pageCount; i++) {
-    pageObjNums.push(3 + i * 3);
-  }
-
-  offsets[1] = byteLength;
-  pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
-
-  offsets[2] = byteLength;
-  pushStr(
-    `2 0 obj\n<< /Type /Pages /Count ${pageCount} /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] >>\nendobj\n`
-  );
-
-  for (let i = 0; i < pageCount; i++) {
-    const p = pages[i];
-    const pageObj = 3 + i * 3;
-    const contentObj = 4 + i * 3;
-    const imgObj = 5 + i * 3;
-
-    offsets[pageObj] = byteLength;
-    pushStr(
-      `${pageObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_PT_W.toFixed(2)} ${PDF_PT_H.toFixed(
-        2
-      )}] /Resources << /XObject << /Im0 ${imgObj} 0 R >> >> /Contents ${contentObj} 0 R >>\nendobj\n`
-    );
-
-    const streamCmd = `q\n${PDF_PT_W.toFixed(2)} 0 0 ${PDF_PT_H.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
-    const streamBytes = encoder.encode(streamCmd);
-    offsets[contentObj] = byteLength;
-    pushStr(`${contentObj} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`);
-    pushBytes(streamBytes);
-    pushStr('endstream\nendobj\n');
-
-    offsets[imgObj] = byteLength;
-    pushStr(
-      `${imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`
-    );
-    pushBytes(p.jpeg);
-    pushStr('\nendstream\nendobj\n');
-  }
-
-  const totalObjs = 2 + pageCount * 3;
-  const xrefOffset = byteLength;
-  pushStr(`xref\n0 ${totalObjs + 1}\n`);
-  pushStr('0000000000 65535 f \n');
-  for (let objId = 1; objId <= totalObjs; objId++) {
-    pushStr(`${String(offsets[objId]).padStart(10, '0')} 00000 n \n`);
-  }
-  pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
-
-  const merged = new Uint8Array(byteLength);
-  let pos = 0;
-  for (const c of chunks) {
-    merged.set(c, pos);
-    pos += c.length;
-  }
-  return merged;
-}
-
+/**
+ * Generates a TRUE text-based (selectable/searchable Bengali) A4 PDF with 1-inch margins,
+ * zero background fill colors, center-aligned header, and centered transparent logo watermark
+ * using an isolated HTML -> PDF print iframe (zero window.open).
+ * On native Android WebView (Capacitor), falls back to saving the printable A4 HTML file directly.
+ */
 export async function downloadExamResultsPdf(params: {
   exam: LiveExamConfig;
   results: LiveExamPublicResult[];
   dateLabelBn: string;
   myReceipt?: PdfExamSummary | null;
-}): Promise<'shared' | 'downloaded'> {
+}): Promise<'printed' | 'downloaded' | 'shared'> {
   const { exam, results, dateLabelBn, myReceipt } = params;
-
-  if (typeof document !== 'undefined' && 'fonts' in document) {
-    try {
-      await (document as Document & { fonts: FontFaceSet }).fonts.ready;
-    } catch {
-      // ignore
-    }
-  }
-
-  // Preload app transparent logo image for watermark
-  const watermarkImg = new Image();
-  watermarkImg.crossOrigin = 'anonymous';
-  await new Promise<void>((resolve) => {
-    watermarkImg.onload = () => resolve();
-    watermarkImg.onerror = () => resolve();
-    watermarkImg.src = '/logo-transparent.png';
+  const logoSrc = await resolveLogoUrl();
+  const html = buildPrintableExamResultHtml({
+    exam,
+    results,
+    dateLabelBn,
+    logoSrc,
+    myReceipt,
   });
 
-  const fontStack = '"Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", Arial, sans-serif';
-  const diffLabel = EXAM_DIFFICULTY_LABELS[exam.difficulty || 'very_hard'] || 'খুব কঠিন';
-  const mediumLabel = EXAM_MEDIUM_LABELS[exam.medium || 'bn'] || 'বাংলা মাধ্যম';
-  const totalPagesEstimate = Math.max(1, Math.ceil(Math.max(results.length, 1) / 22));
-
-  const pages: Array<{ jpeg: Uint8Array; width: number; height: number }> = [];
-
-  const createCanvasPage = (pageNum: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; y: number } => {
-    const canvas = document.createElement('canvas');
-    canvas.width = A4_PX_W;
-    canvas.height = A4_PX_H;
-    const ctx = canvas.getContext('2d')!;
-
-    // ZERO FILL COLORS: Clean white background
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, A4_PX_W, A4_PX_H);
-
-    // Draw app transparent logo image watermark in center
-    if (watermarkImg.complete && watermarkImg.naturalWidth > 0) {
-      ctx.save();
-      ctx.globalAlpha = 0.055;
-      const wmSize = 580;
-      ctx.drawImage(watermarkImg, (A4_PX_W - wmSize) / 2, (A4_PX_H - wmSize) / 2, wmSize, wmSize);
-      ctx.restore();
-    }
-
-    // Outer professional border
-    ctx.strokeStyle = '#0F766E';
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(40, 40, A4_PX_W - 80, A4_PX_H - 80);
-
-    // Top Header (Zero background fill, clean typography and bottom border line)
-    ctx.fillStyle = '#0F766E';
-    ctx.font = `700 20px ${fontStack}`;
-    ctx.textBaseline = 'top';
-    ctx.fillText(`${APP_BRAND_NAME} · অফিশিয়াল মেধা তালিকা ও ফলাফল রিপোর্ট`, 72, 64);
-
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `800 32px ${fontStack}`;
-    const titleLines = wrapLines(ctx, exam.title, A4_PX_W - 144).slice(0, 2);
-    titleLines.forEach((line, idx) => {
-      ctx.fillText(line, 72, 98 + idx * 40);
-    });
-
-    let headerBottomY = 150 + titleLines.length * 40;
-
-    if (pageNum === 1) {
-      ctx.fillStyle = '#334155';
-      ctx.font = `600 17px ${fontStack}`;
-      const metaText = `শ্রেণি: ${exam.classLevel}  |  বিষয়: ${exam.subject}  |  মাধ্যম: ${mediumLabel}  |  মান: ${diffLabel}  |  তারিখ: ${dateLabelBn}  |  মোট নম্বর: ${toBengaliDigits(
-        exam.totalMarks
-      )}`;
-      ctx.fillText(truncateToWidth(ctx, metaText, A4_PX_W - 144), 72, headerBottomY);
-      headerBottomY += 32;
-    }
-
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(72, headerBottomY);
-    ctx.lineTo(A4_PX_W - 72, headerBottomY);
-    ctx.stroke();
-
-    let y = headerBottomY + 24;
-
-    if (pageNum === 1 && myReceipt) {
-      ctx.strokeStyle = '#0F766E';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(72, y, A4_PX_W - 144, 56);
-
-      ctx.fillStyle = '#0F766E';
-      ctx.font = `700 19px ${fontStack}`;
-      ctx.fillText(
-        truncateToWidth(
-          ctx,
-          `আপনার স্কোর (${myReceipt.studentName}): ${toBengaliDigits(myReceipt.score)} / ${toBengaliDigits(
-            myReceipt.totalMarks
-          )}  ·  ব্যয়িত সময়: ${toBengaliDigits(myReceipt.durationSec)} সেকেন্ড`,
-          A4_PX_W - 160
-        ),
-        88,
-        y + 16
-      );
-      y += 72;
-    }
-
-    // Table Header (Zero fill color, clean crisp border and bold text)
-    ctx.strokeStyle = '#0F766E';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(72, y, A4_PX_W - 144, 46);
-
-    ctx.fillStyle = '#0F172A';
-    ctx.font = `700 18px ${fontStack}`;
-    ctx.fillText('মেধাক্রম', 90, y + 13);
-    ctx.fillText('শিক্ষার্থীর নাম', 220, y + 13);
-    ctx.fillText('শ্রেণি', 660, y + 13);
-    ctx.fillText('প্রাপ্ত নম্বর', 880, y + 13);
-    ctx.fillText('সময়', 1040, y + 13);
-    ctx.fillText('হার', 1140, y + 13);
-
-    return { canvas, ctx, y: y + 46 };
-  };
-
-  let pageNum = 1;
-  let pageState = createCanvasPage(pageNum);
-
-  const finalizePage = () => {
-    const { canvas, ctx } = pageState;
-    ctx.fillStyle = '#64748B';
-    ctx.font = `500 15px ${fontStack}`;
-    ctx.fillText(
-      `${APP_BRAND_NAME} · অফিশিয়াল রেজাল্ট শিট  |  পৃষ্ঠা ${toBengaliDigits(pageNum)} / ${toBengaliDigits(
-        totalPagesEstimate
-      )}`,
-      72,
-      A4_PX_H - 64
-    );
-    const jpeg = dataUrlToUint8Array(canvas.toDataURL('image/jpeg', 0.94));
-    pages.push({ jpeg, width: A4_PX_W, height: A4_PX_H });
-  };
-
-  if (results.length === 0) {
-    const { ctx, y } = pageState;
-    ctx.fillStyle = '#475569';
-    ctx.font = `600 20px ${fontStack}`;
-    ctx.fillText('এখনো কোনো শিক্ষার্থীর ফলাফল প্রকাশিত হয়নি।', 90, y + 36);
-    finalizePage();
-  } else {
-    results.forEach((row, idx) => {
-      if (pageState.y + 48 > A4_PX_H - 90) {
-        finalizePage();
-        pageNum += 1;
-        pageState = createCanvasPage(pageNum);
-      }
-      const { ctx, y } = pageState;
-      const rowH = 46;
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(72, y, A4_PX_W - 144, rowH);
-
-      const rankText =
-        idx === 0 ? '১ম স্থান' : idx === 1 ? '২য় স্থান' : idx === 2 ? '৩য় স্থান' : `${toBengaliDigits(idx + 1)}`;
-      const pct = Math.round((row.score / Math.max(1, row.totalMarks)) * 100);
-
-      ctx.fillStyle = idx < 3 ? '#0F766E' : '#0F172A';
-      ctx.font = `700 17px ${fontStack}`;
-      ctx.fillText(rankText, 90, y + 13);
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = `${idx < 3 ? '700' : '600'} 17px ${fontStack}`;
-      ctx.fillText(truncateToWidth(ctx, row.studentName, 400), 220, y + 13);
-
-      ctx.fillStyle = '#334155';
-      ctx.font = `500 16px ${fontStack}`;
-      ctx.fillText(truncateToWidth(ctx, row.studentClass, 180), 660, y + 13);
-
-      ctx.fillStyle = '#0F766E';
-      ctx.font = `800 17px ${fontStack}`;
-      ctx.fillText(`${toBengaliDigits(row.score)} / ${toBengaliDigits(row.totalMarks)}`, 880, y + 13);
-
-      ctx.fillStyle = '#475569';
-      ctx.font = `500 16px ${fontStack}`;
-      ctx.fillText(`${toBengaliDigits(row.durationSec)} সে.`, 1040, y + 13);
-      ctx.fillText(`${toBengaliDigits(pct)}%`, 1140, y + 13);
-
-      pageState.y += rowH;
-    });
-    finalizePage();
+  if (isNativeCapacitor()) {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const dateSlug = (exam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
+    const idSlug = (exam.id || 'result').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+    return saveBlobFile(blob, `result-A4-${dateSlug}-${idSlug}.html`, `${exam.title} ফলাফল (A4 PDF প্রিন্ট)`);
   }
 
-  const pdfBytes = buildMultiPageJpegPdf(pages);
-  const safeArrayBuffer = new ArrayBuffer(pdfBytes.byteLength);
-  new Uint8Array(safeArrayBuffer).set(pdfBytes);
-  const blob = new Blob([safeArrayBuffer], { type: 'application/pdf' });
-  const dateSlug = (exam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
-  return saveBlobFile(blob, `exam-result-${dateSlug}.pdf`, `${exam.title} ফলাফল (PDF)`);
+  return await new Promise<'printed' | 'downloaded'>((resolve) => {
+    const existing = document.getElementById('reh-exam-pdf-print-frame');
+    if (existing) existing.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'reh-exam-pdf-print-frame';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      iframe.remove();
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const dateSlug = (exam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
+      void saveBlobFile(blob, `result-A4-${dateSlug}.html`, `${exam.title} ফলাফল`);
+      resolve('downloaded');
+      return;
+    }
+
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    const triggerPrint = async () => {
+      try {
+        if (doc.fonts && doc.fonts.ready) {
+          await Promise.race([
+            doc.fonts.ready,
+            new Promise((r) => window.setTimeout(r, 1500)),
+          ]);
+        }
+      } catch {
+        // proceed even if font readiness throws
+      }
+
+      const prevTitle = document.title;
+      const safeTitle = `${exam.title} - ${exam.examDate || 'result'}`;
+      try {
+        document.title = safeTitle;
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        window.setTimeout(() => {
+          document.title = prevTitle;
+          iframe.remove();
+        }, 1200);
+      }
+      resolve('printed');
+    };
+
+    window.setTimeout(() => void triggerPrint(), 350);
+  });
+}
+
+export async function downloadExamResultsHtml(params: {
+  exam: LiveExamConfig;
+  results: LiveExamPublicResult[];
+  dateLabelBn: string;
+  myReceipt?: PdfExamSummary | null;
+}): Promise<'shared' | 'downloaded'> {
+  const logoSrc = await resolveLogoUrl();
+  const html = buildPrintableExamResultHtml({ ...params, logoSrc });
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const dateSlug = (params.exam.examDate || 'exam').replace(/[^a-zA-Z0-9_-]/g, '');
+  const idSlug = (params.exam.id || 'result').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return saveBlobFile(blob, `result-${dateSlug}-${idSlug}.html`, `${params.exam.title} ফলাফল`);
 }

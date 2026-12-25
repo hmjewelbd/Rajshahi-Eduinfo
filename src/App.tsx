@@ -1911,15 +1911,27 @@ export default function App() {
     };
   }, [authReady, user, isAdmin]);
 
-  // Real-time Online Class-wise Live Exam config listener (public read)
+  // Real-time Online Class-wise Live Exam config listener (public read, sorted newest first)
   const [allExams, setAllExams] = useState<LiveExamConfig[]>([]);
   useEffect(() => {
     const unsub = onSnapshot(
       collection(db, 'liveExams'),
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamConfig, 'id'>) }));
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamConfig, 'id'>) }))
+          .sort(
+            (a, b) =>
+              (b.startAtMs || 0) - (a.startAtMs || 0) ||
+              String(b.examDate || '').localeCompare(String(a.examDate || ''))
+          );
         setAllExams(list);
-        const current = list.find((e) => e.id === 'current') || list[0] || null;
+        const visible = list.filter((e) => !e.isHidden);
+        const current =
+          visible.find((e) => e.isEnabled) ||
+          visible[0] ||
+          list.find((e) => e.id === 'current') ||
+          list[0] ||
+          null;
         setLiveExamConfig(current);
       },
       () => {
@@ -1929,11 +1941,51 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  async function handleToggleHideExam(examId: string, nextHidden: boolean) {
+    if (!isAdmin || !user) return;
+    try {
+      await updateDoc(doc(db, 'liveExams', examId), {
+        isHidden: nextHidden,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setAllExams((prev) => prev.map((e) => (e.id === examId ? { ...e, isHidden: nextHidden } : e)));
+      showToast(
+        nextHidden
+          ? 'পরীক্ষা ও এর ফলাফল সাধারণ ইউজারদের কাছ থেকে হাইড করা হয়েছে।'
+          : 'পরীক্ষা ও এর ফলাফল আবার সবার জন্য দৃশ্যমান করা হয়েছে।'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `liveExams/${examId}`);
+    }
+  }
+
   async function handleDeleteExam(examId: string) {
     if (!isAdmin) return;
     try {
+      // Remove child publicResults
+      const resultsSnap = await getDocs(collection(db, 'liveExams', examId, 'publicResults'));
+      for (let i = 0; i < resultsSnap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of resultsSnap.docs.slice(i, i + 400)) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+      }
+      // Remove related student submissions (PII cleanup)
+      const subsSnap = await getDocs(
+        query(collection(db, 'liveExamSubmissions'), where('examId', '==', examId), limit(400))
+      );
+      for (let i = 0; i < subsSnap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of subsSnap.docs.slice(i, i + 400)) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+      }
       await deleteDoc(doc(db, 'liveExams', examId));
-      showToast('পরীক্ষা সফলভাবে মুছে ফেলা হয়েছে!');
+      setAllExams((prev) => prev.filter((e) => e.id !== examId));
+      showToast('পরীক্ষা, ফলাফল ও পরীক্ষার্থীদের তথ্য স্থায়ীভাবে মুছে ফেলা হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `liveExams/${examId}`);
     }
@@ -2789,11 +2841,17 @@ export default function App() {
     }
   }
 
-  async function handleSaveLiveExam(config: LiveExamConfig) {
-    if (!isAdmin || !user) return;
-    const examRef = doc(db, 'liveExams', 'current');
+  async function handleSaveLiveExam(config: LiveExamConfig): Promise<LiveExamConfig> {
+    if (!isAdmin || !user) return config;
+    const rawId = (config.id || '').trim();
+    const isCreatingNew = !rawId || rawId === 'new';
+    const datePart = (config.examDate || 'exam').replace(/[^0-9]/g, '').slice(0, 8) || 'exam';
+    const safeExamId = isCreatingNew
+      ? `exam_${datePart}_${Date.now().toString(36)}`
+      : rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || `exam_${datePart}_${Date.now().toString(36)}`;
+    const examRef = doc(db, 'liveExams', safeExamId);
     try {
-      const existingSnap = await getDoc(examRef).catch(() => null);
+      const existingSnap = isCreatingNew ? null : await getDoc(examRef).catch(() => null);
       const existingCreatedAt = existingSnap?.exists()
         ? (existingSnap.data() as Record<string, unknown>).createdAt
         : undefined;
@@ -2837,6 +2895,7 @@ export default function App() {
         totalMarks: Math.max(1, Math.min(100, cleanQuestions.length || config.totalMarks || 20)),
         difficulty,
         isEnabled: Boolean(config.isEnabled),
+        isHidden: Boolean(config.isHidden),
         resultPublished: Boolean(config.resultPublished),
         questionSource: config.questionSource === 'manual' ? 'manual' : 'online_ai',
         questions: cleanQuestions,
@@ -2848,17 +2907,35 @@ export default function App() {
         payload.topic = config.topic.trim().slice(0, 160);
       }
       await setDoc(examRef, payload);
-      setLiveExamConfig({
+      const savedConfig: LiveExamConfig = {
         ...config,
-        id: 'current',
+        id: safeExamId,
         medium,
         difficulty,
+        isHidden: Boolean(config.isHidden),
         questions: cleanQuestions,
         totalMarks: payload.totalMarks as number,
+      };
+      setLiveExamConfig(savedConfig);
+      setAllExams((prev) => {
+        const exists = prev.some((e) => e.id === safeExamId);
+        const next = exists
+          ? prev.map((e) => (e.id === safeExamId ? savedConfig : e))
+          : [savedConfig, ...prev];
+        return next.sort(
+          (a, b) =>
+            (b.startAtMs || 0) - (a.startAtMs || 0) ||
+            String(b.examDate || '').localeCompare(String(a.examDate || ''))
+        );
       });
-      showToast('অনলাইন পরীক্ষার কনফিগারেশন সংরক্ষিত হয়েছে!');
+      showToast(
+        isCreatingNew
+          ? 'নতুন পরীক্ষা স্বতন্ত্রভাবে সংরক্ষণ ও আর্কাইভে যুক্ত হয়েছে!'
+          : 'পরীক্ষার তথ্য সফলভাবে আপডেট হয়েছে!'
+      );
+      return savedConfig;
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'liveExams/current');
+      handleFirestoreError(err, OperationType.WRITE, `liveExams/${safeExamId}`);
       throw err;
     }
   }
@@ -2918,6 +2995,7 @@ export default function App() {
 
     await handleSaveLiveExam({
       ...exam,
+      id: exam.id,
       resultPublished: true,
       resultAtMs: Math.max(exam.startAtMs || 0, nowMs),
       resultTime: dhakaHm,
@@ -2929,7 +3007,7 @@ export default function App() {
     if (!isAdmin) return [];
     try {
       const snap = await getDocs(
-        query(collection(db, 'liveExamSubmissions'), where('examId', '==', examId), limit(250))
+        query(collection(db, 'liveExamSubmissions'), where('examId', '==', examId), limit(300))
       );
       return snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamSubmission, 'id'>) }))
@@ -6153,6 +6231,7 @@ export default function App() {
             onGenerateExamQuestions={handleGenerateExamQuestions}
             onPublishResultsNow={handlePublishResultsNow}
             onFetchExamSubmissions={handleFetchExamSubmissions}
+            onToggleHideExam={handleToggleHideExam}
             onDeleteExam={handleDeleteExam}
             onClose={() => setShowDailyQuizModal(false)}
             onUpdateProgress={handleUpdateLearningProgress}

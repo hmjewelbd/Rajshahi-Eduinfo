@@ -23,6 +23,8 @@ import {
   Clock,
   Crown,
   Download,
+  Eye,
+  EyeOff,
   FileCheck2,
   FileDown,
   Flame,
@@ -69,8 +71,7 @@ import {
   type LiveExamQuestion,
   type LiveExamSubmission,
 } from '../types';
-import { downloadExamResultsPdf } from '../utils/examPdfExport';
-import { saveBlobFile } from '../utils/fileExport';
+import { downloadExamResultsHtml, downloadExamResultsPdf } from '../utils/examPdfExport';
 import { QuickShareBar } from './QuickShareBar';
 import { SmartEmptyState } from './UxPolish';
 
@@ -83,7 +84,7 @@ interface DailyQuizModalProps {
   isAdmin?: boolean;
   liveExam?: LiveExamConfig | null;
   allExams?: LiveExamConfig[];
-  onSaveLiveExam?: (config: LiveExamConfig) => Promise<void>;
+  onSaveLiveExam?: (config: LiveExamConfig) => Promise<LiveExamConfig | void>;
   onGenerateExamQuestions?: (input: {
     classLevel: string;
     subject: string;
@@ -93,6 +94,7 @@ interface DailyQuizModalProps {
   }) => Promise<LiveExamQuestion[]>;
   onPublishResultsNow?: (exam: LiveExamConfig) => Promise<void>;
   onFetchExamSubmissions?: (examId: string) => Promise<LiveExamSubmission[]>;
+  onToggleHideExam?: (examId: string, nextHidden: boolean) => Promise<void>;
   onDeleteExam?: (examId: string) => Promise<void>;
   onClose: () => void;
   onUpdateProgress: (next: LearningProgressState) => Promise<void> | void;
@@ -131,8 +133,8 @@ export function buildDefaultLiveExamConfig(): LiveExamConfig {
   const endTime = '22:00';
   const resultTime = '22:15';
   return {
-    id: 'current',
-    title: 'সাপ্তাহিক অনলাইন মেধা যাচাই পরীক্ষা',
+    id: 'new',
+    title: 'দৈনিক অনলাইন মেধা যাচাই পরীক্ষা',
     classLevel: '৯ম-১০ম (SSC)',
     subject: 'গণিত ও সাধারণ বিজ্ঞান',
     topic: '',
@@ -220,16 +222,9 @@ function saveLocalReceipt(cycleKey: string, receipt: LocalExamReceipt) {
 }
 
 function normalizeExamCycleKey(exam: LiveExamConfig): string {
+  const idPart = (exam.id || 'exam').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
   const datePart = (exam.examDate || 'exam').replace(/[^a-zA-Z0-9]/g, '');
-  return `${datePart}_${exam.startAtMs || 0}`;
-}
-
-function escapeHtml(raw: string): string {
-  return String(raw || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return `${idPart}_${datePart}_${exam.startAtMs || 0}`;
 }
 
 export function DailyQuizModal({
@@ -243,6 +238,7 @@ export function DailyQuizModal({
   onGenerateExamQuestions,
   onPublishResultsNow,
   onFetchExamSubmissions,
+  onToggleHideExam,
   onDeleteExam,
   onClose,
   onUpdateProgress,
@@ -270,17 +266,49 @@ export function DailyQuizModal({
   const [expandedSavedId, setExpandedSavedId] = useState<string | null>(null);
 
   // -------------------- 2. LIVE ONLINE CLASS EXAM STATE --------------------
-  const activeExam: LiveExamConfig = useMemo(
-    () => liveExam || buildDefaultLiveExamConfig(),
-    [liveExam]
-  );
+  const archiveExams = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: LiveExamConfig[] = [];
+    for (const ex of [...(allExams || []), ...(liveExam ? [liveExam] : [])]) {
+      if (!ex?.id || seen.has(ex.id)) continue;
+      if (!isAdmin && ex.isHidden) continue;
+      seen.add(ex.id);
+      combined.push(ex);
+    }
+    return combined.sort(
+      (a, b) =>
+        (b.startAtMs || 0) - (a.startAtMs || 0) ||
+        String(b.examDate || '').localeCompare(String(a.examDate || ''))
+    );
+  }, [allExams, liveExam, isAdmin]);
+
+  const activeExam: LiveExamConfig = useMemo(() => {
+    const visible = archiveExams.filter((e) => !e.isHidden);
+    return (
+      visible.find((e) => e.isEnabled) ||
+      visible[0] ||
+      liveExam ||
+      buildDefaultLiveExamConfig()
+    );
+  }, [archiveExams, liveExam]);
+
   const examCycleKey = useMemo(() => normalizeExamCycleKey(activeExam), [activeExam]);
 
-  const [selectedResultExamId, setSelectedResultExamId] = useState<string>(activeExam?.id || 'current');
+  const [selectedResultExamId, setSelectedResultExamId] = useState<string>(() => activeExam.id);
+  useEffect(() => {
+    if (archiveExams.length === 0) return;
+    if (!archiveExams.some((e) => e.id === selectedResultExamId)) {
+      const latestReleased =
+        archiveExams.find((e) => !e.isHidden && (e.resultPublished || (e.isEnabled && Date.now() >= e.resultAtMs))) ||
+        archiveExams[0];
+      if (latestReleased) setSelectedResultExamId(latestReleased.id);
+    }
+  }, [archiveExams, selectedResultExamId]);
+
   const targetExam = useMemo(() => {
-    if (!allExams || allExams.length === 0) return activeExam;
-    return allExams.find((e) => e.id === selectedResultExamId) || activeExam;
-  }, [allExams, selectedResultExamId, activeExam]);
+    return archiveExams.find((e) => e.id === selectedResultExamId) || activeExam;
+  }, [archiveExams, selectedResultExamId, activeExam]);
+  const targetExamCycleKey = useMemo(() => normalizeExamCycleKey(targetExam), [targetExam]);
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -326,6 +354,10 @@ export function DailyQuizModal({
   const [localReceipt, setLocalReceipt] = useState<LocalExamReceipt | null>(
     () => readLocalReceipts()[examCycleKey] || null
   );
+  const targetLocalReceipt = useMemo(
+    () => readLocalReceipts()[targetExamCycleKey] || null,
+    [targetExamCycleKey, localReceipt]
+  );
 
   useEffect(() => {
     setLocalReceipt(readLocalReceipts()[examCycleKey] || null);
@@ -352,6 +384,9 @@ export function DailyQuizModal({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [resultsRetryTick, setResultsRetryTick] = useState(0);
   const [showArchiveList, setShowArchiveList] = useState(false);
+  const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
+  const [adminSubExamId, setAdminSubExamId] = useState<string>(() => activeExam.id);
+  const [submissionsLoadedFor, setSubmissionsLoadedFor] = useState<string>('');
 
   const buildPublicResultsQuery = useCallback(() => {
     const colRef = collection(db, 'liveExams', targetExam.id, 'publicResults');
@@ -363,7 +398,10 @@ export function DailyQuizModal({
   }, [targetExam.id, targetExam.resultAtMs, targetExam.resultPublished, isAdmin]);
 
   const loadPublicResults = useCallback(async () => {
-    if (!isTargetResultReleased) return;
+    if (!isTargetResultReleased) {
+      setPublicResults([]);
+      return;
+    }
     setLoadingResults(true);
     setResultsError('');
     try {
@@ -381,7 +419,14 @@ export function DailyQuizModal({
   }, [buildPublicResultsQuery, isTargetResultReleased]);
 
   useEffect(() => {
-    if (activeTab !== 'results' || !isTargetResultReleased) return;
+    if (activeTab !== 'results') return;
+    if (!isTargetResultReleased) {
+      setPublicResults([]);
+      setLoadingResults(false);
+      setResultsError('');
+      return;
+    }
+    setPublicResults([]);
     setLoadingResults(true);
     setResultsError('');
     let retryTimer: number | undefined;
@@ -398,7 +443,6 @@ export function DailyQuizModal({
       (err) => {
         console.error('Realtime publicResults listener error:', err);
         setLoadingResults(false);
-        // Handle slight client/server clock skew right on release boundary
         retryTimer = window.setTimeout(() => setResultsRetryTick((t) => t + 1), 2000);
         setResultsError('ফলাফল আপডেট হচ্ছে... অনুগ্রহ করে ১–২ সেকেন্ড অপেক্ষা করুন।');
       }
@@ -407,7 +451,32 @@ export function DailyQuizModal({
       unsub();
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [activeTab, isResultReleased, buildPublicResultsQuery, resultsRetryTick]);
+  }, [activeTab, isTargetResultReleased, targetExam.id, buildPublicResultsQuery, resultsRetryTick]);
+
+  // Independent dashboard KPIs for the currently selected archived/current exam
+  const targetExamStats = useMemo(() => {
+    const count = publicResults.length;
+    if (count === 0) {
+      return { count: 0, topScore: 0, avgScore: 0, passCount: 0, passRate: 0 };
+    }
+    let sum = 0;
+    let top = 0;
+    let passCount = 0;
+    for (const r of publicResults) {
+      const sc = Number(r.score) || 0;
+      const tot = Math.max(1, Number(r.totalMarks) || targetExam.totalMarks || 20);
+      sum += sc;
+      if (sc > top) top = sc;
+      if (sc / tot >= 0.4) passCount += 1;
+    }
+    return {
+      count,
+      topScore: top,
+      avgScore: sum / count,
+      passCount,
+      passRate: Math.round((passCount / count) * 100),
+    };
+  }, [publicResults, targetExam.totalMarks]);
 
   // -------------------- 4. SUPER ADMIN EXAM CONTROLLER STATE --------------------
   const [adminDraft, setAdminDraft] = useState<LiveExamConfig>(() => activeExam);
@@ -426,6 +495,13 @@ export function DailyQuizModal({
       setAdminDraft(liveExam);
     }
   }, [liveExam, adminDirty]);
+
+  useEffect(() => {
+    if (archiveExams.length === 0) return;
+    if (!archiveExams.some((e) => e.id === adminSubExamId)) {
+      setAdminSubExamId(activeExam.id);
+    }
+  }, [archiveExams, adminSubExamId, activeExam.id]);
 
   const handleSubmitLiveExam = useCallback(
     async (isAutoSubmit = false) => {
@@ -603,21 +679,23 @@ export function DailyQuizModal({
     setExamStarted(true);
   }
 
-  // -------------------- DIRECT 1-CLICK PDF & HTML EXPORT (ZERO PRINT UI) --------------------
+  // -------------------- DIRECT TEXT-BASED A4 PDF & HTML EXPORT (PER SELECTED EXAM) --------------------
   async function handleDownloadResultPdf() {
     if (downloadingPdf) return;
     setDownloadingPdf(true);
     try {
       const outcome = await downloadExamResultsPdf({
-        exam: activeExam,
+        exam: targetExam,
         results: publicResults,
-        dateLabelBn: formatDhakaDateBn(activeExam.examDate),
-        myReceipt: localReceipt,
+        dateLabelBn: formatDhakaDateBn(targetExam.examDate),
+        myReceipt: targetLocalReceipt,
       });
       onNotify(
-        outcome === 'shared'
-          ? 'ফলাফলের PDF ফাইল শেয়ার/সংরক্ষণ হয়েছে!'
-          : 'ফলাফল সরাসরি PDF হিসেবে ডাউনলোড হয়েছে!'
+        outcome === 'printed'
+          ? 'A4 টেক্সট-বেইজড PDF প্রিন্ট/সেভ ডায়ালগ খোলা হয়েছে! “Save as PDF” সিলেক্ট করুন।'
+          : outcome === 'shared'
+          ? 'প্রিন্ট-রেডি A4 ফলাফল ফাইল শেয়ার/সংরক্ষণ হয়েছে!'
+          : 'প্রিন্ট-রেডি A4 ফলাফল HTML ফাইল ডাউনলোড হয়েছে!'
       );
     } catch (err) {
       console.error('PDF export error:', err);
@@ -628,63 +706,13 @@ export function DailyQuizModal({
   }
 
   async function handleDownloadOfflineResultHtml() {
-    const diffLabel = EXAM_DIFFICULTY_LABELS[activeExam.difficulty || 'very_hard'] || 'খুব কঠিন';
-    const mediumLabel = EXAM_MEDIUM_LABELS[activeExam.medium || 'bn'] || 'বাংলা মাধ্যম';
-    const rowsHtml = publicResults
-      .map(
-        (r, i) => `
-        <tr>
-          <td>${toBengaliDigits(i + 1)}</td>
-          <td>${escapeHtml(r.studentName)}</td>
-          <td>${escapeHtml(r.studentClass)}</td>
-          <td><strong>${toBengaliDigits(r.score)} / ${toBengaliDigits(r.totalMarks)}</strong></td>
-          <td>${toBengaliDigits(r.durationSec)} সেকেন্ড</td>
-          <td>${toBengaliDigits(Math.round((r.score / Math.max(1, r.totalMarks)) * 100))}%</td>
-        </tr>`
-      )
-      .join('');
-
-    const html = `<!DOCTYPE html>
-<html lang="bn">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(activeExam.title)} — ফলাফল ও মেধা তালিকা</title>
-  <style>
-    body { font-family: "Noto Sans Bengali", "Hind Siliguri", Arial, sans-serif; color: #111; padding: 24px; max-width: 820px; margin: 0 auto; }
-    h1 { font-size: 20px; margin: 0 0 4px; color: #0f766e; }
-    p.meta { font-size: 13px; color: #444; margin: 0 0 16px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-    th { background: #f1f5f9; font-weight: 700; }
-    tr:nth-child(even) td { background: #f8fafc; }
-    .footer { margin-top: 20px; font-size: 11px; color: #64748b; text-align: center; }
-  </style>
-</head>
-<body>
-  <h1>${escapeHtml(APP_BRAND_NAME)} — ${escapeHtml(activeExam.title)}</h1>
-  <p class="meta">শ্রেণি: ${escapeHtml(activeExam.classLevel)} | বিষয়: ${escapeHtml(activeExam.subject)} | মাধ্যম: ${escapeHtml(mediumLabel)} | মান: ${escapeHtml(diffLabel)} | তারিখ: ${escapeHtml(formatDhakaDateBn(activeExam.examDate))} | মোট নম্বর: ${toBengaliDigits(activeExam.totalMarks)} | সময়: ${toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট</p>
-  <table>
-    <thead>
-      <tr>
-        <th>মেধাক্রম</th>
-        <th>শিক্ষার্থীর নাম</th>
-        <th>শ্রেণি</th>
-        <th>প্রাপ্ত নম্বর</th>
-        <th>সময়</th>
-        <th>নির্ভুলতা</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml || '<tr><td colspan="6">কোনো ফলাফল পাওয়া যায়নি।</td></tr>'}
-    </tbody>
-  </table>
-  <p class="footer">চূড়ান্ত মেধা তালিকা · ${escapeHtml(APP_BRAND_NAME)}</p>
-</body>
-</html>`;
-
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    await saveBlobFile(blob, `exam-result-${activeExam.examDate}.html`, `${activeExam.title} ফলাফল`);
-    onNotify('ফলাফল HTML ফাইল ডাউনলোড হয়েছে!');
+    await downloadExamResultsHtml({
+      exam: targetExam,
+      results: publicResults,
+      dateLabelBn: formatDhakaDateBn(targetExam.examDate),
+      myReceipt: targetLocalReceipt,
+    });
+    onNotify('ফলাফল HTML ফাইল (A4 প্রিন্ট-রেডি) ডাউনলোড হয়েছে!');
   }
 
   // -------------------- DAILY QUIZ HELPERS --------------------
@@ -938,7 +966,7 @@ export function DailyQuizModal({
     const resultAtMs = Math.max(endAtMs, dhakaDateAndTimeToMs(adminDraft.examDate, adminDraft.resultTime));
     const nextConfig: LiveExamConfig = {
       ...adminDraft,
-      id: 'current',
+      id: adminDraft.id && adminDraft.id.trim() ? adminDraft.id.trim() : 'new',
       medium: adminDraft.medium === 'en' ? 'en' : 'bn',
       startAtMs,
       endAtMs,
@@ -950,25 +978,46 @@ export function DailyQuizModal({
     };
     setSavingAdminExam(true);
     try {
-      await onSaveLiveExam(nextConfig);
+      const saved = await onSaveLiveExam(nextConfig);
+      if (saved && saved.id) {
+        setAdminDraft(saved);
+        setSelectedResultExamId(saved.id);
+        setAdminSubExamId(saved.id);
+      }
       setAdminDirty(false);
     } finally {
       setSavingAdminExam(false);
     }
   }
 
-  async function handleLoadAdminSubmissions() {
-    if (!onFetchExamSubmissions) return;
-    setLoadingSubmissions(true);
-    try {
-      const list = await onFetchExamSubmissions(activeExam.id);
-      setAdminSubmissions(list);
-    } catch {
-      onNotify('অংশগ্রহণকারী তালিকা লোড করা যায়নি।');
-    } finally {
-      setLoadingSubmissions(false);
-    }
-  }
+  const handleLoadAdminSubmissions = useCallback(
+    async (explicitExamId?: string) => {
+      if (!onFetchExamSubmissions) return;
+      const targetId = (explicitExamId || adminSubExamId || activeExam.id || '').trim();
+      if (!targetId || targetId === 'new') {
+        setAdminSubmissions([]);
+        return;
+      }
+      setLoadingSubmissions(true);
+      try {
+        const list = await onFetchExamSubmissions(targetId);
+        setAdminSubmissions(list);
+        setSubmissionsLoadedFor(targetId);
+      } catch {
+        onNotify('অংশগ্রহণকারী তালিকা লোড করা যায়নি।');
+      } finally {
+        setLoadingSubmissions(false);
+      }
+    },
+    [onFetchExamSubmissions, adminSubExamId, activeExam.id, onNotify]
+  );
+
+  // Auto-load submissions when Super Admin opens exam_admin or switches exam
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'exam_admin' || !onFetchExamSubmissions) return;
+    if (!adminSubExamId || adminSubExamId === 'new') return;
+    void handleLoadAdminSubmissions(adminSubExamId);
+  }, [isAdmin, activeTab, adminSubExamId, onFetchExamSubmissions, handleLoadAdminSubmissions]);
 
   const inputCls =
     'w-full min-h-[40px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600';
@@ -1010,7 +1059,9 @@ export function DailyQuizModal({
                     : 'পার্সোনাল লার্নিং ড্যাশবোর্ড'}
                 </h2>
                 <p className="text-[11px] text-teal-100 truncate">
-                  {activeTab === 'live_exam' || activeTab === 'results'
+                  {activeTab === 'results'
+                    ? `${targetExam.classLevel} · ${targetExam.subject} · ${toBengaliDigits(targetExam.totalMarks)} মার্ক · ${toBengaliDigits(Math.round(targetExam.durationSec / 60))} মিনিট`
+                    : activeTab === 'live_exam'
                     ? `${activeExam.classLevel} · ${activeExam.subject} · ${toBengaliDigits(activeExam.totalMarks)} মার্ক · ${toBengaliDigits(Math.round(activeExam.durationSec / 60))} মিনিট`
                     : isAdmin
                     ? 'সুপার এডমিন · ৭ দিনের মধ্যে প্রতিটি প্রশ্ন ইউনিক'
@@ -1701,38 +1752,105 @@ export function DailyQuizModal({
                   </button>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  বর্তমান পরীক্ষা: <strong className="text-teal-800 dark:text-teal-200">{targetExam.title}</strong> ({formatDhakaDateBn(targetExam.examDate)} · {targetExam.classLevel} · {targetExam.subject})
+                  নির্বাচিত পরীক্ষা: <strong className="text-teal-800 dark:text-teal-200">{targetExam.title}</strong> ({formatDhakaDateBn(targetExam.examDate)} · {targetExam.classLevel} · {targetExam.subject})
                 </p>
 
                 {showArchiveList && (
                   <div className="space-y-2 pt-2 border-t border-teal-200/60 dark:border-teal-800/40">
                     <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      যেকোনো পূর্ববর্তী বা বর্তমান পরীক্ষার ফলাফল আলাদাভাবে দেখতে নিচের তালিকা থেকে সিলেক্ট করুন:
+                      যেকোনো পূর্ববর্তী বা বর্তমান পরীক্ষার ফলাফল আলাদাভাবে দেখতে নিচের তালিকা থেকে সিলেক্ট করুন (মোট {toBengaliDigits(archiveExams.length)}টি পরীক্ষা):
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                      {[activeExam, ...(allExams || [])].map((ex, idx) => {
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                      {archiveExams.map((ex) => {
                         const isSelected = targetExam.id === ex.id;
+                        const isConfirmingDel = confirmDeleteExamId === ex.id;
+                        const released = ex.resultPublished || (ex.isEnabled && nowMs >= ex.resultAtMs);
                         return (
-                          <button
-                            key={ex.id || idx}
-                            type="button"
-                            onClick={() => {
-                              setSelectedResultExamId(ex.id);
-                              setShowArchiveList(false);
-                            }}
-                            className={`rounded-xl border p-3 text-left text-xs space-y-1 transition-all ${
+                          <div
+                            key={ex.id}
+                            className={`rounded-xl border p-3 text-left text-xs space-y-2 transition-all ${
                               isSelected
-                                ? 'border-teal-700 bg-teal-100/80 dark:bg-teal-900/60 font-bold ring-1 ring-teal-600'
+                                ? 'border-teal-700 bg-teal-100/80 dark:bg-teal-900/60 ring-1 ring-teal-600'
                                 : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#0E1715] hover:border-teal-500'
-                            }`}
+                            } ${ex.isHidden ? 'opacity-75 border-dashed border-amber-400' : ''}`}
                           >
-                            <p className="font-bold text-slate-900 dark:text-white truncate">
-                              {ex.title}
-                            </p>
-                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                              {ex.classLevel} · {ex.subject} · {formatDhakaDateBn(ex.examDate)}
-                            </p>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedResultExamId(ex.id);
+                                setShowArchiveList(false);
+                                setShowAnswerKeyInResults(false);
+                              }}
+                              className="w-full text-left space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-bold text-slate-900 dark:text-white leading-snug">
+                                  {ex.title}
+                                </p>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                    ex.isHidden
+                                      ? 'bg-amber-200 text-amber-950'
+                                      : released
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200'
+                                      : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {ex.isHidden ? 'হাইড করা' : released ? 'প্রকাশিত' : 'আসন্ন'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                {ex.classLevel} · {ex.subject} · {formatDhakaDateBn(ex.examDate)}
+                              </p>
+                            </button>
+
+                            {isAdmin && (onToggleHideExam || onDeleteExam) && (
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-[#1E2E2B]">
+                                {onToggleHideExam && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void onToggleHideExam(ex.id, !ex.isHidden)}
+                                    className="px-2 py-1 rounded-lg border border-amber-400/80 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    {ex.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                    {ex.isHidden ? 'দৃশ্যমান করুন' : 'হাইড'}
+                                  </button>
+                                )}
+                                {onDeleteExam && (
+                                  isConfirmingDel ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          setConfirmDeleteExamId(null);
+                                          await onDeleteExam(ex.id);
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-bold"
+                                      >
+                                        নিশ্চিত মুছুন
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteExamId(null)}
+                                        className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-600 text-[10.5px] font-semibold"
+                                      >
+                                        বাতিল
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteExamId(ex.id)}
+                                      className="px-2 py-1 rounded-lg border border-rose-300 dark:border-rose-800/70 text-rose-600 dark:text-rose-300 text-[10.5px] font-bold inline-flex items-center gap-1"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      ডিলিট
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
@@ -1836,16 +1954,44 @@ export function DailyQuizModal({
                       </p>
                     </div>
 
-                    {localReceipt && (
+                    {/* Per-Exam Independent Mini Dashboard KPIs */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50/80 dark:bg-[#131E1C] p-2.5 text-center">
+                        <p className="text-base sm:text-lg font-extrabold text-teal-700 dark:text-teal-300 tabular-nums">
+                          {toBengaliDigits(targetExamStats.count)}
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">মোট পরীক্ষার্থী</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50/80 dark:bg-[#131E1C] p-2.5 text-center">
+                        <p className="text-base sm:text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                          {toBengaliDigits(targetExamStats.topScore)} / {toBengaliDigits(targetExam.totalMarks)}
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">সর্বোচ্চ নম্বর</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50/80 dark:bg-[#131E1C] p-2.5 text-center">
+                        <p className="text-base sm:text-lg font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          {toBengaliDigits(targetExamStats.avgScore.toFixed(1))}
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">গড় নম্বর</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 dark:border-[#223330] bg-slate-50/80 dark:bg-[#131E1C] p-2.5 text-center">
+                        <p className="text-base sm:text-lg font-extrabold text-amber-600 dark:text-amber-300 tabular-nums">
+                          {toBengaliDigits(targetExamStats.passRate)}%
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400">উত্তীর্ণের হার (৪০%+)</p>
+                      </div>
+                    </div>
+
+                    {targetLocalReceipt && (
                       <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span>
-                          আপনার স্কোর ({localReceipt.studentName}):{' '}
+                          আপনার স্কোর ({targetLocalReceipt.studentName}):{' '}
                           <strong className="text-emerald-800 dark:text-emerald-200">
-                            {toBengaliDigits(localReceipt.score)} / {toBengaliDigits(localReceipt.totalMarks)}
+                            {toBengaliDigits(targetLocalReceipt.score)} / {toBengaliDigits(targetLocalReceipt.totalMarks)}
                           </strong>
                         </span>
                         <span className="tabular-nums text-slate-600 dark:text-slate-300">
-                          ব্যয়িত সময়: {toBengaliDigits(localReceipt.durationSec)} সেকেন্ড
+                          ব্যয়িত সময়: {toBengaliDigits(targetLocalReceipt.durationSec)} সেকেন্ড
                         </span>
                       </div>
                     )}
@@ -1902,20 +2048,20 @@ export function DailyQuizModal({
                     )}
                   </div>
 
-                  {/* Answer Key & Explanations (Revealed ONLY after result release) */}
-                  {activeExam.questions.length > 0 && (
+                  {/* Answer Key & Explanations (Strictly scoped to selected targetExam) */}
+                  {targetExam.questions.length > 0 && (
                     <div className="space-y-2">
                       <button
                         type="button"
                         onClick={() => setShowAnswerKeyInResults((v) => !v)}
                         className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-[#243734] text-xs font-bold flex items-center justify-between"
                       >
-                        <span>সঠিক উত্তর ও ব্যাখ্যাসমূহ ({toBengaliDigits(activeExam.questions.length)}টি প্রশ্ন)</span>
+                        <span>সঠিক উত্তর ও ব্যাখ্যাসমূহ ({toBengaliDigits(targetExam.questions.length)}টি প্রশ্ন)</span>
                         <span>{showAnswerKeyInResults ? 'লুকান ▲' : 'দেখুন ▼'}</span>
                       </button>
                       {showAnswerKeyInResults && (
                         <div className="space-y-2.5">
-                          {activeExam.questions.map((q, idx) => (
+                          {targetExam.questions.map((q, idx) => (
                             <div
                               key={q.id || idx}
                               className="rounded-xl border border-slate-200 dark:border-[#243734] p-3 text-xs space-y-1.5"
@@ -2132,6 +2278,56 @@ export function DailyQuizModal({
           {/* ======================= TAB 5: SUPER ADMIN EXAM CONTROLLER ======================= */}
           {activeTab === 'exam_admin' && isAdmin && (
             <div className="space-y-5">
+              {/* Create New Exam vs Edit Existing Exam Switcher */}
+              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/70 dark:bg-teal-950/25 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                  <label className="text-xs font-bold text-slate-800 dark:text-teal-100 shrink-0">
+                    সম্পাদনার পরীক্ষা:
+                  </label>
+                  <select
+                    value={adminDraft.id}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'new') {
+                        setAdminDraft({ ...buildDefaultLiveExamConfig(), id: 'new' });
+                        setAdminDirty(true);
+                      } else {
+                        const found = archiveExams.find((ex) => ex.id === val);
+                        if (found) {
+                          setAdminDraft(found);
+                          setAdminDirty(true);
+                          setAdminSubExamId(found.id);
+                        }
+                      }
+                      setCandidatePool([]);
+                      setSelectedCandidateIds([]);
+                    }}
+                    className="min-h-[36px] rounded-xl border border-teal-300 dark:border-teal-700 bg-white dark:bg-[#0F1817] px-2.5 text-xs font-semibold max-w-full"
+                  >
+                    <option value="new">+ নতুন পরীক্ষা তৈরি করুন (আলাদা আর্কাইভ)</option>
+                    {archiveExams.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.examDate} · {ex.subject} · {ex.title} {ex.isHidden ? '(হাইড)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminDraft({ ...buildDefaultLiveExamConfig(), id: 'new' });
+                    setAdminDirty(true);
+                    setCandidatePool([]);
+                    setSelectedCandidateIds([]);
+                    onNotify('নতুন পরীক্ষার ফর্ম প্রস্তুত! সংরক্ষণ করলে আলাদাভাবে আর্কাইভে জমা হবে।');
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  নতুন পরীক্ষা
+                </button>
+              </div>
+
               <form onSubmit={handleAdminSaveExamConfig} className="space-y-4">
                 {/* Master Enable/Disable Toggle */}
                 <div className="rounded-2xl border border-amber-300 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 p-4 flex items-center justify-between gap-4">
@@ -2654,7 +2850,7 @@ export function DailyQuizModal({
                 </div>
               </form>
 
-              {/* Admin Submissions List with Mobile Numbers */}
+              {/* Admin Submissions List with Mobile Numbers (Selectable per Exam) */}
               <div className="rounded-2xl border border-slate-200 dark:border-[#243734] bg-slate-50/70 dark:bg-[#0E1715] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -2663,19 +2859,49 @@ export function DailyQuizModal({
                       অংশগ্রহণকারী শিক্ষার্থী (মোবাইল নম্বরসহ — শুধুমাত্র সুপার এডমিন)
                     </h4>
                   </div>
-                  <button
-                    type="button"
-                    disabled={loadingSubmissions}
-                    onClick={() => void handleLoadAdminSubmissions()}
-                    className="min-h-[34px] px-3 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    {loadingSubmissions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Users className="w-3.5 h-3.5" />}
-                    তালিকা লোড করুন
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {archiveExams.length > 0 && (
+                      <select
+                        value={adminSubExamId}
+                        onChange={(e) => setAdminSubExamId(e.target.value)}
+                        aria-label="পরীক্ষা নির্বাচন"
+                        className="min-h-[34px] rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#0F1817] px-2.5 text-xs font-semibold max-w-[210px]"
+                      >
+                        {archiveExams.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.examDate} · {ex.subject}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      disabled={loadingSubmissions}
+                      onClick={() => void handleLoadAdminSubmissions(adminSubExamId)}
+                      className="min-h-[34px] px-3 rounded-xl bg-slate-900 dark:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      {loadingSubmissions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Users className="w-3.5 h-3.5" />}
+                      রিফ্রেশ
+                    </button>
+                  </div>
                 </div>
 
-                {adminSubmissions.length > 0 && (
-                  <div className="overflow-x-auto max-h-60">
+                {loadingSubmissions ? (
+                  <p className="text-xs text-slate-500 py-3 inline-flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    পরীক্ষার্থীদের তালিকা লোড হচ্ছে...
+                  </p>
+                ) : adminSubmissions.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                    {submissionsLoadedFor
+                      ? 'নির্বাচিত এই পরীক্ষায় এখনো কোনো শিক্ষার্থীর সাবমিশন পাওয়া যায়নি।'
+                      : 'তালিকা দেখতে “রিফ্রেশ” বাটনে ট্যাপ করুন।'}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto max-h-72">
+                    <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 mb-2">
+                      মোট অংশগ্রহণকারী: {toBengaliDigits(adminSubmissions.length)} জন
+                    </p>
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-200/70 dark:bg-[#192825] text-left">
@@ -2691,21 +2917,21 @@ export function DailyQuizModal({
                         {adminSubmissions.map((sub, i) => (
                           <tr key={sub.id}>
                             <td className="p-2 tabular-nums">{toBengaliDigits(i + 1)}</td>
-                            <td className="p-2 font-semibold">{sub.studentName}</td>
-                            <td className="p-2 tabular-nums">
+                            <td className="p-2 font-semibold whitespace-nowrap">{sub.studentName}</td>
+                            <td className="p-2 tabular-nums whitespace-nowrap">
                               <a
                                 href={`tel:${sub.mobile}`}
                                 className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-300 font-bold"
                               >
-                                <Phone className="w-3 h-3" />
+                                <Phone className="w-3 h-3 shrink-0" />
                                 {sub.mobile}
                               </a>
                             </td>
-                            <td className="p-2">{sub.studentClass}</td>
-                            <td className="p-2 text-right font-bold tabular-nums">
+                            <td className="p-2 whitespace-nowrap">{sub.studentClass}</td>
+                            <td className="p-2 text-right font-bold tabular-nums whitespace-nowrap">
                               {toBengaliDigits(sub.score)}/{toBengaliDigits(sub.totalMarks)}
                             </td>
-                            <td className="p-2 text-right tabular-nums">{toBengaliDigits(sub.durationSec)} সে.</td>
+                            <td className="p-2 text-right tabular-nums whitespace-nowrap">{toBengaliDigits(sub.durationSec)} সে.</td>
                           </tr>
                         ))}
                       </tbody>

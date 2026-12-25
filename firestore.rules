@@ -583,7 +583,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'classLevel', 'subject', 'topic', 'medium', 'examDate', 'startTime', 'endTime', 'resultTime',
           'startAtMs', 'endAtMs', 'resultAtMs', 'resultAt', 'durationSec', 'totalMarks',
-          'difficulty', 'isEnabled', 'resultPublished', 'questionSource', 'questions',
+          'difficulty', 'isEnabled', 'isHidden', 'resultPublished', 'questionSource', 'questions',
           'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
@@ -603,6 +603,7 @@ service cloud.firestore {
         && data.totalMarks is number && data.totalMarks >= 1 && data.totalMarks <= 100
         && data.difficulty is string && data.difficulty in ['easy', 'medium', 'hard', 'very_hard']
         && data.isEnabled is bool
+        && isOptionalBool(data, 'isHidden')
         && data.resultPublished is bool
         && data.questionSource is string && data.questionSource in ['online_ai', 'manual']
         && data.questions is list && data.questions.size() <= 30
@@ -1124,7 +1125,8 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/liveExams/$(incoming().examId))
         && get(/databases/$(database)/documents/liveExams/$(incoming().examId)).data.isEnabled == true;
-      allow get, list, update, delete: if isAdmin() && isValidId(submissionId);
+      allow get, update, delete: if isAdmin() && isValidId(submissionId);
+      allow list: if isAdmin();
     }
   }
 }

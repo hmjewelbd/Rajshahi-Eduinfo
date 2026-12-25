@@ -511,6 +511,7 @@
         "totalMarks": { "type": "number" },
         "difficulty": { "type": "string", "enum": ["easy", "medium", "hard", "very_hard"] },
         "isEnabled": { "type": "boolean" },
+        "isHidden": { "type": "boolean" },
         "resultPublished": { "type": "boolean" },
         "questionSource": { "type": "string", "enum": ["online_ai", "manual"] },
         "questions": { "type": "array" },

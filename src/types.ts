@@ -819,6 +819,7 @@ export interface LiveExamConfig {
   totalMarks: number;
   difficulty: ExamDifficulty;
   isEnabled: boolean;
+  isHidden?: boolean;
   resultPublished: boolean;
   questionSource: 'online_ai' | 'manual';
   questions: LiveExamQuestion[];
