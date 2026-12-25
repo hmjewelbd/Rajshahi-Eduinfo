@@ -600,7 +600,7 @@ export function AdmissionView({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
           <div className="space-y-1.5 max-w-2xl">
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-snug">
-              ভর্তি ক্যালেন্ডার ও ফরম পূরণ ২০২৬–২৭
+              এডমিশন ক্যালেন্ডার ও ফরম পূরণ ২০২৬–২৭
             </h1>
             <p className="text-xs sm:text-sm text-cyan-50/85 leading-relaxed">
               সকল সরকারি বিশ্ববিদ্যালয়, ইঞ্জিনিয়ারিং, মেডিকেল ও রাজশাহীর সরকারি-বেসরকারি স্কুল, কলেজ ও মাদ্রাসার এক-ক্লিক আবেদন, ফি ও পরীক্ষার তারিখ।

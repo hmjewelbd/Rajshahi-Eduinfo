@@ -15,6 +15,7 @@ import {
   Scale,
   School,
   Star,
+  Stethoscope,
   UserCheck,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -207,7 +208,7 @@ export function SmartWidgetsGrid({
     },
     {
       id: 'admission',
-      label: 'ভর্তি পোর্টাল',
+      label: 'এডমিশন পোর্টাল',
       value: `${toBengaliDigits(metrics.directApplyCount)} সরাসরি`,
       sub: `মোট ${toBengaliDigits(metrics.totalAdmissions)}টি বিজ্ঞপ্তি`,
       icon: GraduationCap,
@@ -301,6 +302,15 @@ export function SmartWidgetsGrid({
       icon: LayoutGrid,
       tone: 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50',
       onClick: () => onFilterCategory('all'),
+    },
+    {
+      id: 'doctors',
+      label: 'বিশেষজ্ঞ ডাক্তার',
+      value: 'রাজশাহী',
+      sub: 'চেম্বার, ফি ও সিরিয়াল',
+      icon: Stethoscope,
+      tone: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50',
+      onClick: () => onNavigateTab('doctors'),
     },
   ];
 

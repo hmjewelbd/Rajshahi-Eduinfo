@@ -2718,6 +2718,348 @@ app.post('/api/admissions/refresh', admissionForceLimiter, verifyCsrfOrigin, asy
   }
 });
 
+// =============================================================================
+// Live Rajshahi Doctors Web Verification Endpoint (Google Search Grounded)
+// =============================================================================
+const DOCTOR_LIVE_SCHEMA = {
+  type: 'object',
+  properties: {
+    doctors: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          degrees: { type: 'string' },
+          specialty: { type: 'string' },
+          chamber: { type: 'string' },
+          workplace: { type: 'string' },
+          location: { type: 'string' },
+          visitingHours: { type: 'string' },
+          visitingDays: { type: 'string' },
+          feeNew: { type: 'string' },
+          serialPhone: { type: 'string' },
+        },
+        required: ['name', 'specialty', 'chamber'],
+      },
+    },
+  },
+  required: ['doctors'],
+};
+
+interface LiveDoctorCacheEntry {
+  items: Array<{
+    name: string;
+    degrees?: string;
+    specialty: string;
+    chamber: string;
+    workplace?: string;
+    location?: string;
+    visitingHours?: string;
+    visitingDays?: string;
+    feeNew?: string;
+    serialPhone?: string;
+  }>;
+  sources: Array<{ url: string; title?: string }>;
+  syncedAt: string;
+  fetchedAtMs: number;
+}
+
+const doctorLiveCache = new Map<string, LiveDoctorCacheEntry>();
+const DOCTOR_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+app.get('/api/doctors/live', admissionLiveLimiter, async (req, res) => {
+  const specialty = cleanText(req.query.specialty, '', 80);
+  const force = req.query.force === '1';
+  const cacheKey = specialty.toLowerCase() || 'all';
+  const cached = doctorLiveCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.fetchedAtMs < DOCTOR_CACHE_TTL_MS) {
+    return res.json({
+      ok: true,
+      cached: true,
+      items: cached.items,
+      sources: cached.sources,
+      syncedAt: cached.syncedAt,
+    });
+  }
+
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      ok: false,
+      error: 'লাইভ Google যাচাইয়ের জন্য সার্ভারে GEMINI_API_KEY প্রয়োজন।',
+    });
+  }
+
+  try {
+    const queryTopic = specialty
+      ? `Rajshahi specialist doctors "${specialty}" Popular Diagnostic Centre Ibn Sina Islami Bank Hospital Labaid chamber visiting hours serial phone`
+      : 'Rajshahi top specialist doctors Popular Diagnostic Centre Laxmipur Ibn Sina Kazihata Islami Bank Hospital Labaid chamber visiting hours serial phone';
+
+    const prompt = `Google Search ব্যবহার করে বাংলাদেশের রাজশাহী শহরের বাস্তব ও কর্মরত বিশেষজ্ঞ চিকিৎসকদের (${specialty || 'মেডিসিন, হৃদরোগ, গাইনি, শিশু, নিউরোলজি, অর্থোপেডিক্স'}) সর্বশেষ যাচাইকৃত চেম্বার তথ্য সংগ্রহ করুন।
+অনুসন্ধানের দিকনির্দেশনা: ${queryTopic}
+
+শর্তাবলি:
+- শুধুমাত্র সার্চে যাচাইকৃত বাস্তব ডাক্তারদের নাম, ডিগ্রি, বিশেষজ্ঞ বিষয়, চেম্বারের নাম, কর্মস্থল, ঠিকানা, রোগী দেখার সময়সূচি ও সিরিয়াল নম্বর দিন।
+- ভিজিট ফি নির্দিষ্ট না পেলে অনুমান করে লিখবেন না; "চেম্বার সিরিয়াল ডেস্কে নিশ্চিত করুন" লিখুন।
+- কমপক্ষে ৬ থেকে ১২ জন ডাক্তারের নির্ভুল তালিকা বাংলায় (ডিগ্রি ইংরেজিতে) JSON আকারে দিন।`;
+
+    let interaction;
+    try {
+      interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন নির্ভুল মেডিকেল ডিরেক্টরি গবেষক। Google Search-এ পাওয়া রাজশাহীর ডাক্তারদের সঠিক চেম্বার ও সময়সূচি JSON ফরম্যাটে প্রদান করুন।',
+        tools: [{ type: 'google_search' }],
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: DOCTOR_LIVE_SCHEMA,
+        },
+      });
+    } catch {
+      interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন নির্ভুল মেডিকেল ডিরেক্টরি গবেষক। Google Search-এ পাওয়া রাজশাহীর ডাক্তারদের সঠিক চেম্বার ও সময়সূচি JSON ফরম্যাটে প্রদান করুন।',
+        tools: [{ type: 'google_search' }],
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: DOCTOR_LIVE_SCHEMA,
+        },
+      });
+    }
+
+    const sourceMap = new Map<string, { url: string; title?: string }>();
+    for (const step of interaction.steps ?? []) {
+      if (step.type === 'model_output') {
+        for (const block of step.content ?? []) {
+          if (block.type === 'text') {
+            for (const ann of block.annotations ?? []) {
+              if (ann.type === 'url_citation' && ann.url) {
+                const safe = sanitizeSafeHttpsUrl(ann.url);
+                if (safe && !sourceMap.has(safe.url)) {
+                  sourceMap.set(safe.url, {
+                    url: safe.url,
+                    title: cleanText(ann.title, safe.hostname, 90),
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    let rawJson = (interaction.output_text || '').trim();
+    if (rawJson.startsWith('```')) {
+      rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    }
+    const parsed = JSON.parse(rawJson || '{"doctors":[]}') as { doctors?: Array<Record<string, unknown>> };
+    const cleanItems = (Array.isArray(parsed.doctors) ? parsed.doctors : [])
+      .map((d) => ({
+        name: cleanText(d.name, '', 140),
+        degrees: cleanText(d.degrees, '', 180) || undefined,
+        specialty: cleanText(d.specialty, '', 160),
+        chamber: cleanText(d.chamber, '', 160),
+        workplace: cleanText(d.workplace, '', 180) || undefined,
+        location: cleanText(d.location, '', 200) || undefined,
+        visitingHours: cleanText(d.visitingHours, '', 140) || undefined,
+        visitingDays: cleanText(d.visitingDays, '', 120) || undefined,
+        feeNew: cleanText(d.feeNew, 'চেম্বার সিরিয়াল ডেস্কে নিশ্চিত করুন', 100),
+        serialPhone: cleanText(d.serialPhone, '', 40) || undefined,
+      }))
+      .filter((d) => d.name.length >= 3 && d.specialty.length >= 2 && d.chamber.length >= 2)
+      .slice(0, 15);
+
+    const entry: LiveDoctorCacheEntry = {
+      items: cleanItems,
+      sources: Array.from(sourceMap.values()).slice(0, 8),
+      syncedAt: new Date().toISOString(),
+      fetchedAtMs: Date.now(),
+    };
+    doctorLiveCache.set(cacheKey, entry);
+
+    return res.json({
+      ok: true,
+      cached: false,
+      items: entry.items,
+      sources: entry.sources,
+      syncedAt: entry.syncedAt,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    console.error('Doctors live sync error:', msg);
+    if (cached) {
+      return res.json({
+        ok: true,
+        cached: true,
+        items: cached.items,
+        sources: cached.sources,
+        syncedAt: cached.syncedAt,
+      });
+    }
+    return res.status(502).json({
+      ok: false,
+      error: 'গুগল থেকে ডাক্তারের লাইভ তালিকা এখন যাচাই করা যায়নি। স্থানীয় যাচাইকৃত তালিকা দেখানো হচ্ছে।',
+    });
+  }
+});
+
+// =============================================================================
+// Online Class-Wise Very Hard 20-MCQ Exam Generator (Super Admin Only)
+// =============================================================================
+const LIVE_EXAM_MCQ_SCHEMA = {
+  type: 'object',
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          options: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          correctIndex: { type: 'integer' },
+          explanation: { type: 'string' },
+        },
+        required: ['question', 'options', 'correctIndex', 'explanation'],
+      },
+    },
+  },
+  required: ['questions'],
+};
+
+app.post('/api/exam/generate-questions', questionGenMinuteLimiter, verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({
+      ok: false,
+      error: 'শুধুমাত্র সুপার এডমিন অনলাইন পরীক্ষার প্রশ্ন সংগ্রহ বা তৈরি করতে পারবেন।',
+    });
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      ok: false,
+      error: 'সার্ভারে GEMINI_API_KEY সেট করা নেই।',
+    });
+  }
+
+  const body = (req.body || {}) as {
+    classLevel?: unknown;
+    subject?: unknown;
+    topic?: unknown;
+  };
+  const classLevel = cleanText(body.classLevel, '৯ম-১০ম (SSC)', 80);
+  const subject = cleanText(body.subject, 'সাধারণ বিজ্ঞান ও গণিত', 100);
+  const topic = cleanText(body.topic, 'সম্পূর্ণ বই ও বোর্ড/ভর্তি স্ট্যান্ডার্ড', 180);
+
+  const examPrompt = `বাংলাদেশের "${classLevel}" শ্রেণির "${subject}" বিষয়ের (অধ্যায়/টপিক: ${topic}) উপর অনলাইন প্রতিযোগিতামূলক পরীক্ষার জন্য ঠিক ২০টি অত্যন্ত কঠিন (Very Hard / উচ্চতর দক্ষতা, প্রয়োগমূলক, বিশ্লেষণধর্মী ও ভর্তি/অলিম্পিয়াড/বোর্ড স্ট্যান্ডার্ড) বহুনির্বাচনি প্রশ্ন (MCQ) সংগ্রহ ও প্রণয়ন করুন।
+
+কঠোর নিয়মাবলি:
+1. মোট প্রশ্ন সংখ্যা অবশ্যই ঠিক ২০টি হতে হবে (২০ মার্ক, প্রতিটি ১ মার্ক)।
+2. প্রতিটি প্রশ্নের মান খুব কঠিন হতে হবে — সাধারণ মুখস্থ প্রশ্ন বাদ দিয়ে গাণিতিক সমস্যা, তাত্ত্বিক গভীর বিশ্লেষণ, বহুপদী সমাপ্তিসূচক (i, ii, iii যুক্ত) ও বাস্তব প্রয়োগভিত্তিক প্রশ্ন দিন।
+3. প্রতিটি প্রশ্নে options অ্যারেতে ঠিক ৪টি স্পষ্ট বিকল্প উত্তর দিন (বিকল্পগুলোর সামনে ক/খ/গ/ঘ লিখবেন না)।
+4. correctIndex হবে 0, 1, 2 বা 3 (সঠিক বিকল্পের শূন্য-ভিত্তিক ইনডেক্স)।
+5. explanation-এ ২–৩ লাইনে পরিষ্কার ব্যাখ্যা দিন।
+6. ভাষা: প্রশ্ন ও অপশন শুদ্ধ বাংলায় (ইংরেজি বা ICT-র প্রযোজ্য পরিভাষা ছাড়া); গণিত/বিজ্ঞানের প্রতীক পরিষ্কার ইউনিকোডে লিখুন (x², √, θ, H₂O)।`;
+
+  let interaction;
+  let grounded = false;
+  try {
+    try {
+      interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: examPrompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন শীর্ষ বোর্ড পরীক্ষক ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। অনলাইন ও NCTB সিলেবাস যাচাই করে ২০টি খুব কঠিন, নির্ভুল ও মানসম্মত MCQ JSON আকারে প্রদান করুন।',
+        tools: [{ type: 'google_search' }],
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: LIVE_EXAM_MCQ_SCHEMA,
+        },
+      });
+      grounded = true;
+    } catch {
+      interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: examPrompt,
+        system_instruction:
+          'আপনি বাংলাদেশের একজন শীর্ষ বোর্ড পরীক্ষক ও ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। ঠিক ২০টি খুব কঠিন, নির্ভুল ও মানসম্মত MCQ JSON আকারে প্রদান করুন।',
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: LIVE_EXAM_MCQ_SCHEMA,
+        },
+      });
+    }
+
+    let rawJson = (interaction.output_text || '').trim();
+    if (rawJson.startsWith('```')) {
+      rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    }
+    const parsed = JSON.parse(rawJson || '{"questions":[]}') as {
+      questions?: Array<Record<string, unknown>>;
+    };
+
+    const normalized = (Array.isArray(parsed.questions) ? parsed.questions : [])
+      .map((q, idx) => {
+        const optsRaw = Array.isArray(q.options) ? q.options : [];
+        const opts = optsRaw
+          .map((o) => cleanText(o, '', 220).replace(/^[কখগঘABCDabcd][.)]\s*/, ''))
+          .filter(Boolean)
+          .slice(0, 4);
+        while (opts.length < 4) opts.push(`বিকল্প ${opts.length + 1}`);
+        const rawIdx = Number(q.correctIndex);
+        const correctIndex = (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx <= 3 ? rawIdx : 0) as
+          | 0
+          | 1
+          | 2
+          | 3;
+        return {
+          id: `exam-q-${Date.now()}-${idx + 1}`,
+          question: cleanText(q.question, '', 500),
+          options: [opts[0], opts[1], opts[2], opts[3]] as [string, string, string, string],
+          correctIndex,
+          explanation: cleanText(q.explanation, 'পাঠ্যবইয়ের সংশ্লিষ্ট অধ্যায় দেখুন।', 600),
+        };
+      })
+      .filter((q) => q.question.length >= 6)
+      .slice(0, 20);
+
+    if (normalized.length < 10) {
+      return res.status(502).json({
+        ok: false,
+        error: 'পর্যাপ্ত মানসম্মত প্রশ্ন তৈরি হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+      });
+    }
+
+    return res.json({
+      ok: true,
+      grounded,
+      questions: normalized,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    console.error('Exam generate questions error:', msg);
+    return res.status(502).json({
+      ok: false,
+      error: 'অনলাইন থেকে পরীক্ষার প্রশ্ন সংগ্রহ করতে সমস্যা হয়েছে। একটু পর আবার চেষ্টা করুন।',
+    });
+  }
+});
+
 // Public safe security status summary (never leaks secrets or env values)
 app.get('/api/security/status', (_req, res) => {
   const sessionSecretConfigured = Boolean(process.env.SESSION_SECRET?.trim());

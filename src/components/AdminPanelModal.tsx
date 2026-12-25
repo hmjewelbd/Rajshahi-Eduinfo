@@ -21,6 +21,8 @@ import {
   Settings,
   ShieldCheck,
   Star,
+  Stethoscope,
+  Timer,
   Trash2,
   X,
   XCircle,
@@ -42,6 +44,8 @@ import {
   toBengaliDigits,
   type AdmissionOverrideDoc,
   type AppTab,
+  type DoctorEditRequest,
+  type DoctorProfile,
   type EditRequest,
   type Institution,
   type NewsArticle,
@@ -72,12 +76,21 @@ import { AdminNewsSection, type NewsCollectResult, type NewsEnhanceResult } from
 import { AdminPromotionsSection, type NewPromotionInput } from './AdminPromotionsSection';
 import type { NewNewsInput } from './NewsView';
 
-export type AdminTab = 'pending' | 'edits' | 'payments' | 'all' | 'admissions' | 'news' | 'promotions' | 'samples' | 'settings' | 'site';
+export type AdminTab = 'pending' | 'edits' | 'doctors' | 'payments' | 'all' | 'admissions' | 'news' | 'promotions' | 'samples' | 'settings' | 'site';
 
 interface Props {
   initialTab?: AdminTab;
   allInstitutions: Institution[];
   editRequests: EditRequest[];
+  doctors?: DoctorProfile[];
+  doctorEditRequests?: DoctorEditRequest[];
+  onApproveDoctor?: (doc: DoctorProfile) => Promise<void>;
+  onRejectDoctor?: (doc: DoctorProfile) => Promise<void>;
+  onEditDoctor?: (doc: DoctorProfile) => void;
+  onDeleteDoctor?: (id: string) => Promise<void>;
+  onApproveDoctorEditRequest?: (req: DoctorEditRequest) => Promise<void>;
+  onRejectDoctorEditRequest?: (req: DoctorEditRequest) => Promise<void>;
+  onOpenLiveExamAdmin?: () => void;
   payments: PaymentRequest[];
   paymentSettings: PaymentSettings;
   siteSettings: SiteSettings;
@@ -129,6 +142,15 @@ export function AdminPanelModal({
   initialTab = 'pending',
   allInstitutions,
   editRequests,
+  doctors = [],
+  doctorEditRequests = [],
+  onApproveDoctor,
+  onRejectDoctor,
+  onEditDoctor,
+  onDeleteDoctor,
+  onApproveDoctorEditRequest,
+  onRejectDoctorEditRequest,
+  onOpenLiveExamAdmin,
   payments,
   paymentSettings,
   siteSettings,
@@ -203,6 +225,7 @@ export function AdminPanelModal({
     'house',
     'food',
     'news',
+    'doctors',
   ];
 
   async function handleCoverUpload(file?: File | null) {
@@ -269,13 +292,17 @@ export function AdminPanelModal({
   const pendingNewsCount = newsArticles.filter((a) => !a.isSample && a.status === 'pending').length;
 
   const activePromotionsCount = promotions.filter((p) => p.isActive).length;
+  const pendingDoctors = doctors.filter((d) => !d.isInitialVerified && d.status === 'pending');
+  const pendingDoctorEdits = doctorEditRequests.filter((r) => r.status === 'pending');
+  const doctorsAttentionCount = pendingDoctors.length + pendingDoctorEdits.length;
 
   const tabs: { id: AdminTab; label: string; count?: number }[] = [
     { id: 'pending', label: 'আবেদন', count: pendingInstitutions.length },
     { id: 'edits', label: 'এডিট রিকোয়েস্ট', count: pendingEdits.length },
+    { id: 'doctors', label: 'ডাক্তার ও সংশোধন', count: doctorsAttentionCount > 0 ? doctorsAttentionCount : undefined },
     { id: 'payments', label: 'পেমেন্ট যাচাই', count: pendingPayments.length },
     { id: 'all', label: 'সকল তথ্য', count: managedInstitutions.length },
-    { id: 'admissions', label: 'ভর্তি তথ্য', count: mergedAdmissions.length },
+    { id: 'admissions', label: 'এডমিশন তথ্য', count: mergedAdmissions.length },
     { id: 'news', label: 'সংবাদ', count: pendingNewsCount > 0 ? pendingNewsCount : undefined },
     { id: 'promotions', label: 'প্রচার ও বিজ্ঞাপন', count: activePromotionsCount > 0 ? activePromotionsCount : undefined },
     { id: 'samples', label: 'নমুনা তথ্য' },
@@ -330,6 +357,7 @@ export function AdminPanelModal({
               }`}
             >
               {t.id === 'admissions' && <GraduationCap className="w-3.5 h-3.5" />}
+              {t.id === 'doctors' && <Stethoscope className="w-3.5 h-3.5" />}
               {t.id === 'news' && <Newspaper className="w-3.5 h-3.5" />}
               {t.id === 'promotions' && <Megaphone className="w-3.5 h-3.5" />}
               {t.id === 'samples' && <Database className="w-3.5 h-3.5" />}
@@ -346,6 +374,19 @@ export function AdminPanelModal({
               )}
             </button>
           ))}
+          {onOpenLiveExamAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenLiveExamAdmin();
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-teal-600/15 border border-teal-500/50 text-teal-800 dark:text-teal-200 hover:bg-teal-600/25 text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Timer className="w-3.5 h-3.5" />
+              লাইভ পরীক্ষা কন্ট্রোল
+            </button>
+          )}
           {onOpenSupportChat && (
             <button
               type="button"
@@ -1167,7 +1208,7 @@ export function AdminPanelModal({
               <div className="rounded-2xl bg-cyan-50/80 dark:bg-cyan-950/25 border border-cyan-200 dark:border-cyan-800/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-cyan-100">
-                    ভর্তি মেনুর সকল প্রতিষ্ঠান ({toBengaliDigits(mergedAdmissions.length)}টি)
+                    এডমিশন মেনুর সকল প্রতিষ্ঠান ({toBengaliDigits(mergedAdmissions.length)}টি)
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-cyan-200/85">
                     চালু: {toBengaliDigits(mergedAdmissions.length - hiddenAdmissionsCount)}টি · লুকানো:{' '}
@@ -1180,7 +1221,7 @@ export function AdminPanelModal({
                     onClick={onOpenAdmissionTab}
                     className="min-h-[38px] px-4 rounded-xl bg-[#0F3D5E] hover:bg-[#135A7A] text-white text-xs font-bold shrink-0"
                   >
-                    ভর্তি মেনুতে গিয়ে যোগ/এডিট করুন
+                    এডমিশন মেনুতে গিয়ে যোগ/এডিট করুন
                   </button>
                 )}
               </div>
@@ -1568,6 +1609,167 @@ export function AdminPanelModal({
               onUpdate={onUpdatePromotion}
               onDelete={onDeletePromotion}
             />
+          )}
+
+          {/* Doctors Moderation & Information Correction Requests */}
+          {tab === 'doctors' && (
+            <div className="space-y-5">
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold flex items-center gap-1.5">
+                  <Stethoscope className="w-4 h-4 text-cyan-700 dark:text-cyan-300" />
+                  অপেক্ষমাণ তথ্য সংশোধন আবেদন ({toBengaliDigits(pendingDoctorEdits.length)})
+                </h3>
+                {pendingDoctorEdits.length === 0 ? (
+                  <p className="text-xs text-slate-500 rounded-xl border border-slate-200 dark:border-[#243734] p-4 text-center">
+                    ডাক্তারদের কোনো অপেক্ষমাণ তথ্য সংশোধনের আবেদন নেই।
+                  </p>
+                ) : (
+                  pendingDoctorEdits.map((req) => (
+                    <div key={req.id} className="rounded-2xl border border-cyan-200 dark:border-cyan-900/50 p-4 space-y-2.5 text-xs">
+                      <div>
+                        <p className="text-sm font-bold">{req.doctorName}</p>
+                        <p className="text-slate-500">আবেদনকারী: {req.requesterName}</p>
+                        {req.note && (
+                          <p className="mt-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-amber-800 dark:text-amber-200">
+                            নোট: {req.note}
+                          </p>
+                        )}
+                      </div>
+                      <div className="rounded-xl bg-slate-50 dark:bg-[#0F1817] p-3 space-y-1">
+                        {req.changes.chamber && <p><b>চেম্বার:</b> {req.changes.chamber}</p>}
+                        {req.changes.visitingHours && <p><b>সময়সূচি:</b> {req.changes.visitingHours}</p>}
+                        {req.changes.visitingDays && <p><b>দিন:</b> {req.changes.visitingDays}</p>}
+                        {req.changes.feeNew && <p><b>নতুন ফি:</b> {req.changes.feeNew}</p>}
+                        {req.changes.serialPhone && <p><b>সিরিয়াল নম্বর:</b> {req.changes.serialPhone}</p>}
+                        {req.changes.location && <p><b>লোকেশন:</b> {req.changes.location}</p>}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {onApproveDoctorEditRequest && (
+                          <button
+                            type="button"
+                            disabled={busyId === req.id}
+                            onClick={() => runAction(req.id, () => onApproveDoctorEditRequest(req))}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            অনুমোদন ও আপডেট
+                          </button>
+                        )}
+                        {onRejectDoctorEditRequest && (
+                          <button
+                            type="button"
+                            disabled={busyId === req.id}
+                            onClick={() => runAction(req.id, () => onRejectDoctorEditRequest(req))}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            প্রত্যাখ্যান
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold">
+                  নতুন ডাক্তার আবেদন ({toBengaliDigits(pendingDoctors.length)})
+                </h3>
+                {pendingDoctors.length === 0 ? (
+                  <p className="text-xs text-slate-500 rounded-xl border border-slate-200 dark:border-[#243734] p-4 text-center">
+                    অনুমোদনের অপেক্ষায় কোনো নতুন ডাক্তারের আবেদন নেই।
+                  </p>
+                ) : (
+                  pendingDoctors.map((docItem) => (
+                    <div key={docItem.id} className="rounded-2xl border border-amber-200 dark:border-amber-900/50 p-4 space-y-2 text-xs">
+                      <p className="text-sm font-bold">{docItem.name}</p>
+                      <p className="text-slate-600 dark:text-slate-300">
+                        {docItem.specialty} · {docItem.chamber} · {docItem.serialPhone}
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {onApproveDoctor && (
+                          <button
+                            type="button"
+                            disabled={busyId === docItem.id}
+                            onClick={() => runAction(docItem.id, () => onApproveDoctor(docItem))}
+                            className="min-h-[36px] px-3 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            অনুমোদন
+                          </button>
+                        )}
+                        {onEditDoctor && (
+                          <button
+                            type="button"
+                            onClick={() => onEditDoctor(docItem)}
+                            className="min-h-[36px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] font-semibold inline-flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            এডিট
+                          </button>
+                        )}
+                        {onRejectDoctor && (
+                          <button
+                            type="button"
+                            disabled={busyId === docItem.id}
+                            onClick={() => runAction(docItem.id, () => onRejectDoctor(docItem))}
+                            className="min-h-[36px] px-3 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            প্রত্যাখ্যান
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-bold">
+                  তালিকাভুক্ত ডাক্তারগণ ({toBengaliDigits(doctors.filter((d) => !d.isInitialVerified).length)}টি ডাটাবেস এন্ট্রি)
+                </h3>
+                <div className="max-h-56 overflow-y-auto space-y-2">
+                  {doctors
+                    .filter((d) => !d.isInitialVerified)
+                    .map((docItem) => (
+                      <div
+                        key={docItem.id}
+                        className="rounded-xl border border-slate-200 dark:border-[#243734] p-3 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold truncate">{docItem.name}</p>
+                          <p className="text-slate-500 truncate">
+                            {docItem.specialty} · {docItem.chamber}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {onEditDoctor && (
+                            <button
+                              type="button"
+                              onClick={() => onEditDoctor(docItem)}
+                              className="min-h-[32px] px-2.5 rounded-lg border border-slate-300 dark:border-[#2B403C] font-semibold"
+                            >
+                              এডিট
+                            </button>
+                          )}
+                          {onDeleteDoctor && (
+                            <button
+                              type="button"
+                              disabled={busyId === docItem.id}
+                              onClick={() => runAction(docItem.id, () => onDeleteDoctor(docItem.id))}
+                              className="min-h-[32px] px-2.5 rounded-lg border border-rose-300 text-rose-600 font-semibold"
+                            >
+                              মুছুন
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </div>

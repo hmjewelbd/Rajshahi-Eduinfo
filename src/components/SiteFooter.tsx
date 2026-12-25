@@ -129,8 +129,9 @@ export function SiteFooter({
     { label: 'কম রেটে প্রাইভেট স্যার', q: 'কোন স্যারের রেট কম?' },
     { label: 'কম খরচে পড়াশোনা', q: 'কোথায় পড়লে খরচ কম?' },
     { label: 'ইংরেজি ও ICT ব্যাচ', q: 'ইংরেজি ICT' },
-    { label: 'ভর্তি বিজ্ঞপ্তি ও ফরম পূরণ', tab: 'admission' },
+    { label: 'এডমিশন ক্যালেন্ডার ও ফরম পূরণ', tab: 'admission' },
     { label: 'ছাত্র/ছাত্রী মেস ও বাসা ভাড়া', tab: 'house' },
+    { label: 'রাজশাহীর বিশেষজ্ঞ ডাক্তার ও চেম্বার', tab: 'doctors' },
   ];
 
   function handleFooterAreaSubmit(e: React.FormEvent) {
@@ -382,6 +383,15 @@ export function SiteFooter({
                   </button>
                 </li>
               )}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('doctors')}
+                  className="hover:text-cyan-300 transition-colors font-semibold text-cyan-200"
+                >
+                  • {getMenuLabel(settings, 'doctors')} ও চেম্বার সিরিয়াল
+                </button>
+              </li>
               <li className="pt-1 flex flex-wrap gap-2">
                 <button
                   type="button"

@@ -21,6 +21,7 @@ import {
   Search,
   ShieldCheck,
   Star,
+  Stethoscope,
   Sun,
   UserCheck,
   UtensilsCrossed,
@@ -50,8 +51,10 @@ import {
   serverTimestamp,
   setDoc,
   startAfter,
+  Timestamp,
   updateDoc,
   where,
+  writeBatch,
   type DocumentData,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
@@ -84,9 +87,14 @@ import {
   toBengaliDigits,
   type AdmissionOverrideDoc,
   type AppTab,
+  type DoctorEditRequest,
+  type DoctorProfile,
   type EditRequest,
   type Institution,
   type InstitutionCategory,
+  type LiveExamConfig,
+  type LiveExamQuestion,
+  type LiveExamSubmission,
   type NewsArticle,
   type NewsConfig,
   type OfferItem,
@@ -105,6 +113,8 @@ import {
   type UserProfileData,
   type UserSubscription,
 } from './types';
+import { VERIFIED_RAJSHAHI_DOCTORS } from './data/doctorsData';
+import type { DoctorFormMode, NewDoctorInput } from './components/DoctorFormModal';
 import type { NewsCollectResult } from './components/AdminNewsSection';
 import type { NewPromotionInput } from './components/AdminPromotionsSection';
 import {
@@ -199,6 +209,12 @@ const AuthModal = lazy(() =>
 const DailyQuizModal = lazy(() =>
   import('./components/DailyQuizModal').then((m) => ({ default: m.DailyQuizModal }))
 );
+const DoctorsView = lazy(() =>
+  import('./components/DoctorsView').then((m) => ({ default: m.DoctorsView }))
+);
+const DoctorFormModal = lazy(() =>
+  import('./components/DoctorFormModal').then((m) => ({ default: m.DoctorFormModal }))
+);
 
 function ViewLoadingFallback() {
   return (
@@ -215,6 +231,7 @@ const LOCAL_KEYS = {
   notes: 'rajshahi_local_notes',
   news: 'rajshahi_local_news',
   papers: 'rajshahi_local_papers',
+  doctors: 'rajshahi_local_doctors',
   catalogCache: 'rajshahi_catalog_cache_v1',
   sampleOverrides: 'reh_sample_overrides_v1',
   admissionOverrides: 'reh_admission_overrides_v1',
@@ -547,6 +564,7 @@ const VALID_APP_TABS: readonly AppTab[] = [
   'house',
   'food',
   'news',
+  'doctors',
 ];
 
 const NAV_INDICATOR_STYLE: Record<AppTab, { gradient: string; glow: string }> = {
@@ -589,6 +607,10 @@ const NAV_INDICATOR_STYLE: Record<AppTab, { gradient: string; glow: string }> = 
   news: {
     gradient: 'linear-gradient(90deg, #be123c, #ec4899)',
     glow: '0 2px 10px rgba(236, 72, 153, 0.45)',
+  },
+  doctors: {
+    gradient: 'linear-gradient(90deg, #0e7490, #06b6d4)',
+    glow: '0 2px 10px rgba(6, 182, 212, 0.45)',
   },
 };
 
@@ -747,6 +769,9 @@ export default function App() {
     () => initialCache?.news || []
   );
   const [remoteOffers, setRemoteOffers] = useState<OfferItem[]>([]);
+  const [remoteDoctors, setRemoteDoctors] = useState<DoctorProfile[]>([]);
+  const [doctorEditRequests, setDoctorEditRequests] = useState<DoctorEditRequest[]>([]);
+  const [liveExamConfig, setLiveExamConfig] = useState<LiveExamConfig | null>(null);
   const [promotions, setPromotions] = useState<PromotionItem[]>([]);
   const [dismissedPromoIds, setDismissedPromoIds] = useState<Set<string>>(() =>
     loadDismissedPromoIds()
@@ -814,6 +839,9 @@ export default function App() {
   );
   const [localPapers, setLocalPapers] = useState<QuestionPaper[]>(() =>
     readLocal<QuestionPaper>(LOCAL_KEYS.papers)
+  );
+  const [localDoctors, setLocalDoctors] = useState<DoctorProfile[]>(() =>
+    readLocal<DoctorProfile>(LOCAL_KEYS.doctors)
   );
 
   // Smart search & filters (deferred search keeps mobile typing instant)
@@ -900,6 +928,11 @@ export default function App() {
     open: boolean;
     mode: InstitutionFormMode;
     target: Institution | null;
+  }>({ open: false, mode: 'create', target: null });
+  const [doctorFormState, setDoctorFormState] = useState<{
+    open: boolean;
+    mode: DoctorFormMode;
+    target: DoctorProfile | null;
   }>({ open: false, mode: 'create', target: null });
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('pending');
@@ -1096,12 +1129,14 @@ export default function App() {
     };
   }, [isAdmin]);
 
+  const isNewsMenuActive = siteSettings.showNewsMenu === true;
+
   // Measure mobile/WebView bottom navigation width to dynamically push overflow menus into "আরও"
   useEffect(() => {
     const el = mobileBottomNavRef.current;
     if (!el) return;
     const ITEM_MIN_WIDTH = 62;
-    const TOTAL_ITEMS = 10;
+    const TOTAL_ITEMS = isNewsMenuActive ? 10 : 9;
 
     const recalc = (width: number) => {
       if (width <= 0) return;
@@ -1122,7 +1157,7 @@ export default function App() {
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [isNewsMenuActive]);
 
   // Auth listener + handle redirect sign-in completion on mobile browsers
   useEffect(() => {
@@ -1200,6 +1235,10 @@ export default function App() {
         setShowProfileModal(false);
         return;
       }
+      if (doctorFormState.open) {
+        setDoctorFormState({ open: false, mode: 'create', target: null });
+        return;
+      }
       if (instFormState.open) {
         setInstFormState({ open: false, mode: 'create', target: null });
         return;
@@ -1226,6 +1265,7 @@ export default function App() {
         showAdminPanel ||
         showPaymentModal ||
         showProfileModal ||
+        doctorFormState.open ||
         instFormState.open ||
         (showDirectoryCompare && activeTab === 'directory')
     );
@@ -1239,6 +1279,7 @@ export default function App() {
     activeTab,
     activeOffer,
     selectedInstitution,
+    doctorFormState.open,
     instFormState.open,
     showDirectoryCompare,
     showAdminPanel,
@@ -1605,6 +1646,7 @@ export default function App() {
           admissionsSnap,
           newsConfigSnap,
           promotionsSnap,
+          doctorsSnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'institutions'), orderBy(documentId()), limit(INST_SERVER_PAGE_SIZE))),
           getDocs(query(collection(db, 'reviews'), limit(200))),
@@ -1617,6 +1659,7 @@ export default function App() {
           getDocs(query(collection(db, 'admissions'), limit(150))).catch(() => null),
           getDoc(doc(db, 'settings', 'newsConfig')).catch(() => null),
           getDocs(query(collection(db, 'promotions'), limit(50))).catch(() => null),
+          getDocs(query(collection(db, 'doctors'), limit(120))).catch(() => null),
         ]);
 
         if (!active) return;
@@ -1686,12 +1729,19 @@ export default function App() {
               ...(d.data() as Omit<PromotionItem, 'id'>),
             }))
           : [];
+        const nextDoctors: DoctorProfile[] = doctorsSnap
+          ? doctorsSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<DoctorProfile, 'id'>),
+            }))
+          : [];
         setRemoteInstitutions(nextInst);
         setRemoteReviews(nextRev);
         setRemoteNotes(nextNotes);
         setRemoteNews(nextNews);
         setRemoteOffers(nextOffers);
         setPromotions(nextPromotions);
+        setRemoteDoctors(nextDoctors);
         setPaymentSettings(nextPaySettings);
         setSiteSettings(nextSiteSettings);
         setSampleOverrides(nextSampleOverrides);
@@ -1798,11 +1848,12 @@ export default function App() {
     }
   }, [hasMoreRemoteInstitutions]);
 
-  // Load private saved papers, edit requests, payments, and subscription for signed-in user / Super Admin
+  // Load private saved papers, edit requests, payments, doctor edit requests, and subscription
   useEffect(() => {
     if (!authReady || !user) {
       setRemotePapers([]);
       setEditRequests([]);
+      setDoctorEditRequests([]);
       setPayments([]);
       setSubscription(null);
       return;
@@ -1818,12 +1869,16 @@ export default function App() {
         const payQ = isAdmin
           ? query(collection(db, 'payments'), limit(100))
           : query(collection(db, 'payments'), where('userId', '==', user.uid), limit(50));
+        const docEditQ = isAdmin
+          ? query(collection(db, 'doctorEditRequests'), limit(100))
+          : query(collection(db, 'doctorEditRequests'), where('requesterId', '==', user.uid), limit(50));
 
-        const [paperSnap, editSnap, paySnap, subSnap] = await Promise.all([
+        const [paperSnap, editSnap, paySnap, subSnap, docEditSnap] = await Promise.all([
           getDocs(paperQ),
           getDocs(editQ),
           getDocs(payQ),
           getDoc(doc(db, 'subscriptions', user.uid)).catch(() => null),
+          getDocs(docEditQ).catch(() => null),
         ]);
 
         if (!active) return;
@@ -1836,6 +1891,11 @@ export default function App() {
         setPayments(
           paySnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRequest, 'id'>) }))
         );
+        if (docEditSnap) {
+          setDoctorEditRequests(
+            docEditSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DoctorEditRequest, 'id'>) }))
+          );
+        }
         if (subSnap && subSnap.exists()) {
           setSubscription(subSnap.data() as UserSubscription);
         } else {
@@ -1850,6 +1910,25 @@ export default function App() {
       active = false;
     };
   }, [authReady, user, isAdmin]);
+
+  // Real-time Online Class-wise Live Exam config listener (public read)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'liveExams', 'current'),
+      (snap) => {
+        if (!snap.exists()) {
+          setLiveExamConfig(null);
+          return;
+        }
+        const data = snap.data() as Omit<LiveExamConfig, 'id'>;
+        setLiveExamConfig({ id: snap.id, ...data });
+      },
+      () => {
+        // Ignore if not yet created
+      }
+    );
+    return () => unsub();
+  }, []);
 
   // Real-time Help & Support Chat listener (strictly login-gated)
   useEffect(() => {
@@ -1925,13 +2004,28 @@ export default function App() {
     return myThread?.unreadByUser || 0;
   }, [isAdmin, supportChats, user]);
 
+  const allManagedDoctors = useMemo(() => {
+    const byId = new Map<string, DoctorProfile>();
+    for (const d of VERIFIED_RAJSHAHI_DOCTORS) byId.set(d.id, d);
+    for (const d of remoteDoctors) byId.set(d.id, d);
+    for (const d of localDoctors) byId.set(d.id, d);
+    return Array.from(byId.values());
+  }, [remoteDoctors, localDoctors]);
+
+  const publicDoctors = useMemo(
+    () => allManagedDoctors.filter((d) => !d.status || d.status === 'approved'),
+    [allManagedDoctors]
+  );
+
   const adminPendingCount = useMemo(() => {
     if (!isAdmin) return 0;
     const pInst = remoteInstitutions.filter((i) => i.status === 'pending').length;
     const pEdit = editRequests.filter((r) => r.status === 'pending').length;
     const pPay = payments.filter((p) => p.status === 'pending').length;
-    return pInst + pEdit + pPay + unreadSupportCount;
-  }, [isAdmin, remoteInstitutions, editRequests, payments, unreadSupportCount]);
+    const pDoc = remoteDoctors.filter((d) => d.status === 'pending').length;
+    const pDocEdit = doctorEditRequests.filter((r) => r.status === 'pending').length;
+    return pInst + pEdit + pPay + pDoc + pDocEdit + unreadSupportCount;
+  }, [isAdmin, remoteInstitutions, editRequests, payments, remoteDoctors, doctorEditRequests, unreadSupportCount]);
 
   const allReviews = useMemo(
     () => [...localReviews, ...remoteReviews, ...SAMPLE_REVIEWS],
@@ -2311,6 +2405,516 @@ export default function App() {
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `admissions/${id}`);
       throw err;
+    }
+  }
+
+  function buildDoctorPayload(data: NewDoctorInput) {
+    const cleanMapUrl = normalizeHttpUrl(data.mapUrl);
+    const cleanSourceUrl = normalizeHttpUrl(data.sourceUrl);
+    const cleanPhoto = (data.photoUrl || '').trim();
+    const safePhoto =
+      cleanPhoto &&
+      (/^https?:\/\//i.test(cleanPhoto) || /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(cleanPhoto))
+        ? cleanPhoto.slice(0, 180000)
+        : '';
+
+    const payload: Record<string, unknown> = {
+      name: data.name.trim().slice(0, 160),
+      degrees: data.degrees.trim().slice(0, 240),
+      specialty: data.specialty.trim().slice(0, 140),
+      specialtyCategory: data.specialtyCategory,
+      workplace: data.workplace.trim().slice(0, 220),
+      chamber: data.chamber.trim().slice(0, 220),
+      location: data.location.trim().slice(0, 300),
+      area: data.area.trim().slice(0, 100),
+      visitingHours: data.visitingHours.trim().slice(0, 160),
+      serialPhone: data.serialPhone.trim().slice(0, 80),
+      gender: data.gender === 'female' ? 'female' : 'male',
+    };
+    if (data.nameEn?.trim()) payload.nameEn = data.nameEn.trim().slice(0, 160);
+    if (data.experience?.trim()) payload.experience = data.experience.trim().slice(0, 220);
+    if (data.roomNo?.trim()) payload.roomNo = data.roomNo.trim().slice(0, 80);
+    if (data.visitingDays?.trim()) payload.visitingDays = data.visitingDays.trim().slice(0, 160);
+    if (data.feeNew?.trim()) payload.feeNew = data.feeNew.trim().slice(0, 100);
+    if (data.feeFollowup?.trim()) payload.feeFollowup = data.feeFollowup.trim().slice(0, 100);
+    if (data.whatsapp?.trim()) payload.whatsapp = data.whatsapp.trim().slice(0, 40);
+    if (cleanMapUrl) payload.mapUrl = cleanMapUrl.slice(0, 500);
+    if (safePhoto) payload.photoUrl = safePhoto;
+    if (data.sourceNote?.trim()) payload.sourceNote = data.sourceNote.trim().slice(0, 240);
+    if (cleanSourceUrl) payload.sourceUrl = cleanSourceUrl.slice(0, 500);
+    if (data.verifiedAt?.trim()) payload.verifiedAt = data.verifiedAt.trim().slice(0, 40);
+    return payload;
+  }
+
+  async function handleDoctorFormSubmit(data: NewDoctorInput, requestNote?: string) {
+    const clean = buildDoctorPayload(data);
+
+    if (doctorFormState.mode === 'admin_edit' && doctorFormState.target) {
+      if (!isAdmin || !user) return;
+      const target = doctorFormState.target;
+      if (target.id.startsWith('local-')) {
+        setLocalDoctors((prev) => {
+          const next = prev.map((d) =>
+            d.id === target.id ? ({ ...d, ...clean } as DoctorProfile) : d
+          );
+          writeLocal(LOCAL_KEYS.doctors, next);
+          return next;
+        });
+        showToast('ডাক্তারের তথ্য আপডেট হয়েছে!');
+        return;
+      }
+
+      const ref = doc(db, 'doctors', target.id);
+      try {
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          const existingData = snap.data() as Record<string, unknown>;
+          const updatePayload = {
+            ...clean,
+            status: 'approved',
+            ownerId:
+              typeof existingData.ownerId === 'string' && /^[a-zA-Z0-9_-]+$/.test(existingData.ownerId)
+                ? existingData.ownerId
+                : user.uid,
+            isInitialVerified: Boolean(target.isInitialVerified || existingData.isInitialVerified),
+            createdAt: existingData.createdAt || serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          await updateDoc(ref, updatePayload);
+        } else {
+          await setDoc(ref, {
+            ...clean,
+            status: 'approved',
+            ownerId: user.uid,
+            isInitialVerified: Boolean(target.isInitialVerified),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        const updatedDoc: DoctorProfile = {
+          ...target,
+          ...(clean as Partial<DoctorProfile>),
+          id: target.id,
+          status: 'approved',
+          ownerId: target.ownerId || user.uid,
+        };
+        setRemoteDoctors((prev) => {
+          const exists = prev.some((d) => d.id === target.id);
+          return exists
+            ? prev.map((d) => (d.id === target.id ? updatedDoc : d))
+            : [updatedDoc, ...prev];
+        });
+        showToast('ডাক্তারের তথ্য সরাসরি আপডেট হয়েছে!');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `doctors/${target.id}`);
+        throw err;
+      }
+      return;
+    }
+
+    if (doctorFormState.mode === 'edit_request' && doctorFormState.target) {
+      if (!user) {
+        showToast('সংশোধনের প্রস্তাব পাঠাতে লগিন করুন।');
+        return;
+      }
+      const target = doctorFormState.target;
+      if (!isAdmin) {
+        const gate = checkActionCooldown('doc_edit_req', 10_000);
+        if (!gate.allowed) {
+          showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+          return;
+        }
+      }
+      const reqPayload = {
+        doctorId: target.id.slice(0, 128),
+        doctorName: target.name.slice(0, 160),
+        requesterId: user.uid,
+        requesterName: (user.displayName || 'ব্যবহারকারী').slice(0, 100),
+        note: (requestNote || '').trim().slice(0, 600),
+        changes: clean,
+        status: 'pending' as const,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        const ref = await addDocWithTokenRetry('doctorEditRequests', reqPayload);
+        setDoctorEditRequests((prev) => [
+          {
+            id: ref.id,
+            doctorId: reqPayload.doctorId,
+            doctorName: reqPayload.doctorName,
+            requesterId: reqPayload.requesterId,
+            requesterName: reqPayload.requesterName,
+            note: reqPayload.note,
+            changes: clean as Partial<DoctorProfile>,
+            status: 'pending',
+          },
+          ...prev,
+        ]);
+        showToast('ডাক্তারের তথ্য সংশোধনের প্রস্তাব সুপার এডমিনের কাছে পাঠানো হয়েছে!');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'doctorEditRequests');
+        throw err;
+      }
+      return;
+    }
+
+    // Create new doctor profile
+    if (!user) {
+      const localDoc: DoctorProfile = {
+        id: `local-${Date.now()}`,
+        ...(clean as Omit<DoctorProfile, 'id'>),
+        status: 'approved',
+        ownerId: 'local-device',
+      };
+      setLocalDoctors((prev) => {
+        const next = [localDoc, ...prev];
+        writeLocal(LOCAL_KEYS.doctors, next);
+        return next;
+      });
+      showToast(LOCAL_SAVED_TOAST);
+      return;
+    }
+
+    if (!isAdmin) {
+      const gate = checkActionCooldown('create_doc', 10_000);
+      if (!gate.allowed) {
+        showToast(`স্প্যাম সুরক্ষা: অনুগ্রহ করে ${toBengaliDigits(gate.waitSeconds)} সেকেন্ড অপেক্ষা করুন।`);
+        return;
+      }
+    }
+    const initialStatus = isAdmin ? 'approved' : 'pending';
+    const payload = {
+      ...clean,
+      status: initialStatus,
+      isInitialVerified: false,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      const ref = await addDocWithTokenRetry('doctors', payload);
+      const created: DoctorProfile = {
+        id: ref.id,
+        ...(clean as Omit<DoctorProfile, 'id'>),
+        status: initialStatus,
+        isInitialVerified: false,
+        ownerId: user.uid,
+      };
+      setRemoteDoctors((prev) => [created, ...prev]);
+      showToast(
+        isAdmin
+          ? 'নতুন বিশেষজ্ঞ ডাক্তার সরাসরি যুক্ত হয়েছে!'
+          : 'ডাক্তারের তথ্য জমা হয়েছে! সুপার এডমিন অনুমোদনের পর প্রকাশ পাবে।'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'doctors');
+      throw err;
+    }
+  }
+
+  async function handleApproveDoctor(docItem: DoctorProfile) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'doctors', docItem.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteDoctors((prev) =>
+        prev.map((d) => (d.id === docItem.id ? { ...d, status: 'approved' } : d))
+      );
+      showToast(`“${docItem.name}” অনুমোদিত হয়েছে!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `doctors/${docItem.id}`);
+    }
+  }
+
+  async function handleRejectDoctor(docItem: DoctorProfile) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'doctors', docItem.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteDoctors((prev) =>
+        prev.map((d) => (d.id === docItem.id ? { ...d, status: 'rejected' } : d))
+      );
+      showToast(`“${docItem.name}” প্রত্যাখ্যান করা হয়েছে।`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `doctors/${docItem.id}`);
+    }
+  }
+
+  async function handleDeleteDoctor(id: string) {
+    if (id.startsWith('local-')) {
+      setLocalDoctors((prev) => {
+        const next = prev.filter((d) => d.id !== id);
+        writeLocal(LOCAL_KEYS.doctors, next);
+        return next;
+      });
+      showToast('ডাক্তারের তথ্য মুছে ফেলা হয়েছে।');
+      return;
+    }
+    if (!isAdmin || !user) return;
+    const ref = doc(db, 'doctors', id);
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const base = allManagedDoctors.find((d) => d.id === id);
+        if (base?.isInitialVerified) {
+          await updateDoc(ref, { status: 'hidden', updatedAt: serverTimestamp() });
+          setRemoteDoctors((prev) =>
+            prev.map((d) => (d.id === id ? { ...d, status: 'hidden' } : d))
+          );
+          showToast('ডাক্তার তালিকা থেকে লুকানো হয়েছে।');
+          return;
+        }
+        await deleteDoc(ref);
+        setRemoteDoctors((prev) => prev.filter((d) => d.id !== id));
+        showToast('ডাক্তারের তথ্য স্থায়ীভাবে মুছে ফেলা হয়েছে।');
+      } else {
+        const base = VERIFIED_RAJSHAHI_DOCTORS.find((d) => d.id === id);
+        if (base) {
+          const clean = buildDoctorPayload({
+            name: base.name,
+            nameEn: base.nameEn,
+            degrees: base.degrees,
+            specialty: base.specialty,
+            specialtyCategory: base.specialtyCategory,
+            experience: base.experience,
+            workplace: base.workplace,
+            chamber: base.chamber,
+            roomNo: base.roomNo,
+            location: base.location,
+            area: base.area,
+            visitingHours: base.visitingHours,
+            visitingDays: base.visitingDays,
+            feeNew: base.feeNew,
+            feeFollowup: base.feeFollowup,
+            serialPhone: base.serialPhone,
+            whatsapp: base.whatsapp,
+            mapUrl: base.mapUrl,
+            photoUrl: base.photoUrl,
+            gender: base.gender,
+            sourceNote: base.sourceNote,
+            sourceUrl: base.sourceUrl,
+            verifiedAt: base.verifiedAt,
+          });
+          await setDoc(ref, {
+            ...clean,
+            status: 'hidden',
+            isInitialVerified: true,
+            ownerId: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          setRemoteDoctors((prev) => [{ ...base, status: 'hidden' }, ...prev]);
+          showToast('ডাক্তার তালিকা থেকে লুকানো হয়েছে।');
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `doctors/${id}`);
+    }
+  }
+
+  async function handleApproveDoctorEditRequest(req: DoctorEditRequest) {
+    if (!isAdmin || !user) return;
+    const docRef = doc(db, 'doctors', req.doctorId);
+    try {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        await updateDoc(docRef, {
+          ...req.changes,
+          status: 'approved',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const base = VERIFIED_RAJSHAHI_DOCTORS.find((d) => d.id === req.doctorId);
+        const merged = { ...(base || {}), ...req.changes } as NewDoctorInput;
+        const clean = buildDoctorPayload(merged);
+        await setDoc(docRef, {
+          ...clean,
+          status: 'approved',
+          isInitialVerified: Boolean(base?.isInitialVerified),
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await updateDoc(doc(db, 'doctorEditRequests', req.id), {
+        status: 'approved',
+        updatedAt: serverTimestamp(),
+      });
+      setRemoteDoctors((prev) => {
+        const found = prev.some((d) => d.id === req.doctorId);
+        if (found) {
+          return prev.map((d) =>
+            d.id === req.doctorId ? { ...d, ...req.changes, status: 'approved' } : d
+          );
+        }
+        const base = VERIFIED_RAJSHAHI_DOCTORS.find((d) => d.id === req.doctorId);
+        return base ? [{ ...base, ...req.changes, status: 'approved' }, ...prev] : prev;
+      });
+      setDoctorEditRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'approved' } : r))
+      );
+      showToast('ডাক্তার তথ্য সংশোধন অনুমোদিত ও আপডেট হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `doctorEditRequests/${req.id}`);
+    }
+  }
+
+  async function handleRejectDoctorEditRequest(req: DoctorEditRequest) {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'doctorEditRequests', req.id), {
+        status: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setDoctorEditRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'rejected' } : r))
+      );
+      showToast('সংশোধন আবেদন বাতিল করা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `doctorEditRequests/${req.id}`);
+    }
+  }
+
+  async function handleSaveLiveExam(config: LiveExamConfig) {
+    if (!isAdmin || !user) return;
+    const examRef = doc(db, 'liveExams', 'current');
+    try {
+      const existingSnap = await getDoc(examRef).catch(() => null);
+      const existingCreatedAt = existingSnap?.exists()
+        ? (existingSnap.data() as Record<string, unknown>).createdAt
+        : undefined;
+      const cleanQuestions: LiveExamQuestion[] = (config.questions || []).slice(0, 30).map((q, idx) => ({
+        id: (q.id || `q-${idx + 1}`).slice(0, 60),
+        question: (q.question || '').trim().slice(0, 500),
+        options: [
+          String(q.options?.[0] || '').trim().slice(0, 220),
+          String(q.options?.[1] || '').trim().slice(0, 220),
+          String(q.options?.[2] || '').trim().slice(0, 220),
+          String(q.options?.[3] || '').trim().slice(0, 220),
+        ] as [string, string, string, string],
+        correctIndex:
+          typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex <= 3
+            ? (q.correctIndex as 0 | 1 | 2 | 3)
+            : 0,
+        explanation: (q.explanation || '').trim().slice(0, 400),
+      }));
+      const payload: Record<string, unknown> = {
+        title: config.title.trim().slice(0, 180),
+        classLevel: config.classLevel.trim().slice(0, 80),
+        subject: config.subject.trim().slice(0, 100),
+        examDate: config.examDate.trim().slice(0, 20),
+        startTime: config.startTime.trim().slice(0, 10),
+        endTime: config.endTime.trim().slice(0, 10),
+        resultTime: config.resultTime.trim().slice(0, 10),
+        startAtMs: Math.max(0, Math.round(config.startAtMs)),
+        endAtMs: Math.max(Math.round(config.startAtMs), Math.round(config.endAtMs)),
+        resultAtMs: Math.max(Math.round(config.startAtMs), Math.round(config.resultAtMs)),
+        resultAt: Timestamp.fromMillis(Math.max(0, Math.round(config.resultAtMs))),
+        durationSec: Math.max(60, Math.min(7200, Math.round(config.durationSec || 300))),
+        totalMarks: Math.max(1, Math.min(100, cleanQuestions.length || config.totalMarks || 20)),
+        difficulty: 'very_hard',
+        isEnabled: Boolean(config.isEnabled),
+        resultPublished: Boolean(config.resultPublished),
+        questionSource: config.questionSource === 'manual' ? 'manual' : 'online_ai',
+        questions: cleanQuestions,
+        updatedBy: user.uid,
+        createdAt: existingCreatedAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (config.topic?.trim()) {
+        payload.topic = config.topic.trim().slice(0, 160);
+      }
+      await setDoc(examRef, payload);
+      setLiveExamConfig({
+        ...config,
+        id: 'current',
+        questions: cleanQuestions,
+        totalMarks: payload.totalMarks as number,
+      });
+      showToast('অনলাইন পরীক্ষার কনফিগারেশন সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'liveExams/current');
+      throw err;
+    }
+  }
+
+  async function handleGenerateExamQuestions(input: {
+    classLevel: string;
+    subject: string;
+    topic?: string;
+  }): Promise<LiveExamQuestion[]> {
+    if (!isAdmin || !user) {
+      throw new Error('শুধুমাত্র সুপার এডমিন প্রশ্ন সংগ্রহ করতে পারবেন।');
+    }
+    const token = await user.getIdToken();
+    const res = await fetch('/api/exam/generate-questions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => null)) as
+      | { questions?: LiveExamQuestion[]; error?: string }
+      | null;
+    if (!res.ok || !data?.questions?.length) {
+      throw new Error(data?.error || 'অনলাইন থেকে প্রশ্ন তৈরি করা যায়নি।');
+    }
+    return data.questions;
+  }
+
+  async function handlePublishResultsNow(exam: LiveExamConfig) {
+    if (!isAdmin || !user) return;
+    const nowMs = Date.now() - 5000;
+    const nowTs = Timestamp.fromMillis(nowMs);
+    const dhakaHm = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Dhaka',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(nowMs));
+
+    await handleSaveLiveExam({
+      ...exam,
+      resultPublished: true,
+      resultAtMs: nowMs,
+      resultTime: dhakaHm,
+    });
+
+    try {
+      const resultsSnap = await getDocs(collection(db, 'liveExams', exam.id, 'publicResults'));
+      const docs = resultsSnap.docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of docs.slice(i, i + 400)) {
+          batch.update(d.ref, { releaseAt: nowTs });
+        }
+        await batch.commit();
+      }
+      showToast('ফলাফল সবার জন্য এখনই উন্মুক্ত করা হয়েছে!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `liveExams/${exam.id}/publicResults`);
+    }
+  }
+
+  async function handleFetchExamSubmissions(examId: string): Promise<LiveExamSubmission[]> {
+    if (!isAdmin) return [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'liveExamSubmissions'), where('examId', '==', examId), limit(250))
+      );
+      return snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamSubmission, 'id'>) }))
+        .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec || a.submittedAtMs - b.submittedAtMs);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'liveExamSubmissions');
+      return [];
     }
   }
 
@@ -3030,6 +3634,7 @@ export default function App() {
       'food',
       'news',
       'admission',
+      'doctors',
     ];
     for (const k of allowedTabs) {
       const val = typeof rawMenu[k] === 'string' ? rawMenu[k]!.trim().slice(0, 32) : '';
@@ -3186,7 +3791,9 @@ export default function App() {
         reviews: remoteReviews,
         notes: remoteNotes,
         news: remoteNews,
+        doctors: remoteDoctors,
         editRequests,
+        doctorEditRequests,
         payments,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -4235,9 +4842,17 @@ export default function App() {
       drawerIcon: 'bg-[#0F3D5E] text-white dark:bg-cyan-800 dark:text-cyan-100',
       drawerHover: 'hover:border-cyan-600',
     },
+    doctors: {
+      desktopActive: 'bg-gradient-to-r from-cyan-700 to-teal-600 text-white shadow-sm shadow-cyan-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100/80 dark:hover:bg-cyan-950/60',
+      adminIdle: 'text-cyan-200/90 hover:bg-cyan-500/20 hover:text-cyan-100',
+      mobileActive: 'bg-cyan-100/90 dark:bg-cyan-950/70 text-cyan-800 dark:text-cyan-200 font-bold ring-1 ring-cyan-500/30',
+      mobileDot: 'bg-cyan-600',
+      drawerActive: 'bg-cyan-50 dark:bg-cyan-950/45 border-cyan-500 ring-1 ring-cyan-500/40',
+      drawerIcon: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-200',
+      drawerHover: 'hover:border-cyan-400',
+    },
   };
-
-  const isNewsMenuActive = siteSettings.showNewsMenu === true;
 
   // Keep News inaccessible when permanently hidden by Super Admin
   useEffect(() => {
@@ -4271,6 +4886,7 @@ export default function App() {
     ...(isNewsMenuActive
       ? [{ id: 'news' as AppTab, label: getMenuLabel(siteSettings, 'news'), shortLabel: getMenuLabel(siteSettings, 'news'), desc: 'ভর্তি, রুটিন ও ক্যাম্পাস আপডেট', icon: Newspaper }]
       : []),
+    { id: 'doctors', label: getMenuLabel(siteSettings, 'doctors'), shortLabel: getMenuLabel(siteSettings, 'doctors'), desc: 'বিশেষজ্ঞ ডাক্তার, চেম্বার ও সিরিয়াল', icon: Stethoscope },
   ];
 
   const mobilePrimaryItems = navItems.slice(0, mobileVisibleCount);
@@ -4445,11 +5061,11 @@ export default function App() {
                     setActiveTab(item.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative px-2 xl:px-2.5 py-1.5 rounded-xl text-[12px] xl:text-[13px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`reh-nav-btn relative px-2.5 xl:px-3 py-1.5 rounded-xl text-[12px] xl:text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                     active ? activeCls : idleCls
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <Icon className="reh-nav-icon w-3.5 h-3.5 shrink-0" />
                   <span className="whitespace-nowrap shrink-0">{item.label}</span>
                 </button>
               );
@@ -5076,6 +5692,24 @@ export default function App() {
               onNotify={showToast}
             />
           )}
+
+          {activeTab === 'doctors' && (
+            <DoctorsView
+              doctors={publicDoctors}
+              isAdmin={isAdmin}
+              onOpenAddDoctor={() =>
+                setDoctorFormState({ open: true, mode: 'create', target: null })
+              }
+              onAdminEditDoctor={(docItem) =>
+                setDoctorFormState({ open: true, mode: 'admin_edit', target: docItem })
+              }
+              onRequestEditDoctor={(docItem) =>
+                setDoctorFormState({ open: true, mode: 'edit_request', target: docItem })
+              }
+              onDeleteDoctor={handleDeleteDoctor}
+              onNotify={showToast}
+            />
+          )}
         </Suspense>
       </main>
       </div>
@@ -5139,7 +5773,7 @@ export default function App() {
                   setShowQuickFab(false);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative flex-1 min-w-0 max-w-[84px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-colors ${
+                className={`reh-nav-btn relative flex-1 min-w-0 max-w-[84px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all ${
                   active
                     ? isAdmin
                       ? `${theme.desktopActive} ring-1 ring-amber-300/75`
@@ -5149,7 +5783,7 @@ export default function App() {
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-[#182624]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="reh-nav-icon w-4 h-4 shrink-0" />
                 <span className="text-[10px] font-bold leading-tight truncate max-w-full">
                   {item.shortLabel}
                 </span>
@@ -5241,7 +5875,7 @@ export default function App() {
                       setShowMoreMenu(false);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className={`p-3 rounded-2xl border text-left flex flex-col gap-2 transition-all ${
+                    className={`reh-nav-btn p-3 rounded-2xl border text-left flex flex-col gap-2 transition-all ${
                       active
                         ? theme.drawerActive
                         : isExtra
@@ -5251,7 +5885,7 @@ export default function App() {
                   >
                     <div className="flex items-center justify-between">
                       <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${theme.drawerIcon}`}>
-                        <Icon className="w-4 h-4" />
+                        <Icon className="reh-nav-icon w-4 h-4" />
                       </span>
                       {item.id === 'compare' && compareIds.length > 0 && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold tabular-nums">
@@ -5311,12 +5945,40 @@ export default function App() {
           />
         )}
 
+        {/* Doctor Create / Admin Edit / Correction Request Modal */}
+        {doctorFormState.open && (
+          <DoctorFormModal
+            mode={doctorFormState.mode}
+            initial={doctorFormState.target}
+            isAdmin={isAdmin}
+            areas={mergedAreas}
+            onClose={() => setDoctorFormState({ open: false, mode: 'create', target: null })}
+            onSubmit={handleDoctorFormSubmit}
+          />
+        )}
+
         {/* Super Admin Control Panel */}
         {showAdminPanel && isAdmin && (
           <AdminPanelModal
             initialTab={adminInitialTab}
             allInstitutions={allManagedInstitutions}
             editRequests={editRequests}
+            doctors={allManagedDoctors}
+            doctorEditRequests={doctorEditRequests}
+            onApproveDoctor={handleApproveDoctor}
+            onRejectDoctor={handleRejectDoctor}
+            onEditDoctor={(docItem) => {
+              setShowAdminPanel(false);
+              setDoctorFormState({ open: true, mode: 'admin_edit', target: docItem });
+            }}
+            onDeleteDoctor={handleDeleteDoctor}
+            onApproveDoctorEditRequest={handleApproveDoctorEditRequest}
+            onRejectDoctorEditRequest={handleRejectDoctorEditRequest}
+            onOpenLiveExamAdmin={() => {
+              setShowAdminPanel(false);
+              setDailyQuizInitialTab('exam_admin');
+              setShowDailyQuizModal(true);
+            }}
             payments={payments}
             paymentSettings={paymentSettings}
             siteSettings={siteSettings}
@@ -5409,13 +6071,18 @@ export default function App() {
           />
         )}
 
-        {/* Daily Quiz (20 NCTB MCQs) & Personal Learning Dashboard Modal */}
+        {/* Daily Quiz (20 NCTB MCQs), Online Class-wise Live Exam & Learning Dashboard Modal */}
         {showDailyQuizModal && (
           <DailyQuizModal
             initialTab={dailyQuizInitialTab}
             progress={learningProgress}
             hasProAccess={hasProAccess}
             isAdmin={isAdmin}
+            liveExam={liveExamConfig}
+            onSaveLiveExam={handleSaveLiveExam}
+            onGenerateExamQuestions={handleGenerateExamQuestions}
+            onPublishResultsNow={handlePublishResultsNow}
+            onFetchExamSubmissions={handleFetchExamSubmissions}
             onClose={() => setShowDailyQuizModal(false)}
             onUpdateProgress={handleUpdateLearningProgress}
             onOpenPayment={() => setShowPaymentModal(true)}
@@ -5659,7 +6326,7 @@ export default function App() {
                     setShowQuickFab(false);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`animate-fab-cascade min-h-[34px] pl-3 pr-2 rounded-xl shadow-md border inline-flex items-center gap-2 whitespace-nowrap text-[11px] font-extrabold transition-all ${
+                  className={`reh-nav-btn animate-fab-cascade min-h-[34px] pl-3 pr-2 rounded-xl shadow-md border inline-flex items-center gap-2 whitespace-nowrap text-[11px] font-extrabold transition-all ${
                     active
                       ? `${theme.desktopActive.replace('reh-nav-active', '')} border-white/40`
                       : 'bg-white/97 dark:bg-[#131E1C]/97 border-slate-200/90 dark:border-[#243734] text-slate-800 dark:text-slate-100 hover:border-slate-400'
@@ -5676,7 +6343,7 @@ export default function App() {
                       active ? 'bg-white/20 text-white' : theme.drawerIcon
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="reh-nav-icon w-3.5 h-3.5" />
                   </span>
                 </button>
               );
@@ -5698,15 +6365,15 @@ export default function App() {
         </button>
       </div>
 
-      {/* Floating Minimal Icon-Only Daily Quiz Trigger (Bottom-Left with 3s Entrance Pulse) */}
+      {/* Floating Minimal Icon-Only Daily Quiz & Online Exam Trigger */}
       <button
         type="button"
         onClick={() => {
-          setDailyQuizInitialTab('quiz');
+          setDailyQuizInitialTab(liveExamConfig?.isEnabled ? 'live_exam' : 'quiz');
           setShowDailyQuizModal(true);
         }}
-        aria-label="আজকের কুইজ (২০টি MCQ)"
-        title="আজকের কুইজ (২০টি MCQ)"
+        aria-label="আজকের কুইজ ও অনলাইন পরীক্ষা (২০টি MCQ)"
+        title="আজকের কুইজ ও অনলাইন পরীক্ষা (২০টি MCQ)"
         className={`no-print reh-quiz-entrance fixed bottom-[calc(4.65rem+env(safe-area-inset-bottom))] lg:bottom-4 left-3.5 lg:left-4 z-30 w-11 h-11 rounded-full shadow-lg border flex items-center justify-center transition-all duration-200 ${
           isAdmin
             ? 'bg-[#1D1710] hover:bg-[#2F2418] text-amber-300 border-amber-400/60'

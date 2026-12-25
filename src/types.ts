@@ -687,7 +687,158 @@ export type AppTab =
   | 'house'
   | 'food'
   | 'news'
-  | 'admission';
+  | 'admission'
+  | 'doctors';
+
+export type DoctorCategory =
+  | 'medicine'
+  | 'cardiology'
+  | 'gynae'
+  | 'pediatrics'
+  | 'neurology'
+  | 'orthopedics'
+  | 'gastro'
+  | 'skin'
+  | 'ent'
+  | 'eye'
+  | 'diabetes'
+  | 'surgery'
+  | 'chest'
+  | 'oncology'
+  | 'urology'
+  | 'dental'
+  | 'other';
+
+export const DOCTOR_CATEGORY_LABELS: Record<'all' | DoctorCategory, string> = {
+  all: 'সকল বিশেষজ্ঞ',
+  medicine: 'মেডিসিন',
+  cardiology: 'হৃদরোগ',
+  gynae: 'গাইনি ও প্রসূতি',
+  pediatrics: 'শিশু রোগ',
+  neurology: 'নিউরোলজি ও স্নায়ু',
+  orthopedics: 'অর্থোপেডিক্স ও হাড়',
+  gastro: 'গ্যাস্ট্রো ও লিভার',
+  skin: 'চর্ম ও এলার্জি',
+  ent: 'নাক-কান-গলা',
+  eye: 'চক্ষু বিশেষজ্ঞ',
+  diabetes: 'ডায়াবেটিস ও হরমোন',
+  surgery: 'সার্জারি',
+  chest: 'বক্ষব্যাধি ও হাঁপানি',
+  oncology: 'ক্যান্সার ও টিউমার',
+  urology: 'ইউরোলজি ও কিডনি',
+  dental: 'ডেন্টাল',
+  other: 'অন্যান্য বিশেষজ্ঞ',
+};
+
+export interface DoctorProfile {
+  id: string;
+  name: string;
+  nameEn?: string;
+  degrees: string;
+  specialty: string;
+  specialtyCategory: DoctorCategory;
+  experience: string;
+  workplace: string;
+  chamber: string;
+  roomNo?: string;
+  location: string;
+  area: string;
+  visitingHours: string;
+  visitingDays: string;
+  feeNew: string;
+  feeFollowup?: string;
+  serialPhone: string;
+  whatsapp?: string;
+  mapUrl?: string;
+  photoUrl?: string;
+  gender?: 'male' | 'female';
+  sourceNote?: string;
+  sourceUrl?: string;
+  verifiedAt?: string;
+  status?: ListingStatus | 'hidden';
+  ownerId?: string;
+  isInitialVerified?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DoctorEditRequest {
+  id: string;
+  doctorId: string;
+  doctorName: string;
+  requesterId: string;
+  requesterName: string;
+  note: string;
+  changes: Partial<Omit<DoctorProfile, 'id' | 'ownerId' | 'createdAt' | 'updatedAt' | 'status' | 'isInitialVerified'>>;
+  status: ListingStatus;
+  adminNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface LiveExamQuestion {
+  id: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: 0 | 1 | 2 | 3;
+  explanation: string;
+}
+
+export interface LiveExamConfig {
+  id: string;
+  title: string;
+  classLevel: string;
+  subject: string;
+  topic?: string;
+  examDate: string; // YYYY-MM-DD (Asia/Dhaka)
+  startTime: string; // HH:mm 24h (Asia/Dhaka)
+  endTime: string; // HH:mm 24h (Asia/Dhaka)
+  resultTime: string; // HH:mm 24h (Asia/Dhaka)
+  startAtMs: number;
+  endAtMs: number;
+  resultAtMs: number;
+  resultAt?: unknown;
+  durationSec: number;
+  totalMarks: number;
+  difficulty: 'very_hard';
+  isEnabled: boolean;
+  resultPublished: boolean;
+  questionSource: 'online_ai' | 'manual';
+  questions: LiveExamQuestion[];
+  updatedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface LiveExamSubmission {
+  id: string;
+  examId: string;
+  examTitle: string;
+  classLevel: string;
+  subject: string;
+  studentName: string;
+  mobile: string;
+  studentClass: string;
+  answers: number[];
+  score: number;
+  totalMarks: number;
+  durationSec: number;
+  submittedAtMs: number;
+  createdAt?: unknown;
+}
+
+export interface LiveExamPublicResult {
+  id: string;
+  examId: string;
+  studentName: string;
+  studentClass: string;
+  score: number;
+  totalMarks: number;
+  durationSec: number;
+  submittedAtMs: number;
+  releaseAt?: unknown;
+  createdAt?: unknown;
+}
 
 export type AdmissionCategory =
   | 'university'
@@ -933,7 +1084,8 @@ export const DEFAULT_MENU_LABELS: Record<AppTab, string> = {
   house: 'বাসা',
   food: 'খাবার',
   news: 'নিউজ',
-  admission: 'ভর্তি',
+  admission: 'এডমিশন',
+  doctors: 'ডাক্তার',
 };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -1022,10 +1174,15 @@ export function getMergedAreas(settings?: Partial<SiteSettings> | null): string[
 }
 
 export function normalizeSiteSettings(raw?: Partial<SiteSettings> | null): SiteSettings {
+  const rawMenuLabels =
+    raw?.menuLabels && typeof raw.menuLabels === 'object' ? { ...raw.menuLabels } : {};
+  if (typeof rawMenuLabels.admission === 'string' && rawMenuLabels.admission.trim() === 'ভর্তি') {
+    delete rawMenuLabels.admission;
+  }
   const merged: SiteSettings = {
     ...DEFAULT_SITE_SETTINGS,
     ...(raw || {}),
-    menuLabels: raw?.menuLabels && typeof raw.menuLabels === 'object' ? { ...raw.menuLabels } : {},
+    menuLabels: rawMenuLabels,
     customAreas: normalizeCustomAreas(raw?.customAreas),
     showSmartQuickAccess: raw?.showSmartQuickAccess !== false,
     showNewsMenu: raw?.showNewsMenu === true,

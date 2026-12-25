@@ -192,7 +192,7 @@ service cloud.firestore {
         && isOptionalString(data, 'heroTitle', 160)
         && isOptionalString(data, 'heroSubtitle', 360)
         && (!('heroImageUrl' in data) || isSafeImage(data.heroImageUrl, 220000))
-        && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 10))
+        && (!('menuLabels' in data) || (data.menuLabels is map && data.menuLabels.size() <= 12))
         && isOptionalStringList(data, 'customAreas', 100)
         && (!('showSmartQuickAccess' in data) || data.showSmartQuickAccess is bool)
         && (!('showNewsMenu' in data) || data.showNewsMenu is bool)
@@ -498,6 +498,161 @@ service cloud.firestore {
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
         && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && data.source is string && data.source in ['footer']
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: DoctorProfile (verified Rajshahi specialist doctors)
+    function isValidDoctor(data) {
+      return data.keys().hasAll([
+          'name', 'degrees', 'specialty', 'specialtyCategory', 'workplace',
+          'chamber', 'location', 'area', 'visitingHours', 'serialPhone',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'nameEn', 'degrees', 'specialty', 'specialtyCategory',
+          'experience', 'workplace', 'chamber', 'roomNo', 'location', 'area',
+          'visitingHours', 'visitingDays', 'feeNew', 'feeFollowup',
+          'serialPhone', 'whatsapp', 'mapUrl', 'photoUrl', 'gender',
+          'sourceNote', 'sourceUrl', 'verifiedAt', 'status',
+          'ownerId', 'isInitialVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && isOptionalString(data, 'nameEn', 160)
+        && data.degrees is string && data.degrees.size() >= 2 && data.degrees.size() <= 240
+        && data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 140
+        && data.specialtyCategory is string && data.specialtyCategory in [
+          'medicine', 'cardiology', 'gynae', 'pediatrics', 'neurology', 'orthopedics',
+          'gastro', 'skin', 'ent', 'eye', 'diabetes', 'surgery', 'chest', 'oncology',
+          'urology', 'dental', 'other'
+        ]
+        && isOptionalString(data, 'experience', 220)
+        && data.workplace is string && data.workplace.size() >= 2 && data.workplace.size() <= 220
+        && data.chamber is string && data.chamber.size() >= 2 && data.chamber.size() <= 220
+        && isOptionalString(data, 'roomNo', 80)
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 300
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
+        && data.visitingHours is string && data.visitingHours.size() >= 2 && data.visitingHours.size() <= 160
+        && isOptionalString(data, 'visitingDays', 160)
+        && isOptionalString(data, 'feeNew', 100)
+        && isOptionalString(data, 'feeFollowup', 100)
+        && data.serialPhone is string && data.serialPhone.size() >= 4 && data.serialPhone.size() <= 80
+        && isOptionalString(data, 'whatsapp', 40)
+        && isOptionalString(data, 'mapUrl', 500) && (!('mapUrl' in data) || isSafeUrl(data.mapUrl))
+        && (!('photoUrl' in data) || isSafeImage(data.photoUrl, 180000))
+        && (!('gender' in data) || (data.gender is string && data.gender in ['male', 'female']))
+        && isOptionalString(data, 'sourceNote', 240)
+        && isOptionalString(data, 'sourceUrl', 500) && (!('sourceUrl' in data) || isSafeUrl(data.sourceUrl))
+        && isOptionalString(data, 'verifiedAt', 40)
+        && (!('status' in data) || (data.status is string && data.status in ['pending', 'approved', 'rejected', 'hidden']))
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
+        && isOptionalBool(data, 'isInitialVerified')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: DoctorEditRequest
+    function isValidDoctorEditRequest(data) {
+      return data.keys().hasAll([
+          'doctorId', 'doctorName', 'requesterId', 'requesterName',
+          'changes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'doctorId', 'doctorName', 'requesterId', 'requesterName',
+          'note', 'changes', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.doctorId is string && data.doctorId.size() >= 1 && data.doctorId.size() <= 128 && data.doctorId.matches('^[a-zA-Z0-9_-]+$')
+        && data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 160
+        && data.requesterId is string && data.requesterId.size() <= 128 && data.requesterId.matches('^[a-zA-Z0-9_-]+$')
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100
+        && isOptionalString(data, 'note', 600)
+        && isOptionalString(data, 'adminNote', 400)
+        && data.changes is map && data.changes.size() <= 24
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: LiveExamConfig (Super Admin controlled daily scheduled exam)
+    function isValidLiveExam(data) {
+      return data.keys().hasAll([
+          'title', 'classLevel', 'subject', 'examDate', 'startTime', 'endTime', 'resultTime',
+          'startAtMs', 'endAtMs', 'resultAtMs', 'resultAt', 'durationSec', 'totalMarks',
+          'difficulty', 'isEnabled', 'resultPublished', 'questionSource', 'questions', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'classLevel', 'subject', 'topic', 'examDate', 'startTime', 'endTime', 'resultTime',
+          'startAtMs', 'endAtMs', 'resultAtMs', 'resultAt', 'durationSec', 'totalMarks',
+          'difficulty', 'isEnabled', 'resultPublished', 'questionSource', 'questions',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 80
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 100
+        && isOptionalString(data, 'topic', 160)
+        && data.examDate is string && data.examDate.size() >= 4 && data.examDate.size() <= 20
+        && data.startTime is string && data.startTime.size() >= 3 && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() >= 3 && data.endTime.size() <= 10
+        && data.resultTime is string && data.resultTime.size() >= 3 && data.resultTime.size() <= 10
+        && data.startAtMs is number && data.startAtMs >= 0 && data.startAtMs <= 9999999999999
+        && data.endAtMs is number && data.endAtMs >= data.startAtMs && data.endAtMs <= 9999999999999
+        && data.resultAtMs is number && data.resultAtMs >= data.startAtMs && data.resultAtMs <= 9999999999999
+        && data.resultAt is timestamp
+        && data.durationSec is number && data.durationSec >= 60 && data.durationSec <= 7200
+        && data.totalMarks is number && data.totalMarks >= 1 && data.totalMarks <= 100
+        && data.difficulty is string && data.difficulty == 'very_hard'
+        && data.isEnabled is bool
+        && data.resultPublished is bool
+        && data.questionSource is string && data.questionSource in ['online_ai', 'manual']
+        && data.questions is list && data.questions.size() <= 30
+        && isOptionalString(data, 'updatedBy', 128)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: LiveExamSubmission (STRICTLY ADMIN-ONLY READ — stores student mobile PII)
+    function isValidLiveExamSubmission(data) {
+      return data.keys().hasAll([
+          'examId', 'studentName', 'mobile', 'studentClass', 'answers',
+          'score', 'totalMarks', 'durationSec', 'submittedAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'examId', 'examTitle', 'classLevel', 'subject',
+          'studentName', 'mobile', 'studentClass', 'answers',
+          'score', 'totalMarks', 'durationSec', 'submittedAtMs', 'createdAt'
+        ])
+        && data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 128 && data.examId.matches('^[a-zA-Z0-9_-]+$')
+        && isOptionalString(data, 'examTitle', 180)
+        && isOptionalString(data, 'classLevel', 80)
+        && isOptionalString(data, 'subject', 100)
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.mobile is string && data.mobile.size() == 11 && data.mobile.matches('^01[3-9][0-9]{8}$')
+        && data.studentClass is string && data.studentClass.size() >= 2 && data.studentClass.size() <= 80
+        && data.answers is list && data.answers.size() <= 30
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.totalMarks is number && data.totalMarks >= 1 && data.totalMarks <= 100
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.submittedAtMs is number && data.submittedAtMs >= 0 && data.submittedAtMs <= 9999999999999
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: LiveExamPublicResult (NON-PII ONLY — zero mobile numbers!)
+    function isValidLiveExamPublicResult(data) {
+      return data.keys().hasAll([
+          'examId', 'studentName', 'studentClass', 'score', 'totalMarks',
+          'durationSec', 'submittedAtMs', 'releaseAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'examId', 'studentName', 'studentClass', 'score', 'totalMarks',
+          'durationSec', 'submittedAtMs', 'releaseAt', 'createdAt'
+        ])
+        && data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 128 && data.examId.matches('^[a-zA-Z0-9_-]+$')
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() >= 2 && data.studentClass.size() <= 80
+        && data.score is number && data.score >= 0 && data.score <= 100
+        && data.totalMarks is number && data.totalMarks >= 1 && data.totalMarks <= 100
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 7200
+        && data.submittedAtMs is number && data.submittedAtMs >= 0 && data.submittedAtMs <= 9999999999999
+        && data.releaseAt is timestamp
         && data.createdAt is timestamp;
     }
 
@@ -879,6 +1034,89 @@ service cloud.firestore {
         && isValidPromotion(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(promoId);
+    }
+
+    // Verified Rajshahi specialist doctors directory (public read, Super Admin CRUD, verified user submission)
+    match /doctors/{doctorId} {
+      allow get: if isValidId(doctorId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(doctorId)
+        && isValidDoctor(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (!('status' in incoming()) || incoming().status == 'pending'));
+      allow update: if isAdmin()
+        && isValidId(doctorId)
+        && isValidDoctor(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(doctorId);
+    }
+
+    // Doctor information correction requests (user creates pending, requester/admin reads, admin resolves)
+    match /doctorEditRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().requesterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.requesterId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidDoctorEditRequest(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidDoctorEditRequest(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().doctorId == existing().doctorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Online class-wise hard 20-MCQ exam configuration & questions (Super Admin only write)
+    match /liveExams/{examId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(examId)
+        && isValidLiveExam(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(examId);
+
+      // Time-gated public merit/result list (NON-PII ONLY; zero mobile numbers)
+      match /publicResults/{resultId} {
+        allow get: if isValidId(examId) && isValidId(resultId) && (
+          isAdmin() || (existing().releaseAt is timestamp && existing().releaseAt <= request.time)
+        );
+        allow list: if isValidId(examId) && (
+          isAdmin() || (resource.data.releaseAt is timestamp && resource.data.releaseAt <= request.time)
+        );
+        allow create: if isValidId(examId)
+          && isValidId(resultId)
+          && isValidLiveExamPublicResult(incoming())
+          && incoming().examId == examId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/liveExams/$(examId))
+          && get(/databases/$(database)/documents/liveExams/$(examId)).data.isEnabled == true
+          && incoming().releaseAt == get(/databases/$(database)/documents/liveExams/$(examId)).data.resultAt;
+        allow update: if isAdmin()
+          && isValidId(examId)
+          && isValidId(resultId)
+          && isValidLiveExamPublicResult(incoming())
+          && incoming().examId == examId;
+        allow delete: if isAdmin() && isValidId(examId) && isValidId(resultId);
+      }
+    }
+
+    // Student live exam submissions with phone numbers (write-only create, STRICTLY ADMIN-ONLY READ!)
+    match /liveExamSubmissions/{submissionId} {
+      allow create: if isValidId(submissionId)
+        && isValidLiveExamSubmission(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/liveExams/$(incoming().examId))
+        && get(/databases/$(database)/documents/liveExams/$(incoming().examId)).data.isEnabled == true;
+      allow get, list, update, delete: if isAdmin() && isValidId(submissionId);
     }
   }
 }
