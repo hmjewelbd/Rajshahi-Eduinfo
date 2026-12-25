@@ -351,6 +351,7 @@ export function DailyQuizModal({
   const [showAnswerKeyInResults, setShowAnswerKeyInResults] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [resultsRetryTick, setResultsRetryTick] = useState(0);
+  const [showArchiveList, setShowArchiveList] = useState(false);
 
   const buildPublicResultsQuery = useCallback(() => {
     const colRef = collection(db, 'liveExams', targetExam.id, 'publicResults');
@@ -362,7 +363,7 @@ export function DailyQuizModal({
   }, [targetExam.id, targetExam.resultAtMs, targetExam.resultPublished, isAdmin]);
 
   const loadPublicResults = useCallback(async () => {
-    if (!isResultReleased) return;
+    if (!isTargetResultReleased) return;
     setLoadingResults(true);
     setResultsError('');
     try {
@@ -377,10 +378,10 @@ export function DailyQuizModal({
     } finally {
       setLoadingResults(false);
     }
-  }, [buildPublicResultsQuery, isResultReleased]);
+  }, [buildPublicResultsQuery, isTargetResultReleased]);
 
   useEffect(() => {
-    if (activeTab !== 'results' || !isResultReleased) return;
+    if (activeTab !== 'results' || !isTargetResultReleased) return;
     setLoadingResults(true);
     setResultsError('');
     let retryTimer: number | undefined;
@@ -1682,31 +1683,88 @@ export function DailyQuizModal({
           {/* ======================= TAB 3: PUBLIC RESULT SHEET + PDF ======================= */}
           {activeTab === 'results' && (
             <div className="space-y-4">
-              {!isResultReleased ? (
+              {/* Exam Archive & Independent Results Selector Header */}
+              <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/70 dark:bg-teal-950/25 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                      পরীক্ষার আর্কাইভ ও স্বতন্ত্র ফলাফল
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowArchiveList((v) => !v)}
+                    className="min-h-[34px] px-3 rounded-xl bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <span>{showArchiveList ? 'আর্কাইভ তালিকা লুকান ▲' : 'আর্কাইভ তালিকা দেখুন ▼'}</span>
+                  </button>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  বর্তমান পরীক্ষা: <strong className="text-teal-800 dark:text-teal-200">{targetExam.title}</strong> ({formatDhakaDateBn(targetExam.examDate)} · {targetExam.classLevel} · {targetExam.subject})
+                </p>
+
+                {showArchiveList && (
+                  <div className="space-y-2 pt-2 border-t border-teal-200/60 dark:border-teal-800/40">
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      যেকোনো পূর্ববর্তী বা বর্তমান পরীক্ষার ফলাফল আলাদাভাবে দেখতে নিচের তালিকা থেকে সিলেক্ট করুন:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                      {[activeExam, ...(allExams || [])].map((ex, idx) => {
+                        const isSelected = targetExam.id === ex.id;
+                        return (
+                          <button
+                            key={ex.id || idx}
+                            type="button"
+                            onClick={() => {
+                              setSelectedResultExamId(ex.id);
+                              setShowArchiveList(false);
+                            }}
+                            className={`rounded-xl border p-3 text-left text-xs space-y-1 transition-all ${
+                              isSelected
+                                ? 'border-teal-700 bg-teal-100/80 dark:bg-teal-900/60 font-bold ring-1 ring-teal-600'
+                                : 'border-slate-200 dark:border-[#223330] bg-white dark:bg-[#0E1715] hover:border-teal-500'
+                            }`}
+                          >
+                            <p className="font-bold text-slate-900 dark:text-white truncate">
+                              {ex.title}
+                            </p>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                              {ex.classLevel} · {ex.subject} · {formatDhakaDateBn(ex.examDate)}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!isTargetResultReleased ? (
                 <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/25 p-6 text-center space-y-3">
                   <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center">
                     <Lock className="w-6 h-6" />
                   </div>
                   <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                    ফলাফল প্রকাশের সময় এখনো হয়নি
+                    এই পরীক্ষার ফলাফল প্রকাশের সময় এখনো হয়নি
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300">
-                    ঘোষিত সময়: <strong>{formatDhakaDateBn(activeExam.examDate)}</strong> ·{' '}
-                    <strong>{formatDhakaTimeLabelBn(activeExam.resultTime)}</strong>
+                    ঘোষিত সময়: <strong>{formatDhakaDateBn(targetExam.examDate)}</strong> ·{' '}
+                    <strong>{formatDhakaTimeLabelBn(targetExam.resultTime)}</strong>
                   </p>
-                  {activeExam.isEnabled && activeExam.resultAtMs > nowMs && (
+                  {targetExam.isEnabled && targetExam.resultAtMs > nowMs && (
                     <p className="text-sm font-extrabold text-teal-700 dark:text-teal-300 tabular-nums">
-                      বাকি সময়: {formatCountdownBn(activeExam.resultAtMs - nowMs)}
+                      বাকি সময়: {formatCountdownBn(targetExam.resultAtMs - nowMs)}
                     </p>
                   )}
-                  {isAdmin && onPublishResultsNow && activeExam.isEnabled && (
+                  {isAdmin && onPublishResultsNow && targetExam.isEnabled && (
                     <button
                       type="button"
                       disabled={publishingNow}
                       onClick={async () => {
                         setPublishingNow(true);
                         try {
-                          await onPublishResultsNow(activeExam);
+                          await onPublishResultsNow(targetExam);
                         } finally {
                           setPublishingNow(false);
                         }
@@ -1720,7 +1778,7 @@ export function DailyQuizModal({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {/* Action Strip: 1-Click PDF Download + HTML Download (Zero Print UI) */}
+                  {/* Action Strip: 1-Click PDF Download + HTML Download + রেজাল্ট আর্কাইভ Button */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1752,6 +1810,14 @@ export function DailyQuizModal({
                         <Download className="w-3.5 h-3.5" />
                         HTML ডাউনলোড
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowArchiveList((v) => !v)}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        রেজাল্ট আর্কাইভ
+                      </button>
                     </div>
                   </div>
 
@@ -1762,11 +1828,11 @@ export function DailyQuizModal({
                         {APP_BRAND_NAME} · চূড়ান্ত ফলাফল ও মেধা তালিকা
                       </p>
                       <h3 className="font-display text-lg font-extrabold text-slate-900 dark:text-white">
-                        {activeExam.title}
+                        {targetExam.title}
                       </h3>
                       <p className="text-xs text-slate-600 dark:text-slate-300">
-                        শ্রেণি: {activeExam.classLevel} · বিষয়: {activeExam.subject} · তারিখ:{' '}
-                        {formatDhakaDateBn(activeExam.examDate)} · মোট মার্ক: {toBengaliDigits(activeExam.totalMarks)}
+                        শ্রেণি: {targetExam.classLevel} · বিষয়: {targetExam.subject} · তারিখ:{' '}
+                        {formatDhakaDateBn(targetExam.examDate)} · মোট মার্ক: {toBengaliDigits(targetExam.totalMarks)}
                       </p>
                     </div>
 
