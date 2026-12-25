@@ -148,6 +148,15 @@ export async function downloadExamResultsPdf(params: {
     }
   }
 
+  // Preload app transparent logo image for watermark
+  const watermarkImg = new Image();
+  watermarkImg.crossOrigin = 'anonymous';
+  await new Promise<void>((resolve) => {
+    watermarkImg.onload = () => resolve();
+    watermarkImg.onerror = () => resolve();
+    watermarkImg.src = '/logo-transparent.png';
+  });
+
   const fontStack = '"Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", Arial, sans-serif';
   const diffLabel = EXAM_DIFFICULTY_LABELS[exam.difficulty || 'very_hard'] || 'খুব কঠিন';
   const mediumLabel = EXAM_MEDIUM_LABELS[exam.medium || 'bn'] || 'বাংলা মাধ্যম';
@@ -165,17 +174,14 @@ export async function downloadExamResultsPdf(params: {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, A4_PX_W, A4_PX_H);
 
-    // Subtle transparent / background-less watermark logo in the center
-    ctx.save();
-    ctx.globalAlpha = 0.038;
-    ctx.font = `900 62px ${fontStack}`;
-    ctx.fillStyle = '#0F766E';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.translate(A4_PX_W / 2, A4_PX_H / 2);
-    ctx.rotate(-Math.PI / 6);
-    ctx.fillText('RAJSHAHI EDU HUB', 0, 0);
-    ctx.restore();
+    // Draw app transparent logo image watermark in center
+    if (watermarkImg.complete && watermarkImg.naturalWidth > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.055;
+      const wmSize = 580;
+      ctx.drawImage(watermarkImg, (A4_PX_W - wmSize) / 2, (A4_PX_H - wmSize) / 2, wmSize, wmSize);
+      ctx.restore();
+    }
 
     // Outer professional border
     ctx.strokeStyle = '#0F766E';
