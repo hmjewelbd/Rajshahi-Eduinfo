@@ -292,9 +292,15 @@ export function UserProfileModal({
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <p className="text-base font-bold truncate">{effectiveName}</p>
-                {userProfile?.roleLabel && (
+                {isAdmin && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-50 to-amber-100/80 dark:from-amber-950/70 dark:to-amber-900/50 border border-amber-300/80 dark:border-amber-600/50 text-amber-800 dark:text-amber-200 text-[10.5px] font-bold tracking-tight shadow-[0_1px_2px_rgba(245,158,11,0.12)] shrink-0">
+                    <ShieldCheck className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                    সুপার এডমিন
+                  </span>
+                )}
+                {!isAdmin && userProfile?.roleLabel && (
                   <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 text-[10px] font-semibold">
                     {userProfile.roleLabel}
                   </span>
@@ -369,35 +375,35 @@ export function UserProfileModal({
             </div>
           )}
 
-          {/* Account Summary Strip (clean & useful for logged-in users) */}
-          <div className="grid grid-cols-3 gap-2.5 text-center">
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
-              <p className="text-lg font-extrabold tabular-nums text-teal-700 dark:text-teal-300">
-                {toBengaliDigits(myInstitutions.length)}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">আমার আবেদন</p>
+          {/* Account Summary Strip (shown for regular users only; Super Admin has a compact header badge) */}
+          {!isAdmin && (
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
+                <p className="text-lg font-extrabold tabular-nums text-teal-700 dark:text-teal-300">
+                  {toBengaliDigits(myInstitutions.length)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">আমার আবেদন</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
+                <p className="text-lg font-extrabold tabular-nums text-blue-700 dark:text-blue-300">
+                  {toBengaliDigits(savedPapersCount)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">সংরক্ষিত প্রশ্ন</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
+                <p
+                  className={`text-sm font-extrabold mt-0.5 ${
+                    isProActive
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {isProActive ? 'প্রো চালু' : 'সাধারণ'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">অ্যাকাউন্ট</p>
+              </div>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
-              <p className="text-lg font-extrabold tabular-nums text-blue-700 dark:text-blue-300">
-                {toBengaliDigits(savedPapersCount)}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">সংরক্ষিত প্রশ্ন</p>
-            </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#0E1715] border border-slate-200 dark:border-[#223330] p-3">
-              <p
-                className={`text-sm font-extrabold mt-0.5 ${
-                  isAdmin
-                    ? 'text-amber-600 dark:text-amber-300'
-                    : isProActive
-                    ? 'text-emerald-700 dark:text-emerald-300'
-                    : 'text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                {isAdmin ? 'সুপার এডমিন' : isProActive ? 'প্রো চালু' : 'সাধারণ'}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">অ্যাকাউন্ট</p>
-            </div>
-          </div>
+          )}
 
           {/* Primary Actions */}
           <div className="flex flex-wrap gap-2">
@@ -422,17 +428,19 @@ export function UserProfileModal({
                 এডমিন প্যানেল
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenPayment();
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Crown className="w-3.5 h-3.5" />
-              {isProActive ? 'প্রো প্ল্যান' : 'প্রো প্ল্যান নিন'}
-            </button>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPayment();
+                }}
+                className="min-h-[40px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                {isProActive ? 'প্রো প্ল্যান' : 'প্রো প্ল্যান নিন'}
+              </button>
+            )}
             {onOpenSupportChat && (
               <button
                 type="button"
@@ -451,7 +459,7 @@ export function UserProfileModal({
                 )}
               </button>
             )}
-            {onOpenLearningDashboard && (
+            {!isAdmin && onOpenLearningDashboard && (
               <button
                 type="button"
                 onClick={() => {
@@ -678,8 +686,8 @@ export function UserProfileModal({
             </section>
           )}
 
-          {/* Useful Quick Shortcuts */}
-          {onNavigateTab && (
+          {/* Useful Quick Shortcuts (regular users only) */}
+          {!isAdmin && onNavigateTab && (
             <section className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
