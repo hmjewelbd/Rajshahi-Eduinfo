@@ -360,14 +360,14 @@ export function AdminPanelModal({
           </button>
         </div>
 
-        {/* Tab Bar */}
-        <div className="w-full max-w-full min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3.5 sm:px-5 py-3 border-b border-slate-200 dark:border-[#223330]">
+        {/* Tab Bar (horizontal scroll on mobile, multi-row wrap on PC so every button stays visible) */}
+        <div className="w-full max-w-full min-w-0 flex md:flex-wrap items-center gap-1.5 overflow-x-auto md:overflow-x-visible no-scrollbar px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-200 dark:border-[#223330] shrink-0">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => navigateTab(t.id)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[36px] md:min-h-[34px] px-3 md:px-2.5 rounded-xl text-xs md:text-[11.5px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
                 tab === t.id
                   ? 'bg-teal-700 text-white'
                   : 'border border-slate-200 dark:border-[#243734] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-[#1C2B28]'
@@ -398,7 +398,7 @@ export function AdminPanelModal({
                 onClose();
                 onOpenLiveExamAdmin();
               }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-teal-600/15 border border-teal-500/50 text-teal-800 dark:text-teal-200 hover:bg-teal-600/25 text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[36px] md:min-h-[34px] px-3 md:px-2.5 rounded-xl bg-teal-600/15 border border-teal-500/50 text-teal-800 dark:text-teal-200 hover:bg-teal-600/25 text-xs md:text-[11.5px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
             >
               <Timer className="w-3.5 h-3.5" />
               লাইভ পরীক্ষা কন্ট্রোল
@@ -411,7 +411,7 @@ export function AdminPanelModal({
                 onClose();
                 onOpenSupportChat();
               }}
-              className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 border border-amber-400/70 text-amber-900 dark:text-amber-200 hover:bg-amber-500/30 text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[36px] md:min-h-[34px] px-3 md:px-2.5 rounded-xl bg-amber-500/20 border border-amber-400/70 text-amber-900 dark:text-amber-200 hover:bg-amber-500/30 text-xs md:text-[11.5px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors"
             >
               <MessageSquareText className="w-3.5 h-3.5" />
               হেল্প চ্যাট ইনবক্স

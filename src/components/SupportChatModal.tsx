@@ -821,7 +821,7 @@ export function SupportChatModal({
                   </div>
 
                   {/* Admin Quick Reply Snippets */}
-                  <div className="w-full max-w-full min-w-0 px-3 pt-2 pb-1 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  <div className="w-full max-w-full min-w-0 px-3 pt-2 pb-1 border-t border-slate-200 dark:border-[#223330] bg-white dark:bg-[#131E1C] flex md:flex-wrap items-center gap-1.5 overflow-x-auto md:overflow-x-visible no-scrollbar shrink-0">
                     {ADMIN_QUICK_REPLIES.map((snippet, idx) => (
                       <button
                         key={idx}
