@@ -1,7 +1,5 @@
 import {
   APP_BRAND_NAME,
-  EXAM_DIFFICULTY_LABELS,
-  EXAM_MEDIUM_LABELS,
   normalizeExamTitle,
   toBengaliDigits,
   type LiveExamConfig,
@@ -59,15 +57,10 @@ export function buildPrintableExamResultHtml(params: {
   myReceipt?: PdfExamSummary | null;
 }): string {
   const { exam, results, dateLabelBn, logoSrc = '/logo-transparent.png', myReceipt } = params;
-  const diffLabel = EXAM_DIFFICULTY_LABELS[exam.difficulty || 'very_hard'] || 'খুব কঠিন';
-  const mediumLabel = EXAM_MEDIUM_LABELS[exam.medium || 'bn'] || 'বাংলা মাধ্যম';
   const totalParticipants = results.length;
-  const avgScore =
-    totalParticipants > 0
-      ? results.reduce((sum, r) => sum + (Number(r.score) || 0), 0) / totalParticipants
-      : 0;
   const topScore =
     totalParticipants > 0 ? Math.max(...results.map((r) => Number(r.score) || 0)) : 0;
+  const durationMinutes = Math.max(1, Math.round((exam.durationSec || 300) / 60));
 
   const normalizedTitle = normalizeExamTitle(exam.title);
   const docTitle = `${normalizedTitle} - ${exam.examDate || 'result'} - ফলাফল`;
@@ -98,17 +91,6 @@ export function buildPrintableExamResultHtml(params: {
       </div>`
     : '';
 
-  const statsHtml =
-    totalParticipants > 0
-      ? `<div class="stats-row">
-          <span>মোট পরীক্ষার্থী: <strong>${toBengaliDigits(totalParticipants)} জন</strong></span>
-          <span>·</span>
-          <span>সর্বোচ্চ নম্বর: <strong>${toBengaliDigits(topScore)} / ${toBengaliDigits(exam.totalMarks)}</strong></span>
-          <span>·</span>
-          <span>গড় নম্বর: <strong>${toBengaliDigits(avgScore.toFixed(1))}</strong></span>
-        </div>`
-      : '';
-
   return `<!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -117,7 +99,7 @@ export function buildPrintableExamResultHtml(params: {
   <title>${escapeHtml(docTitle)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
     @page {
       size: A4 portrait;
@@ -136,10 +118,10 @@ export function buildPrintableExamResultHtml(params: {
       padding: 0;
       background: #ffffff !important;
       background-color: #ffffff !important;
-      color: #0f172a;
-      font-family: "Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", Arial, sans-serif;
+      color: #000000;
+      font-family: "Times New Roman", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
       font-size: 11pt;
-      line-height: 1.45;
+      line-height: 1.4;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
@@ -162,48 +144,68 @@ export function buildPrintableExamResultHtml(params: {
       width: 100%;
     }
 
-    /* Center-aligned official header matching reference layout, ZERO fill colors */
+    /* Official serif header matching user reference layout (image_abeabd2e.png), ZERO fill colors */
     .report-header {
-      text-align: center;
-      padding-bottom: 14pt;
-      margin-bottom: 16pt;
-      border-bottom: 1pt solid #cbd5e1;
+      margin-bottom: 10pt;
+      color: #000000;
     }
 
-    .brand-kicker {
-      margin: 0 0 4pt 0;
-      font-size: 10pt;
+    .brand-title {
+      margin: 0 0 2pt 0;
+      text-align: center;
+      font-family: "Times New Roman", Georgia, "Noto Serif Bengali", serif;
+      font-size: 22pt;
       font-weight: 700;
-      letter-spacing: 0.04em;
+      line-height: 1.18;
+      letter-spacing: 0.02em;
       text-transform: uppercase;
-      color: #0f766e;
+      color: #000000;
+    }
+
+    .report-subtitle {
+      margin: 0 0 1pt 0;
+      text-align: center;
+      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 14.5pt;
+      font-weight: 700;
+      line-height: 1.3;
+      color: #000000;
     }
 
     .exam-title {
-      margin: 0 0 6pt 0;
-      font-family: "Hind Siliguri", "Noto Sans Bengali", sans-serif;
-      font-size: 19pt;
+      margin: 0 0 3pt 0;
+      text-align: center;
+      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 14.5pt;
       font-weight: 700;
-      line-height: 1.25;
-      color: #0f172a;
+      line-height: 1.3;
+      color: #000000;
     }
 
     .exam-meta {
-      margin: 0;
-      font-size: 9.5pt;
-      font-weight: 500;
-      color: #334155;
-    }
-
-    .stats-row {
+      margin: 0 0 2pt 0;
       text-align: center;
-      margin: 8pt 0 0 0;
-      font-size: 9pt;
-      color: #475569;
+      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 11.5pt;
+      font-weight: 400;
+      line-height: 1.45;
+      color: #000000;
     }
 
-    .stats-row span {
-      margin: 0 4pt;
+    .exam-meta strong,
+    .report-date strong {
+      font-weight: 700;
+      color: #000000;
+    }
+
+    .report-date {
+      margin: 14pt 0 0 0;
+      text-align: right;
+      font-family: "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", Georgia, serif;
+      font-size: 11.5pt;
+      font-weight: 400;
+      line-height: 1.35;
+      color: #000000;
     }
 
     .receipt-box {
@@ -334,12 +336,18 @@ export function buildPrintableExamResultHtml(params: {
 
   <div class="page-content">
     <header class="report-header">
-      <p class="brand-kicker">${escapeHtml(APP_BRAND_NAME)} · চূড়ান্ত ফলাফল ও মেধা তালিকা</p>
-      <h1 class="exam-title">${escapeHtml(normalizedTitle)}</h1>
+      <h1 class="brand-title">${escapeHtml(APP_BRAND_NAME.toUpperCase())}</h1>
+      <p class="report-subtitle">চূড়ান্ত ফলাফল ও মেধাতালিকা</p>
+      <p class="exam-title">${escapeHtml(normalizedTitle)}</p>
       <p class="exam-meta">
-        শ্রেণি: ${escapeHtml(exam.classLevel)} · বিষয়: ${escapeHtml(exam.subject)} · মাধ্যম: ${escapeHtml(mediumLabel)} · মান: ${escapeHtml(diffLabel)} · তারিখ: ${escapeHtml(dateLabelBn)} · মোট মার্ক: ${toBengaliDigits(exam.totalMarks)}
+        <strong>শ্রেণি:</strong> ${escapeHtml(exam.classLevel)} | <strong>বিষয়:</strong> ${escapeHtml(exam.subject)}
       </p>
-      ${statsHtml}
+      <p class="exam-meta">
+        <strong>মোট নম্বর:</strong> ${toBengaliDigits(exam.totalMarks)} | <strong>সময়:</strong> ${toBengaliDigits(durationMinutes)} মিনিট | <strong>মোট পরীক্ষার্থী:</strong> ${toBengaliDigits(totalParticipants)} জন | <strong>সর্বোচ্চ নম্বর:</strong> ${toBengaliDigits(topScore)}/${toBengaliDigits(exam.totalMarks)}
+      </p>
+      <p class="report-date">
+        <strong>তারিখ:</strong> ${escapeHtml(dateLabelBn)}
+      </p>
     </header>
 
     ${myReceiptHtml}
