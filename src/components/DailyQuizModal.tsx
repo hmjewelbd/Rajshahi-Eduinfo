@@ -84,6 +84,8 @@ export type DailyQuizModalTab = 'quiz' | 'live_exam' | 'results' | 'dashboard' |
 
 interface DailyQuizModalProps {
   initialTab?: DailyQuizModalTab;
+  userUid?: string | null;
+  userDisplayName?: string;
   progress: LearningProgressState;
   hasProAccess: boolean;
   isAdmin?: boolean;
@@ -108,11 +110,14 @@ interface DailyQuizModalProps {
 }
 
 const OPTION_LABELS = ['ক', 'খ', 'গ', 'ঘ'] as const;
-const EXAM_RECEIPTS_KEY = 'reh_live_exam_receipts_v1';
-const STUDENT_PROFILE_CACHE_KEY = 'reh_exam_student_prefill_v1';
+const LEGACY_EXAM_RECEIPTS_KEY = 'reh_live_exam_receipts_v1';
+const LEGACY_STUDENT_PROFILE_CACHE_KEY = 'reh_exam_student_prefill_v1';
+const EXAM_RECEIPTS_KEY_PREFIX = 'reh_live_exam_receipts_v2_';
+const STUDENT_PROFILE_CACHE_KEY_PREFIX = 'reh_exam_student_prefill_v2_';
 const BD_MOBILE_REGEX = /^01[3-9][0-9]{8}$/;
 
 interface LocalExamReceipt {
+  ownerKey?: string;
   examCycleKey: string;
   examTitle: string;
   studentName: string;
@@ -123,6 +128,65 @@ interface LocalExamReceipt {
   durationSec: number;
   submittedAtMs: number;
   answers: number[];
+}
+
+interface StoredStudentPrefill {
+  ownerKey?: string;
+  name?: string;
+  mobile?: string;
+  classLevel?: string;
+}
+
+function getExamOwnerKey(userUid?: string | null): string {
+  const clean = (userUid || '').trim();
+  return clean ? `uid_${clean}` : 'guest';
+}
+
+function getExamStorage(ownerKey: string): Storage | null {
+  try {
+    return ownerKey === 'guest' ? window.sessionStorage : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function clearLegacyGlobalExamCaches() {
+  try {
+    window.localStorage.removeItem(LEGACY_EXAM_RECEIPTS_KEY);
+    window.localStorage.removeItem(LEGACY_STUDENT_PROFILE_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function readStudentPrefill(ownerKey: string): StoredStudentPrefill | null {
+  try {
+    const store = getExamStorage(ownerKey);
+    if (!store) return null;
+    const raw = store.getItem(`${STUDENT_PROFILE_CACHE_KEY_PREFIX}${ownerKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredStudentPrefill;
+    if (!parsed || typeof parsed !== 'object' || parsed.ownerKey !== ownerKey) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveStudentPrefill(
+  ownerKey: string,
+  data: { name: string; mobile: string; classLevel: string }
+) {
+  try {
+    const store = getExamStorage(ownerKey);
+    if (!store) return;
+    store.setItem(
+      `${STUDENT_PROFILE_CACHE_KEY_PREFIX}${ownerKey}`,
+      JSON.stringify({ ownerKey, ...data })
+    );
+  } catch {
+    // ignore
+  }
 }
 
 export function dhakaDateAndTimeToMs(dateStr: string, timeStr: string): number {
@@ -221,22 +285,46 @@ function formatDhakaDateTimeBn(ms: number): string {
   }
 }
 
-function readLocalReceipts(): Record<string, LocalExamReceipt> {
+function readLocalReceipts(ownerKey: string): Record<string, LocalExamReceipt> {
   try {
-    const raw = localStorage.getItem(EXAM_RECEIPTS_KEY);
+    const store = getExamStorage(ownerKey);
+    if (!store) return {};
+    const raw = store.getItem(`${EXAM_RECEIPTS_KEY_PREFIX}${ownerKey}`);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, LocalExamReceipt>) : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    const filtered: Record<string, LocalExamReceipt> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, LocalExamReceipt>)) {
+      if (v && typeof v === 'object' && v.ownerKey === ownerKey) {
+        filtered[k] = v;
+      }
+    }
+    return filtered;
   } catch {
     return {};
   }
 }
 
-function saveLocalReceipt(cycleKey: string, receipt: LocalExamReceipt) {
+function saveLocalReceipt(ownerKey: string, cycleKey: string, receipt: LocalExamReceipt) {
   try {
-    const prev = readLocalReceipts();
-    const next = { ...prev, [cycleKey]: receipt };
-    localStorage.setItem(EXAM_RECEIPTS_KEY, JSON.stringify(next));
+    const store = getExamStorage(ownerKey);
+    if (!store) return;
+    const prev = readLocalReceipts(ownerKey);
+    const next = { ...prev, [cycleKey]: { ...receipt, ownerKey } };
+    store.setItem(`${EXAM_RECEIPTS_KEY_PREFIX}${ownerKey}`, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+function removeLocalReceipt(ownerKey: string, cycleKey: string) {
+  try {
+    const store = getExamStorage(ownerKey);
+    if (!store) return;
+    const prev = readLocalReceipts(ownerKey);
+    if (!(cycleKey in prev)) return;
+    delete prev[cycleKey];
+    store.setItem(`${EXAM_RECEIPTS_KEY_PREFIX}${ownerKey}`, JSON.stringify(prev));
   } catch {
     // ignore
   }
@@ -253,6 +341,8 @@ let unsavedExamAdminDraftCache: { draft: LiveExamConfig; dirty: boolean } | null
 
 export function DailyQuizModal({
   initialTab = 'quiz',
+  userUid = null,
+  userDisplayName = '',
   progress,
   hasProAccess,
   isAdmin = false,
@@ -269,6 +359,10 @@ export function DailyQuizModal({
   onOpenPayment,
   onNotify,
 }: DailyQuizModalProps) {
+  const ownerKey = useMemo(() => getExamOwnerKey(userUid), [userUid]);
+  useEffect(() => {
+    clearLegacyGlobalExamCaches();
+  }, []);
   const todayKey = useMemo(() => getTodayDhakaKey(), []);
   const [activeTab, setActiveTab] = useState<DailyQuizModalTab>(() =>
     initialTab === 'exam_admin' && !isAdmin ? 'live_exam' : initialTab
@@ -374,31 +468,16 @@ export function DailyQuizModal({
   }, []);
 
   const [studentName, setStudentName] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem(STUDENT_PROFILE_CACHE_KEY);
-      if (raw) return (JSON.parse(raw) as { name?: string }).name || '';
-    } catch {
-      // ignore
-    }
-    return '';
+    const prefill = readStudentPrefill(ownerKey);
+    return prefill?.name || (userUid ? userDisplayName.trim() : '');
   });
   const [studentMobile, setStudentMobile] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem(STUDENT_PROFILE_CACHE_KEY);
-      if (raw) return (JSON.parse(raw) as { mobile?: string }).mobile || '';
-    } catch {
-      // ignore
-    }
-    return '';
+    const prefill = readStudentPrefill(ownerKey);
+    return prefill?.mobile || '';
   });
   const [studentClass, setStudentClass] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem(STUDENT_PROFILE_CACHE_KEY);
-      if (raw) return (JSON.parse(raw) as { classLevel?: string }).classLevel || activeExam.classLevel;
-    } catch {
-      // ignore
-    }
-    return activeExam.classLevel || '৯ম-১০ম (SSC)';
+    const prefill = readStudentPrefill(ownerKey);
+    return prefill?.classLevel || activeExam.classLevel || '৯ম-১০ম (SSC)';
   });
   const [regError, setRegError] = useState('');
 
@@ -409,16 +488,22 @@ export function DailyQuizModal({
   const [remainingSec, setRemainingSec] = useState(300);
   const [submittingExam, setSubmittingExam] = useState(false);
   const [localReceipt, setLocalReceipt] = useState<LocalExamReceipt | null>(
-    () => readLocalReceipts()[examCycleKey] || null
+    () => readLocalReceipts(ownerKey)[examCycleKey] || null
   );
   const targetLocalReceipt = useMemo(
-    () => readLocalReceipts()[targetExamCycleKey] || null,
-    [targetExamCycleKey, localReceipt]
+    () => readLocalReceipts(ownerKey)[targetExamCycleKey] || null,
+    [ownerKey, targetExamCycleKey, localReceipt]
   );
 
+  // Strictly reset exam receipt and student fields whenever account changes (login/logout/switch Gmail)
   useEffect(() => {
-    setLocalReceipt(readLocalReceipts()[examCycleKey] || null);
-  }, [examCycleKey]);
+    const prefill = readStudentPrefill(ownerKey);
+    setStudentName(prefill?.name || (userUid ? userDisplayName.trim() : ''));
+    setStudentMobile(prefill?.mobile || '');
+    setStudentClass(prefill?.classLevel || activeExam.classLevel || '৯ম-১০ম (SSC)');
+    setRegError('');
+    setLocalReceipt(readLocalReceipts(ownerKey)[examCycleKey] || null);
+  }, [ownerKey, userUid, userDisplayName, examCycleKey, activeExam.classLevel]);
 
   const isExamBeforeStart = activeExam.isEnabled && nowMs < activeExam.startAtMs;
   const isExamOpenWindow =
@@ -640,6 +725,7 @@ export function DailyQuizModal({
         await batch.commit();
 
         const receipt: LocalExamReceipt = {
+          ownerKey,
           examCycleKey,
           examTitle: activeExam.title,
           studentName: cleanName,
@@ -651,7 +737,7 @@ export function DailyQuizModal({
           submittedAtMs,
           answers: finalAnswers,
         };
-        saveLocalReceipt(examCycleKey, receipt);
+        saveLocalReceipt(ownerKey, examCycleKey, receipt);
         setLocalReceipt(receipt);
         setExamStarted(false);
         onNotify(
@@ -735,14 +821,11 @@ export function DailyQuizModal({
       return;
     }
 
-    try {
-      localStorage.setItem(
-        STUDENT_PROFILE_CACHE_KEY,
-        JSON.stringify({ name: cleanName, mobile: cleanMobile, classLevel: studentClass })
-      );
-    } catch {
-      // ignore
-    }
+    saveStudentPrefill(ownerKey, {
+      name: cleanName,
+      mobile: cleanMobile,
+      classLevel: studentClass,
+    });
 
     setStudentMobile(cleanMobile);
     setExamAnswers(new Array(activeExam.questions.length).fill(-1));
@@ -1725,6 +1808,23 @@ export function DailyQuizModal({
                           <p>
                             {formatDhakaTimeLabelBn(activeExam.resultTime)} ({formatCountdownBn(activeExam.resultAtMs - nowMs)} পর) ফলাফল ও মেধা তালিকা প্রকাশিত হবে।
                           </p>
+                        </div>
+                      )}
+                      {isExamOpenWindow && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeLocalReceipt(ownerKey, examCycleKey);
+                              setLocalReceipt(null);
+                              setStudentName(userUid ? userDisplayName.trim() : '');
+                              setStudentMobile('');
+                              setRegError('');
+                            }}
+                            className="min-h-[36px] px-3.5 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white/80 dark:bg-[#0E1715] text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1C2B28]"
+                          >
+                            অন্য শিক্ষার্থী হিসেবে পরীক্ষা দিন
+                          </button>
                         </div>
                       )}
                     </div>

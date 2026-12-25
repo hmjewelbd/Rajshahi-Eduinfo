@@ -6249,6 +6249,8 @@ export default function App() {
         {showDailyQuizModal && (
           <DailyQuizModal
             initialTab={dailyQuizInitialTab}
+            userUid={user?.uid || null}
+            userDisplayName={userProfile?.displayName || user?.displayName || ''}
             progress={learningProgress}
             hasProAccess={hasProAccess}
             isAdmin={isAdmin}
