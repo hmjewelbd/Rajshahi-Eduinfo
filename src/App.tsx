@@ -5203,19 +5203,17 @@ export default function App() {
 
           {/* Right Actions (compact on narrow phones so zero horizontal overflow) */}
           <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowPaymentModal(true)}
-              aria-label="প্রো প্ল্যান"
-              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                isAdmin
-                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                  : 'border-amber-400/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">প্রো</span>
-            </button>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowPaymentModal(true)}
+                aria-label="প্রো প্ল্যান"
+                className="min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 rounded-xl border border-amber-400/70 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">প্রো</span>
+              </button>
+            )}
 
             {isAdmin && (
               <button
