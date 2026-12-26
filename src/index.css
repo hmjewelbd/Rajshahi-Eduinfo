@@ -145,15 +145,22 @@
 
 .reh-ticker-track {
   display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   width: max-content;
-  animation: rehTickerScroll 68s linear infinite;
+  animation-name: rehTickerScroll;
+  animation-duration: 32s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: running;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
-.reh-ticker-viewport:hover .reh-ticker-track,
-.reh-ticker-viewport:focus-within .reh-ticker-track,
-.reh-ticker-viewport:active .reh-ticker-track {
-  animation-play-state: paused;
+@media (hover: hover) and (pointer: fine) {
+  .reh-ticker-viewport:has(.reh-ticker-item:hover) .reh-ticker-track {
+    animation-play-state: paused;
+  }
 }
 
 @keyframes rehNavPop {
@@ -263,7 +270,6 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
   .animate-fab-cascade,
-  .reh-ticker-track,
   .reh-brand-wordmark {
     animation: none;
     opacity: 1;
