@@ -1,5 +1,6 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalBackButton } from './components/ModalBackButton';
+import { InvertedCursor } from './components/InvertedCursor';
 import {
   Ban,
   Bell,
@@ -7239,6 +7240,9 @@ export default function App() {
           {toast}
         </div>
       )}
+
+      {/* Desktop-only transparent color-inverted optical cursor */}
+      <InvertedCursor />
     </div>
   );
 }

@@ -601,3 +601,67 @@
     padding: 0 !important;
   }
 }
+
+/* Transparent color-inverted cursor (desktop mouse only; zero interference on forms/touch) */
+@media (hover: hover) and (pointer: fine) {
+  html.reh-inverted-cursor-active,
+  html.reh-inverted-cursor-active body,
+  html.reh-inverted-cursor-active a[href],
+  html.reh-inverted-cursor-active button,
+  html.reh-inverted-cursor-active [role="button"],
+  html.reh-inverted-cursor-active summary,
+  html.reh-inverted-cursor-active label {
+    cursor: none !important;
+  }
+
+  html.reh-inverted-cursor-active input,
+  html.reh-inverted-cursor-active textarea,
+  html.reh-inverted-cursor-active [contenteditable="true"] {
+    cursor: text !important;
+  }
+
+  html.reh-inverted-cursor-active select,
+  html.reh-inverted-cursor-active option,
+  html.reh-inverted-cursor-active iframe,
+  html.reh-inverted-cursor-active video,
+  html.reh-inverted-cursor-active canvas,
+  html.reh-inverted-cursor-active [data-native-cursor="true"] {
+    cursor: auto !important;
+  }
+}
+
+.reh-inverted-cursor-ring,
+.reh-inverted-cursor-dot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  mix-blend-mode: difference;
+  pointer-events: none;
+  z-index: 99999;
+  opacity: 0;
+  will-change: transform, width, height, opacity;
+}
+
+.reh-inverted-cursor-ring {
+  width: 26px;
+  height: 26px;
+  transition: width 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.14s ease;
+}
+
+.reh-inverted-cursor-dot {
+  width: 5px;
+  height: 5px;
+  transition: opacity 0.12s ease;
+}
+
+@media print {
+  .reh-inverted-cursor-ring,
+  .reh-inverted-cursor-dot {
+    display: none !important;
+  }
+}
+
