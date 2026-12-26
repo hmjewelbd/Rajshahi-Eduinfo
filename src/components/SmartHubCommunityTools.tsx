@@ -9,6 +9,7 @@ import {
   Heart,
   LogIn,
   MapPin,
+  Pencil,
   Phone,
   Plus,
   RefreshCw,
@@ -41,13 +42,13 @@ interface SmartHubCommunityToolsProps {
   bloodDonors: BloodDonor[];
   bookPosts: BookExchangePost[];
   onCreateLostFound: (data: Omit<LostFoundPost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateLostFound: (id: string, patch: Partial<Pick<LostFoundPost, 'status' | 'isResolved'>>) => Promise<void>;
+  onUpdateLostFound: (id: string, patch: Partial<Omit<LostFoundPost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteLostFound: (id: string) => Promise<void>;
   onCreateBloodDonor: (data: Omit<BloodDonor, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateBloodDonor: (id: string, patch: Partial<Pick<BloodDonor, 'status' | 'isAvailable'>>) => Promise<void>;
+  onUpdateBloodDonor: (id: string, patch: Partial<Omit<BloodDonor, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteBloodDonor: (id: string) => Promise<void>;
   onCreateBookPost: (data: Omit<BookExchangePost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateBookPost: (id: string, patch: Partial<Pick<BookExchangePost, 'status' | 'isSold'>>) => Promise<void>;
+  onUpdateBookPost: (id: string, patch: Partial<Omit<BookExchangePost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteBookPost: (id: string) => Promise<void>;
   onRequireLogin: () => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -109,6 +110,7 @@ export function SmartHubCommunityTools({
   const [lfFilter, setLfFilter] = useState<'all' | LostFoundKind>('all');
   const [lfSearch, setLfSearch] = useState('');
   const [showLfForm, setShowLfForm] = useState(false);
+  const [editingLfId, setEditingLfId] = useState<string | null>(null);
   const [lfBusy, setLfBusy] = useState(false);
   const [lfForm, setLfForm] = useState({
     kind: 'lost' as LostFoundKind,
@@ -120,6 +122,21 @@ export function SmartHubCommunityTools({
     contactName: user?.displayName || '',
     contactPhone: '',
   });
+
+  function startEditLf(post: LostFoundPost) {
+    setEditingLfId(post.id);
+    setLfForm({
+      kind: post.kind,
+      title: post.title,
+      category: post.category || 'ডকুমেন্ট / আইডি কার্ড',
+      area: post.area,
+      eventDate: post.eventDate || new Date().toISOString().slice(0, 10),
+      description: post.description || '',
+      contactName: post.contactName,
+      contactPhone: post.contactPhone,
+    });
+    setShowLfForm(true);
+  }
 
   const visibleLf = useMemo(() => {
     const q = lfSearch.trim().toLowerCase();
@@ -143,7 +160,7 @@ export function SmartHubCommunityTools({
       return;
     }
     setLfBusy(true);
-    const ok = await onCreateLostFound({
+    const payload = {
       kind: lfForm.kind,
       title: lfForm.title.trim(),
       category: lfForm.category,
@@ -152,11 +169,17 @@ export function SmartHubCommunityTools({
       description: lfForm.description.trim(),
       contactName: lfForm.contactName.trim(),
       contactPhone: lfForm.contactPhone.trim(),
-      isResolved: false,
-    });
+    };
+    let ok = true;
+    if (editingLfId) {
+      await onUpdateLostFound(editingLfId, payload);
+    } else {
+      ok = await onCreateLostFound({ ...payload, isResolved: false });
+    }
     setLfBusy(false);
     if (ok) {
       setShowLfForm(false);
+      setEditingLfId(null);
       setLfForm((prev) => ({ ...prev, title: '', description: '', contactPhone: '' }));
     }
   }
@@ -165,6 +188,7 @@ export function SmartHubCommunityTools({
   const [selectedBloodGroup, setSelectedBloodGroup] = useState<'all' | BloodGroup>('all');
   const [donorArea, setDonorArea] = useState<string>('সকল এলাকা');
   const [showDonorForm, setShowDonorForm] = useState(false);
+  const [editingDonorId, setEditingDonorId] = useState<string | null>(null);
   const [donorBusy, setDonorBusy] = useState(false);
   const [donorConsent, setDonorConsent] = useState(false);
   const [donorForm, setDonorForm] = useState({
@@ -175,6 +199,20 @@ export function SmartHubCommunityTools({
     lastDonated: '',
     note: '',
   });
+
+  function startEditDonor(d: BloodDonor) {
+    setEditingDonorId(d.id);
+    setDonorConsent(true);
+    setDonorForm({
+      donorName: d.donorName,
+      bloodGroup: d.bloodGroup,
+      area: d.area,
+      phone: d.phone,
+      lastDonated: d.lastDonated || '',
+      note: d.note || '',
+    });
+    setShowDonorForm(true);
+  }
 
   const visibleDonors = useMemo(() => {
     return bloodDonors.filter((d) => {
@@ -192,7 +230,7 @@ export function SmartHubCommunityTools({
       onRequireLogin();
       return;
     }
-    if (!donorConsent) {
+    if (!editingDonorId && !donorConsent) {
       onNotify('স্বেচ্ছায় নম্বর দেখানোর সম্মতিতে টিক দিন।', 'error');
       return;
     }
@@ -201,18 +239,24 @@ export function SmartHubCommunityTools({
       return;
     }
     setDonorBusy(true);
-    const ok = await onCreateBloodDonor({
+    const payload = {
       donorName: donorForm.donorName.trim(),
       bloodGroup: donorForm.bloodGroup,
       area: donorForm.area,
       phone: donorForm.phone.trim(),
       lastDonated: donorForm.lastDonated.trim(),
-      isAvailable: true,
       note: donorForm.note.trim(),
-    });
+    };
+    let ok = true;
+    if (editingDonorId) {
+      await onUpdateBloodDonor(editingDonorId, payload);
+    } else {
+      ok = await onCreateBloodDonor({ ...payload, isAvailable: true });
+    }
     setDonorBusy(false);
     if (ok) {
       setShowDonorForm(false);
+      setEditingDonorId(null);
       setDonorConsent(false);
       setDonorForm((prev) => ({ ...prev, phone: '', lastDonated: '', note: '' }));
     }
@@ -222,6 +266,7 @@ export function SmartHubCommunityTools({
   const [bookFilter, setBookFilter] = useState<'all' | BookExchangeKind>('all');
   const [bookClassFilter, setBookClassFilter] = useState<string>('সকল শ্রেণি');
   const [showBookForm, setShowBookForm] = useState(false);
+  const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [bookBusy, setBookBusy] = useState(false);
   const [bookForm, setBookForm] = useState({
     kind: 'sell' as BookExchangeKind,
@@ -235,6 +280,23 @@ export function SmartHubCommunityTools({
     contactName: user?.displayName || '',
     contactPhone: '',
   });
+
+  function startEditBook(b: BookExchangePost) {
+    setEditingBookId(b.id);
+    setBookForm({
+      kind: b.kind,
+      title: b.title,
+      classLevel: b.classLevel,
+      subject: b.subject || '',
+      condition: b.condition,
+      price: typeof b.price === 'number' && b.price > 0 ? String(b.price) : '',
+      area: b.area,
+      description: b.description || '',
+      contactName: b.contactName,
+      contactPhone: b.contactPhone,
+    });
+    setShowBookForm(true);
+  }
 
   const visibleBooks = useMemo(() => {
     return bookPosts.filter((b) => {
@@ -258,7 +320,7 @@ export function SmartHubCommunityTools({
     }
     const parsedPrice = bookForm.kind === 'sell' ? Math.max(0, Number(bookForm.price) || 0) : 0;
     setBookBusy(true);
-    const ok = await onCreateBookPost({
+    const payload = {
       kind: bookForm.kind,
       title: bookForm.title.trim(),
       classLevel: bookForm.classLevel,
@@ -269,11 +331,17 @@ export function SmartHubCommunityTools({
       description: bookForm.description.trim(),
       contactName: bookForm.contactName.trim(),
       contactPhone: bookForm.contactPhone.trim(),
-      isSold: false,
-    });
+    };
+    let ok = true;
+    if (editingBookId) {
+      await onUpdateBookPost(editingBookId, payload);
+    } else {
+      ok = await onCreateBookPost({ ...payload, isSold: false });
+    }
     setBookBusy(false);
     if (ok) {
       setShowBookForm(false);
+      setEditingBookId(null);
       setBookForm((prev) => ({
         ...prev,
         title: '',
@@ -453,7 +521,19 @@ export function SmartHubCommunityTools({
             </div>
             <button
               type="button"
-              onClick={() => (user ? setShowLfForm((v) => !v) : onRequireLogin())}
+              onClick={() => {
+                if (!user) {
+                  onRequireLogin();
+                  return;
+                }
+                if (showLfForm) {
+                  setShowLfForm(false);
+                  setEditingLfId(null);
+                } else {
+                  setEditingLfId(null);
+                  setShowLfForm(true);
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
               {showLfForm ? <X className="w-3.5 h-3.5" /> : user ? <Plus className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
@@ -520,7 +600,7 @@ export function SmartHubCommunityTools({
                   disabled={lfBusy}
                   className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-bold"
                 >
-                  {lfBusy ? 'জমা হচ্ছে...' : 'জমা দিন'}
+                  {lfBusy ? 'সংরক্ষণ হচ্ছে...' : editingLfId ? 'আপডেট সেভ করুন' : 'জমা দিন'}
                 </button>
               </div>
             </form>
@@ -616,16 +696,34 @@ export function SmartHubCommunityTools({
                         {post.contactName}: {post.contactPhone}
                       </a>
                       {canManage && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {isAdmin && post.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => void onUpdateLostFound(post.id, { status: 'approved' })}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
-                            >
-                              অনুমোদন
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateLostFound(post.id, { status: 'approved' })}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold"
+                              >
+                                অনুমোদন
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateLostFound(post.id, { status: 'rejected' })}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                              >
+                                বাতিল
+                              </button>
+                            </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => startEditLf(post)}
+                            aria-label="সম্পাদনা করুন"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 text-[11px] font-semibold"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            সম্পাদনা
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -673,7 +771,19 @@ export function SmartHubCommunityTools({
             </div>
             <button
               type="button"
-              onClick={() => (user ? setShowDonorForm((v) => !v) : onRequireLogin())}
+              onClick={() => {
+                if (!user) {
+                  onRequireLogin();
+                  return;
+                }
+                if (showDonorForm) {
+                  setShowDonorForm(false);
+                  setEditingDonorId(null);
+                } else {
+                  setEditingDonorId(null);
+                  setShowDonorForm(true);
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
               {showDonorForm ? <X className="w-3.5 h-3.5" /> : user ? <Plus className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
@@ -751,7 +861,7 @@ export function SmartHubCommunityTools({
                   disabled={donorBusy}
                   className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-bold"
                 >
-                  {donorBusy ? 'জমা হচ্ছে...' : 'ডোনার তালিকাভুক্তির আবেদন'}
+                  {donorBusy ? 'সংরক্ষণ হচ্ছে...' : editingDonorId ? 'আপডেট সেভ করুন' : 'ডোনার তালিকাভুক্তির আবেদন'}
                 </button>
               </div>
             </form>
@@ -844,16 +954,33 @@ export function SmartHubCommunityTools({
                         {d.phone}
                       </a>
                       {canManage && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {isAdmin && d.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => void onUpdateBloodDonor(d.id, { status: 'approved' })}
-                              className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-semibold"
-                            >
-                              অনুমোদন
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateBloodDonor(d.id, { status: 'approved' })}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-semibold"
+                              >
+                                অনুমোদন
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateBloodDonor(d.id, { status: 'rejected' })}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-semibold"
+                              >
+                                বাতিল
+                              </button>
+                            </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => startEditDonor(d)}
+                            aria-label="সম্পাদনা করুন"
+                            className="p-1 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -901,7 +1028,19 @@ export function SmartHubCommunityTools({
             </div>
             <button
               type="button"
-              onClick={() => (user ? setShowBookForm((v) => !v) : onRequireLogin())}
+              onClick={() => {
+                if (!user) {
+                  onRequireLogin();
+                  return;
+                }
+                if (showBookForm) {
+                  setShowBookForm(false);
+                  setEditingBookId(null);
+                } else {
+                  setEditingBookId(null);
+                  setShowBookForm(true);
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
               {showBookForm ? <X className="w-3.5 h-3.5" /> : user ? <Plus className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
@@ -995,7 +1134,7 @@ export function SmartHubCommunityTools({
                   disabled={bookBusy}
                   className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-60 text-white text-xs font-bold"
                 >
-                  {bookBusy ? 'জমা হচ্ছে...' : 'পোস্ট জমা দিন'}
+                  {bookBusy ? 'সংরক্ষণ হচ্ছে...' : editingBookId ? 'আপডেট সেভ করুন' : 'পোস্ট জমা দিন'}
                 </button>
               </div>
             </form>
@@ -1085,16 +1224,33 @@ export function SmartHubCommunityTools({
                         {b.contactPhone}
                       </a>
                       {canManage && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {isAdmin && b.status === 'pending' && (
-                            <button
-                              type="button"
-                              onClick={() => void onUpdateBookPost(b.id, { status: 'approved' })}
-                              className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-semibold"
-                            >
-                              অনুমোদন
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateBookPost(b.id, { status: 'approved' })}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-semibold"
+                              >
+                                অনুমোদন
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onUpdateBookPost(b.id, { status: 'rejected' })}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-semibold"
+                              >
+                                বাতিল
+                              </button>
+                            </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => startEditBook(b)}
+                            aria-label="সম্পাদনা করুন"
+                            className="p-1 rounded-lg bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void onUpdateBookPost(b.id, { isSold: !b.isSold })}

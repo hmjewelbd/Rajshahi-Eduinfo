@@ -235,6 +235,75 @@
   filter: brightness(1.08);
 }
 
+/* Always-on calm, smart animation for the Smart Hub logo button */
+@keyframes rehLogoAura {
+  0%, 100% {
+    opacity: 0.24;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes rehLogoFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 4px rgba(15, 118, 110, 0.2));
+  }
+  50% {
+    transform: translate3d(0, -1.75px, 0) scale(1.045);
+    filter: drop-shadow(0 4px 10px rgba(16, 185, 129, 0.42));
+  }
+}
+
+@keyframes rehLogoFloatAdmin {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 2px 4px rgba(245, 158, 11, 0.25));
+  }
+  50% {
+    transform: translate3d(0, -1.75px, 0) scale(1.045);
+    filter: drop-shadow(0 4px 12px rgba(251, 191, 36, 0.48));
+  }
+}
+
+.reh-logo-hub-aura {
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.42) 0%, rgba(16, 185, 129, 0.16) 52%, transparent 74%);
+  animation: rehLogoAura 5.6s ease-in-out infinite;
+  animation-play-state: running;
+  will-change: transform, opacity;
+}
+
+.dark .reh-logo-hub-aura {
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.46) 0%, rgba(52, 211, 153, 0.18) 54%, transparent 74%);
+}
+
+.reh-logo-hub-aura-admin {
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.5) 0%, rgba(245, 158, 11, 0.18) 54%, transparent 74%);
+}
+
+.reh-logo-hub-img {
+  animation: rehLogoFloat 5.6s ease-in-out infinite;
+  animation-play-state: running;
+  will-change: transform, filter;
+}
+
+.reh-logo-hub-img-admin {
+  animation: rehLogoFloatAdmin 5.6s ease-in-out infinite;
+  animation-play-state: running;
+}
+
+.reh-logo-hub-btn:hover .reh-logo-hub-aura,
+.reh-logo-hub-btn:focus-visible .reh-logo-hub-aura {
+  opacity: 0.78;
+}
+
+.reh-logo-hub-btn[aria-current="page"] .reh-logo-hub-aura {
+  opacity: 0.85;
+}
+
 /* Dynamic sliding navigation active indicator (transform-only, zero layout shift) */
 .reh-nav-slider {
   pointer-events: none;

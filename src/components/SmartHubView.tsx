@@ -39,13 +39,13 @@ interface SmartHubViewProps {
   bloodDonors: BloodDonor[];
   bookPosts: BookExchangePost[];
   onCreateLostFound: (data: Omit<LostFoundPost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateLostFound: (id: string, patch: Partial<Pick<LostFoundPost, 'status' | 'isResolved'>>) => Promise<void>;
+  onUpdateLostFound: (id: string, patch: Partial<Omit<LostFoundPost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteLostFound: (id: string) => Promise<void>;
   onCreateBloodDonor: (data: Omit<BloodDonor, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateBloodDonor: (id: string, patch: Partial<Pick<BloodDonor, 'status' | 'isAvailable'>>) => Promise<void>;
+  onUpdateBloodDonor: (id: string, patch: Partial<Omit<BloodDonor, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteBloodDonor: (id: string) => Promise<void>;
   onCreateBookPost: (data: Omit<BookExchangePost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>) => Promise<boolean>;
-  onUpdateBookPost: (id: string, patch: Partial<Pick<BookExchangePost, 'status' | 'isSold'>>) => Promise<void>;
+  onUpdateBookPost: (id: string, patch: Partial<Omit<BookExchangePost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   onDeleteBookPost: (id: string) => Promise<void>;
   onRequireLogin: () => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;

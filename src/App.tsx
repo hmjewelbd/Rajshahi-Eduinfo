@@ -21,7 +21,6 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
   Star,
   Stethoscope,
   Sun,
@@ -3849,14 +3848,24 @@ export default function App() {
 
   async function handleUpdateLostFound(
     id: string,
-    patch: Partial<Pick<LostFoundPost, 'status' | 'isResolved'>>
+    patch: Partial<Omit<LostFoundPost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>
   ) {
     try {
-      await updateDoc(doc(db, 'lostFoundPosts', id), {
-        ...patch,
-        updatedAt: serverTimestamp(),
-      });
-      setLostFoundPosts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+      const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (patch.kind === 'lost' || patch.kind === 'found') cleanPatch.kind = patch.kind;
+      if (typeof patch.title === 'string') cleanPatch.title = patch.title.trim().slice(0, 160);
+      if (typeof patch.category === 'string') cleanPatch.category = patch.category.trim().slice(0, 80);
+      if (typeof patch.area === 'string') cleanPatch.area = patch.area.trim().slice(0, 100);
+      if (typeof patch.description === 'string') cleanPatch.description = patch.description.trim().slice(0, 800);
+      if (typeof patch.eventDate === 'string') cleanPatch.eventDate = patch.eventDate.trim().slice(0, 20);
+      if (typeof patch.contactName === 'string') cleanPatch.contactName = patch.contactName.trim().slice(0, 100);
+      if (typeof patch.contactPhone === 'string') cleanPatch.contactPhone = patch.contactPhone.trim().slice(0, 30);
+      if (typeof patch.isResolved === 'boolean') cleanPatch.isResolved = patch.isResolved;
+      if (isAdmin && patch.status) cleanPatch.status = patch.status;
+      await updateDoc(doc(db, 'lostFoundPosts', id), cleanPatch);
+      const localPatch = { ...cleanPatch };
+      delete localPatch.updatedAt;
+      setLostFoundPosts((prev) => prev.map((p) => (p.id === id ? { ...p, ...localPatch } : p)));
       showToast('পোস্ট আপডেট হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `lostFoundPosts/${id}`);
@@ -3911,14 +3920,22 @@ export default function App() {
 
   async function handleUpdateBloodDonor(
     id: string,
-    patch: Partial<Pick<BloodDonor, 'status' | 'isAvailable'>>
+    patch: Partial<Omit<BloodDonor, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>
   ) {
     try {
-      await updateDoc(doc(db, 'bloodDonors', id), {
-        ...patch,
-        updatedAt: serverTimestamp(),
-      });
-      setBloodDonors((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+      const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (typeof patch.donorName === 'string') cleanPatch.donorName = patch.donorName.trim().slice(0, 100);
+      if (patch.bloodGroup) cleanPatch.bloodGroup = patch.bloodGroup;
+      if (typeof patch.area === 'string') cleanPatch.area = patch.area.trim().slice(0, 100);
+      if (typeof patch.phone === 'string') cleanPatch.phone = patch.phone.trim().slice(0, 30);
+      if (typeof patch.lastDonated === 'string') cleanPatch.lastDonated = patch.lastDonated.trim().slice(0, 60);
+      if (typeof patch.note === 'string') cleanPatch.note = patch.note.trim().slice(0, 240);
+      if (typeof patch.isAvailable === 'boolean') cleanPatch.isAvailable = patch.isAvailable;
+      if (isAdmin && patch.status) cleanPatch.status = patch.status;
+      await updateDoc(doc(db, 'bloodDonors', id), cleanPatch);
+      const localPatch = { ...cleanPatch };
+      delete localPatch.updatedAt;
+      setBloodDonors((prev) => prev.map((d) => (d.id === id ? { ...d, ...localPatch } : d)));
       showToast('ডোনার তথ্য আপডেট হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `bloodDonors/${id}`);
@@ -3977,14 +3994,26 @@ export default function App() {
 
   async function handleUpdateBookPost(
     id: string,
-    patch: Partial<Pick<BookExchangePost, 'status' | 'isSold'>>
+    patch: Partial<Omit<BookExchangePost, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>
   ) {
     try {
-      await updateDoc(doc(db, 'bookExchangePosts', id), {
-        ...patch,
-        updatedAt: serverTimestamp(),
-      });
-      setBookPosts((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+      const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (patch.kind === 'sell' || patch.kind === 'free' || patch.kind === 'exchange') cleanPatch.kind = patch.kind;
+      if (typeof patch.title === 'string') cleanPatch.title = patch.title.trim().slice(0, 180);
+      if (typeof patch.classLevel === 'string') cleanPatch.classLevel = patch.classLevel.trim().slice(0, 80);
+      if (typeof patch.subject === 'string') cleanPatch.subject = patch.subject.trim().slice(0, 80);
+      if (patch.condition) cleanPatch.condition = patch.condition;
+      if (typeof patch.price === 'number') cleanPatch.price = Math.max(0, Math.min(50000, patch.price));
+      if (typeof patch.area === 'string') cleanPatch.area = patch.area.trim().slice(0, 100);
+      if (typeof patch.description === 'string') cleanPatch.description = patch.description.trim().slice(0, 600);
+      if (typeof patch.contactName === 'string') cleanPatch.contactName = patch.contactName.trim().slice(0, 100);
+      if (typeof patch.contactPhone === 'string') cleanPatch.contactPhone = patch.contactPhone.trim().slice(0, 30);
+      if (typeof patch.isSold === 'boolean') cleanPatch.isSold = patch.isSold;
+      if (isAdmin && patch.status) cleanPatch.status = patch.status;
+      await updateDoc(doc(db, 'bookExchangePosts', id), cleanPatch);
+      const localPatch = { ...cleanPatch };
+      delete localPatch.updatedAt;
+      setBookPosts((prev) => prev.map((b) => (b.id === id ? { ...b, ...localPatch } : b)));
       showToast('বইয়ের তথ্য আপডেট হয়েছে।');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `bookExchangePosts/${id}`);
@@ -5274,7 +5303,6 @@ export default function App() {
     { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
     { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'শুধুমাত্র প্রো ইউজার (A4/A3)', icon: FileText },
     { id: 'doctors', label: getMenuLabel(siteSettings, 'doctors'), shortLabel: getMenuLabel(siteSettings, 'doctors'), desc: 'বিশেষজ্ঞ ডাক্তার, চেম্বার ও মোবাইল নং', icon: Stethoscope },
-    { id: 'hub', label: getMenuLabel(siteSettings, 'hub'), shortLabel: 'হাব', desc: 'ব্রেন বাইট, বাজেট, রুট, জরুরি সেবা ও কমিউনিটি', icon: Sparkles },
     { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
@@ -5404,28 +5432,63 @@ export default function App() {
         }`}
       >
         <div className="max-w-7xl mx-auto h-14 md:h-16 px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-4 min-w-0">
-          {/* Brand Wordmark + Large Backgroundless Transparent Logo */}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('directory');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="group inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5"
-          >
-            <img
-              src={`${import.meta.env.BASE_URL}logo-transparent.png`}
-              alt={`${APP_BRAND_NAME} লোগো`}
-              className="w-10 h-9 sm:w-11 sm:h-10 md:w-12 md:h-11 object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-200 group-hover:scale-105"
-            />
-            <span
-              className={`font-display text-[13.5px] min-[390px]:text-[15px] sm:text-lg md:text-xl font-bold tracking-tight truncate reh-brand-wordmark ${
-                isAdmin ? 'reh-brand-wordmark-admin' : ''
+          {/* Left Logo = Smart Hub (calm always-on animation), Right Wordmark = Home */}
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('hub');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-label="স্মার্ট হাব খুলুন"
+              aria-current={activeTab === 'hub' ? 'page' : undefined}
+              title="স্মার্ট হাব খুলুন — ১২টি স্মার্ট টুল"
+              className={`reh-logo-hub-btn relative inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 md:w-12 md:h-12 rounded-2xl shrink-0 focus:outline-none focus-visible:ring-2 ${
+                isAdmin
+                  ? 'focus-visible:ring-amber-400'
+                  : 'focus-visible:ring-teal-500'
+              } ${
+                activeTab === 'hub'
+                  ? isAdmin
+                    ? 'ring-1 ring-amber-400/70 bg-amber-500/15'
+                    : 'ring-1 ring-teal-500/60 bg-teal-500/10 dark:bg-teal-400/10'
+                  : ''
               }`}
             >
-              {APP_BRAND_NAME}
-            </span>
-          </button>
+              <span
+                aria-hidden="true"
+                className={`reh-logo-hub-aura pointer-events-none absolute -inset-1 rounded-full ${
+                  isAdmin ? 'reh-logo-hub-aura-admin' : ''
+                }`}
+              />
+              <img
+                src={`${import.meta.env.BASE_URL}logo-transparent.png`}
+                alt={`${APP_BRAND_NAME} স্মার্ট হাব`}
+                className={`reh-logo-hub-img relative z-10 w-10 h-9 sm:w-11 sm:h-10 md:w-12 md:h-11 object-contain shrink-0 transition-transform duration-300 ${
+                  isAdmin ? 'reh-logo-hub-img-admin' : ''
+                }`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('directory');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-label="হোম পেজে যান"
+              title="হোম পেজে যান"
+              className="group inline-flex items-center whitespace-nowrap min-w-0 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg px-0.5 py-1"
+            >
+              <span
+                className={`font-display text-[13.5px] min-[390px]:text-[15px] sm:text-lg md:text-xl font-bold tracking-tight truncate reh-brand-wordmark ${
+                  isAdmin ? 'reh-brand-wordmark-admin' : ''
+                }`}
+              >
+                {APP_BRAND_NAME}
+              </span>
+            </button>
+          </div>
 
           {/* Desktop Smart Interactive Pill Navigation (Clean solid fill, zero golden borders, tight-fit non-truncating) */}
           <nav
