@@ -688,7 +688,8 @@ export type AppTab =
   | 'food'
   | 'news'
   | 'admission'
-  | 'doctors';
+  | 'doctors'
+  | 'hub';
 
 export type DoctorCategory =
   | 'medicine'
@@ -1140,6 +1141,7 @@ export const DEFAULT_MENU_LABELS: Record<AppTab, string> = {
   news: 'নিউজ',
   admission: 'এডমিশন',
   doctors: 'ডাক্তার',
+  hub: 'স্মার্ট হাব',
 };
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -1384,3 +1386,63 @@ export const SAMPLE_CATEGORY_LABELS: Record<SampleCategoryKey, string> = {
   notes: 'নমুনা নোটস ও শীট',
   news: 'নমুনা শিক্ষা নিউজ',
 };
+
+export type LostFoundKind = 'lost' | 'found';
+
+export interface LostFoundPost {
+  id: string;
+  kind: LostFoundKind;
+  title: string;
+  category: string;
+  area: string;
+  description: string;
+  eventDate: string;
+  contactName: string;
+  contactPhone: string;
+  isResolved?: boolean;
+  status?: ListingStatus;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-';
+
+export const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+export interface BloodDonor {
+  id: string;
+  donorName: string;
+  bloodGroup: BloodGroup;
+  area: string;
+  phone: string;
+  lastDonated?: string;
+  isAvailable: boolean;
+  note?: string;
+  status?: ListingStatus;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type BookExchangeKind = 'sell' | 'free' | 'exchange';
+
+export interface BookExchangePost {
+  id: string;
+  kind: BookExchangeKind;
+  title: string;
+  classLevel: string;
+  subject?: string;
+  condition: 'new_like' | 'good' | 'fair';
+  price?: number;
+  area: string;
+  description?: string;
+  contactName: string;
+  contactPhone: string;
+  isSold?: boolean;
+  status?: ListingStatus;
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+

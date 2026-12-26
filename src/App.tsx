@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Star,
   Stethoscope,
   Sun,
@@ -89,9 +90,12 @@ import {
   toBengaliDigits,
   type AdmissionOverrideDoc,
   type AppTab,
+  type BloodDonor,
+  type BookExchangePost,
   type DoctorEditRequest,
   type DoctorProfile,
   type EditRequest,
+  type LostFoundPost,
   type Institution,
   type InstitutionCategory,
   type LiveExamConfig,
@@ -216,6 +220,9 @@ const DoctorsView = lazy(() =>
 );
 const DoctorFormModal = lazy(() =>
   import('./components/DoctorFormModal').then((m) => ({ default: m.DoctorFormModal }))
+);
+const SmartHubView = lazy(() =>
+  import('./components/SmartHubView').then((m) => ({ default: m.SmartHubView }))
 );
 
 function ViewLoadingFallback() {
@@ -567,6 +574,7 @@ const VALID_APP_TABS: readonly AppTab[] = [
   'food',
   'news',
   'doctors',
+  'hub',
 ];
 
 const NAV_INDICATOR_STYLE: Record<AppTab, { gradient: string; glow: string }> = {
@@ -613,6 +621,10 @@ const NAV_INDICATOR_STYLE: Record<AppTab, { gradient: string; glow: string }> = 
   doctors: {
     gradient: 'linear-gradient(90deg, #0e7490, #06b6d4)',
     glow: '0 2px 10px rgba(6, 182, 212, 0.45)',
+  },
+  hub: {
+    gradient: 'linear-gradient(90deg, #0f766e, #059669)',
+    glow: '0 2px 10px rgba(5, 150, 105, 0.45)',
   },
 };
 
@@ -772,6 +784,9 @@ export default function App() {
   );
   const [remoteOffers, setRemoteOffers] = useState<OfferItem[]>([]);
   const [remoteDoctors, setRemoteDoctors] = useState<DoctorProfile[]>([]);
+  const [lostFoundPosts, setLostFoundPosts] = useState<LostFoundPost[]>([]);
+  const [bloodDonors, setBloodDonors] = useState<BloodDonor[]>([]);
+  const [bookPosts, setBookPosts] = useState<BookExchangePost[]>([]);
   const [doctorEditRequests, setDoctorEditRequests] = useState<DoctorEditRequest[]>([]);
   const [liveExamConfig, setLiveExamConfig] = useState<LiveExamConfig | null>(null);
   const [promotions, setPromotions] = useState<PromotionItem[]>([]);
@@ -3745,6 +3760,247 @@ export default function App() {
     }
   }
 
+  // Lazy-load Smart Hub community collections only when user visits the Hub tab
+  useEffect(() => {
+    if (activeTab !== 'hub') return;
+    let active = true;
+
+    async function fetchCollectionSafe<T extends { id: string }>(colName: string): Promise<T[]> {
+      if (isAdmin) {
+        const snap = await getDocs(query(collection(db, colName), limit(80)));
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as T);
+      }
+      const queries = [
+        getDocs(query(collection(db, colName), where('status', '==', 'approved'), limit(60))).catch(
+          () => null
+        ),
+      ];
+      if (user?.uid) {
+        queries.push(
+          getDocs(query(collection(db, colName), where('ownerId', '==', user.uid), limit(30))).catch(
+            () => null
+          )
+        );
+      }
+      const snaps = await Promise.all(queries);
+      const map = new Map<string, T>();
+      for (const s of snaps) {
+        if (!s) continue;
+        for (const d of s.docs) {
+          map.set(d.id, ({ id: d.id, ...(d.data() as object) }) as T);
+        }
+      }
+      return Array.from(map.values());
+    }
+
+    Promise.all([
+      fetchCollectionSafe<LostFoundPost>('lostFoundPosts').catch(() => [] as LostFoundPost[]),
+      fetchCollectionSafe<BloodDonor>('bloodDonors').catch(() => [] as BloodDonor[]),
+      fetchCollectionSafe<BookExchangePost>('bookExchangePosts').catch(() => [] as BookExchangePost[]),
+    ]).then(([lf, bd, bk]) => {
+      if (!active) return;
+      setLostFoundPosts(lf);
+      setBloodDonors(bd);
+      setBookPosts(bk);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [activeTab, isAdmin, user?.uid]);
+
+  async function handleCreateLostFound(
+    data: Omit<LostFoundPost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>
+  ): Promise<boolean> {
+    if (!user) {
+      handleLogin();
+      return false;
+    }
+    try {
+      const nextStatus = isAdmin ? 'approved' : 'pending';
+      const payload = {
+        kind: data.kind,
+        title: data.title.slice(0, 160),
+        category: (data.category || '').slice(0, 80),
+        area: data.area.slice(0, 100),
+        description: (data.description || '').slice(0, 800),
+        eventDate: (data.eventDate || '').slice(0, 20),
+        contactName: data.contactName.slice(0, 100),
+        contactPhone: data.contactPhone.slice(0, 30),
+        isResolved: false,
+        status: nextStatus,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const ref = await addDoc(collection(db, 'lostFoundPosts'), payload);
+      setLostFoundPosts((prev) => [{ id: ref.id, ...payload, status: nextStatus }, ...prev]);
+      showToast(
+        isAdmin
+          ? 'হারানো-প্রাপ্তি পোস্ট প্রকাশিত হয়েছে।'
+          : 'পোস্ট জমা হয়েছে—এডমিন অনুমোদনের পর সবাই দেখতে পারবে।'
+      );
+      return true;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'lostFoundPosts');
+      return false;
+    }
+  }
+
+  async function handleUpdateLostFound(
+    id: string,
+    patch: Partial<Pick<LostFoundPost, 'status' | 'isResolved'>>
+  ) {
+    try {
+      await updateDoc(doc(db, 'lostFoundPosts', id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      setLostFoundPosts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+      showToast('পোস্ট আপডেট হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `lostFoundPosts/${id}`);
+    }
+  }
+
+  async function handleDeleteLostFound(id: string) {
+    try {
+      await deleteDoc(doc(db, 'lostFoundPosts', id));
+      setLostFoundPosts((prev) => prev.filter((p) => p.id !== id));
+      showToast('পোস্ট মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `lostFoundPosts/${id}`);
+    }
+  }
+
+  async function handleCreateBloodDonor(
+    data: Omit<BloodDonor, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>
+  ): Promise<boolean> {
+    if (!user) {
+      handleLogin();
+      return false;
+    }
+    try {
+      const nextStatus = isAdmin ? 'approved' : 'pending';
+      const payload = {
+        donorName: data.donorName.slice(0, 100),
+        bloodGroup: data.bloodGroup,
+        area: data.area.slice(0, 100),
+        phone: data.phone.slice(0, 30),
+        lastDonated: (data.lastDonated || '').slice(0, 60),
+        isAvailable: true,
+        note: (data.note || '').slice(0, 240),
+        status: nextStatus,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const ref = await addDoc(collection(db, 'bloodDonors'), payload);
+      setBloodDonors((prev) => [{ id: ref.id, ...payload, status: nextStatus }, ...prev]);
+      showToast(
+        isAdmin
+          ? 'ডোনার তালিকাভুক্ত হয়েছে।'
+          : 'আবেদন জমা হয়েছে—এডমিন অনুমোদনের পর ডিরেক্টরিতে যুক্ত হবে।'
+      );
+      return true;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'bloodDonors');
+      return false;
+    }
+  }
+
+  async function handleUpdateBloodDonor(
+    id: string,
+    patch: Partial<Pick<BloodDonor, 'status' | 'isAvailable'>>
+  ) {
+    try {
+      await updateDoc(doc(db, 'bloodDonors', id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      setBloodDonors((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+      showToast('ডোনার তথ্য আপডেট হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `bloodDonors/${id}`);
+    }
+  }
+
+  async function handleDeleteBloodDonor(id: string) {
+    try {
+      await deleteDoc(doc(db, 'bloodDonors', id));
+      setBloodDonors((prev) => prev.filter((d) => d.id !== id));
+      showToast('ডোনার তথ্য মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `bloodDonors/${id}`);
+    }
+  }
+
+  async function handleCreateBookPost(
+    data: Omit<BookExchangePost, 'id' | 'ownerId' | 'status' | 'createdAt' | 'updatedAt'>
+  ): Promise<boolean> {
+    if (!user) {
+      handleLogin();
+      return false;
+    }
+    try {
+      const nextStatus = isAdmin ? 'approved' : 'pending';
+      const payload = {
+        kind: data.kind,
+        title: data.title.slice(0, 180),
+        classLevel: data.classLevel.slice(0, 80),
+        subject: (data.subject || '').slice(0, 80),
+        condition: data.condition,
+        price: Math.max(0, Math.min(50000, Number(data.price) || 0)),
+        area: data.area.slice(0, 100),
+        description: (data.description || '').slice(0, 600),
+        contactName: data.contactName.slice(0, 100),
+        contactPhone: data.contactPhone.slice(0, 30),
+        isSold: false,
+        status: nextStatus,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const ref = await addDoc(collection(db, 'bookExchangePosts'), payload);
+      setBookPosts((prev) => [{ id: ref.id, ...payload, status: nextStatus }, ...prev]);
+      showToast(
+        isAdmin
+          ? 'বইয়ের পোস্ট প্রকাশিত হয়েছে।'
+          : 'বইয়ের পোস্ট জমা হয়েছে—এডমিন অনুমোদনের পর দৃশ্যমান হবে।'
+      );
+      return true;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'bookExchangePosts');
+      return false;
+    }
+  }
+
+  async function handleUpdateBookPost(
+    id: string,
+    patch: Partial<Pick<BookExchangePost, 'status' | 'isSold'>>
+  ) {
+    try {
+      await updateDoc(doc(db, 'bookExchangePosts', id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      setBookPosts((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+      showToast('বইয়ের তথ্য আপডেট হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `bookExchangePosts/${id}`);
+    }
+  }
+
+  async function handleDeleteBookPost(id: string) {
+    try {
+      await deleteDoc(doc(db, 'bookExchangePosts', id));
+      setBookPosts((prev) => prev.filter((b) => b.id !== id));
+      showToast('বইয়ের পোস্ট মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `bookExchangePosts/${id}`);
+    }
+  }
+
   async function handleSaveSiteSettings(nextSettings: SiteSettings) {
     if (!isAdmin) return;
     const rawMenu = nextSettings.menuLabels || {};
@@ -3761,6 +4017,7 @@ export default function App() {
       'news',
       'admission',
       'doctors',
+      'hub',
     ];
     for (const k of allowedTabs) {
       const val = typeof rawMenu[k] === 'string' ? rawMenu[k]!.trim().slice(0, 32) : '';
@@ -4978,6 +5235,16 @@ export default function App() {
       drawerIcon: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-200',
       drawerHover: 'hover:border-cyan-400',
     },
+    hub: {
+      desktopActive: 'bg-gradient-to-r from-teal-700 to-emerald-600 text-white shadow-sm shadow-emerald-700/30 font-bold reh-nav-active',
+      desktopIdle: 'text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60',
+      adminIdle: 'text-emerald-200/90 hover:bg-emerald-500/20 hover:text-emerald-100',
+      mobileActive: 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 font-bold ring-1 ring-emerald-500/30',
+      mobileDot: 'bg-emerald-600',
+      drawerActive: 'bg-emerald-50 dark:bg-emerald-950/45 border-emerald-500 ring-1 ring-emerald-500/40',
+      drawerIcon: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+      drawerHover: 'hover:border-emerald-400',
+    },
   };
 
   // Keep News inaccessible when permanently hidden by Super Admin
@@ -5007,6 +5274,7 @@ export default function App() {
     { id: 'notes', label: getMenuLabel(siteSettings, 'notes'), shortLabel: getMenuLabel(siteSettings, 'notes'), desc: 'লেকচার শীট ও সরাসরি PDF', icon: BookOpen },
     { id: 'generator', label: getMenuLabel(siteSettings, 'generator'), shortLabel: getMenuLabel(siteSettings, 'generator'), desc: 'শুধুমাত্র প্রো ইউজার (A4/A3)', icon: FileText },
     { id: 'doctors', label: getMenuLabel(siteSettings, 'doctors'), shortLabel: getMenuLabel(siteSettings, 'doctors'), desc: 'বিশেষজ্ঞ ডাক্তার, চেম্বার ও মোবাইল নং', icon: Stethoscope },
+    { id: 'hub', label: getMenuLabel(siteSettings, 'hub'), shortLabel: 'হাব', desc: 'ব্রেন বাইট, বাজেট, রুট, জরুরি সেবা ও কমিউনিটি', icon: Sparkles },
     { id: 'mess', label: getMenuLabel(siteSettings, 'mess'), shortLabel: getMenuLabel(siteSettings, 'mess'), desc: 'ছাত্র-ছাত্রী মেস, ভাড়া ও সুবিধা', icon: Home },
     { id: 'house', label: getMenuLabel(siteSettings, 'house'), shortLabel: getMenuLabel(siteSettings, 'house'), desc: 'ফ্ল্যাট, ব্যাচেলর ও সাবলেট টু-লেট', icon: Building },
     { id: 'food', label: getMenuLabel(siteSettings, 'food'), shortLabel: getMenuLabel(siteSettings, 'food'), desc: 'সেরা খাবার, লোকেশন ও মেনু দাম', icon: UtensilsCrossed },
@@ -5872,6 +6140,28 @@ export default function App() {
               onDeleteDoctor={handleDeleteDoctor}
               onAddReview={handleAddReview}
               onDeleteReview={handleDeleteReview}
+              onRequireLogin={handleLogin}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeTab === 'hub' && (
+            <SmartHubView
+              learningProgress={learningProgress}
+              user={user}
+              isAdmin={isAdmin}
+              lostFoundPosts={lostFoundPosts}
+              bloodDonors={bloodDonors}
+              bookPosts={bookPosts}
+              onCreateLostFound={handleCreateLostFound}
+              onUpdateLostFound={handleUpdateLostFound}
+              onDeleteLostFound={handleDeleteLostFound}
+              onCreateBloodDonor={handleCreateBloodDonor}
+              onUpdateBloodDonor={handleUpdateBloodDonor}
+              onDeleteBloodDonor={handleDeleteBloodDonor}
+              onCreateBookPost={handleCreateBookPost}
+              onUpdateBookPost={handleUpdateBookPost}
+              onDeleteBookPost={handleDeleteBookPost}
               onRequireLogin={handleLogin}
               onNotify={showToast}
             />

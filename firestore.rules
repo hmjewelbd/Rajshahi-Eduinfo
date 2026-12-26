@@ -1128,5 +1128,140 @@ service cloud.firestore {
       allow get, update, delete: if isAdmin() && isValidId(submissionId);
       allow list: if isAdmin();
     }
+
+    // Validation Blueprint: LostFoundPost (community lost & found board, approval-gated)
+    function isValidLostFoundPost(data) {
+      return data.keys().hasAll(['kind', 'title', 'area', 'contactName', 'contactPhone', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'kind', 'title', 'category', 'area', 'description', 'eventDate',
+          'contactName', 'contactPhone', 'isResolved', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['lost', 'found']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && isOptionalString(data, 'category', 80)
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
+        && isOptionalString(data, 'description', 800)
+        && isOptionalString(data, 'eventDate', 20)
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 100
+        && data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30
+        && isOptionalBool(data, 'isResolved')
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: BloodDonor (opt-in volunteer blood donors, approval-gated)
+    function isValidBloodDonor(data) {
+      return data.keys().hasAll(['donorName', 'bloodGroup', 'area', 'phone', 'isAvailable', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'donorName', 'bloodGroup', 'area', 'phone', 'lastDonated',
+          'isAvailable', 'note', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 100
+        && data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && isOptionalString(data, 'lastDonated', 60)
+        && data.isAvailable is bool
+        && isOptionalString(data, 'note', 240)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: BookExchangePost (community old books exchange, approval-gated)
+    function isValidBookExchangePost(data) {
+      return data.keys().hasAll(['kind', 'title', 'classLevel', 'condition', 'area', 'contactName', 'contactPhone', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'kind', 'title', 'classLevel', 'subject', 'condition', 'price', 'area',
+          'description', 'contactName', 'contactPhone', 'isSold', 'status', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['sell', 'free', 'exchange']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.classLevel is string && data.classLevel.size() >= 2 && data.classLevel.size() <= 80
+        && isOptionalString(data, 'subject', 80)
+        && data.condition in ['new_like', 'good', 'fair']
+        && isOptionalNumber(data, 'price', 0, 50000)
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 100
+        && isOptionalString(data, 'description', 600)
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 100
+        && data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30
+        && isOptionalBool(data, 'isSold')
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Smart Hub: Lost & Found Board (public read for approved, owner read own, admin read all)
+    match /lostFoundPosts/{postId} {
+      allow get: if isValidId(postId) && (
+        existing().status == 'approved' || isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' || isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidLostFoundPost(incoming())
+        && incoming().ownerId == request.auth.uid
+        && (isAdmin() || incoming().status == 'pending')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidLostFoundPost(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().status == existing().status));
+      allow delete: if isValidId(postId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
+
+    // Smart Hub: Opt-in Volunteer Blood Donor Directory
+    match /bloodDonors/{donorId} {
+      allow get: if isValidId(donorId) && (
+        existing().status == 'approved' || isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' || isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(donorId)
+        && isValidBloodDonor(incoming())
+        && incoming().ownerId == request.auth.uid
+        && (isAdmin() || incoming().status == 'pending')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(donorId)
+        && isValidBloodDonor(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().status == existing().status));
+      allow delete: if isValidId(donorId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
+
+    // Smart Hub: Old Books & Guide Exchange Board
+    match /bookExchangePosts/{postId} {
+      allow get: if isValidId(postId) && (
+        existing().status == 'approved' || isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'approved' || isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidBookExchangePost(incoming())
+        && incoming().ownerId == request.auth.uid
+        && (isAdmin() || incoming().status == 'pending')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidBookExchangePost(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().status == existing().status));
+      allow delete: if isValidId(postId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
   }
 }

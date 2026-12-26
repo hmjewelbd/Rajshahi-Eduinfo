@@ -14,6 +14,7 @@ import {
   Newspaper,
   Scale,
   School,
+  Sparkles,
   Star,
   Stethoscope,
   UserCheck,
@@ -263,6 +264,15 @@ export function SmartWidgetsGrid({
       icon: Stethoscope,
       tone: 'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/50',
       onClick: () => onNavigateTab('doctors'),
+    },
+    {
+      id: 'hub',
+      label: 'স্মার্ট হাব',
+      value: '১২টি টুল',
+      sub: 'বাজেট, রুট, জরুরি ও ফোকাস',
+      icon: Sparkles,
+      tone: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50',
+      onClick: () => onNavigateTab('hub'),
     },
     {
       id: 'compare',

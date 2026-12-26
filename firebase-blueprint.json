@@ -558,6 +558,69 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["examId", "studentName", "studentClass", "score", "totalMarks", "durationSec", "submittedAtMs", "releaseAt", "createdAt"]
+    },
+    "LostFoundPost": {
+      "title": "LostFoundPost",
+      "description": "Community lost and found board post (approval-gated, owner/admin manageable).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["lost", "found"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 800 },
+        "eventDate": { "type": "string", "maxLength": 20 },
+        "contactName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactPhone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "isResolved": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "area", "contactName", "contactPhone", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "BloodDonor": {
+      "title": "BloodDonor",
+      "description": "Opt-in volunteer blood donor directory entry (approval-gated, owner/admin manageable).",
+      "type": "object",
+      "properties": {
+        "donorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        "area": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "lastDonated": { "type": "string", "maxLength": 60 },
+        "isAvailable": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["donorName", "bloodGroup", "area", "phone", "isAvailable", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "BookExchangePost": {
+      "title": "BookExchangePost",
+      "description": "Community old books and guide sell/free/exchange listing (approval-gated).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["sell", "free", "exchange"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "classLevel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "condition": { "type": "string", "enum": ["new_like", "good", "fair"] },
+        "price": { "type": "number" },
+        "area": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 600 },
+        "contactName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactPhone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "isSold": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "classLevel", "condition", "area", "contactName", "contactPhone", "status", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -582,6 +645,9 @@
     "/supportChats/{chatId}/messages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Real-time messages inside a support chat thread." },
     "/newsletterSubscribers/{subscriberId}": { "schema": { "$ref": "#/entities/NewsletterSubscriber" }, "description": "Privacy-protected footer newsletter email subscriptions." },
     "/learningProgress/{userId}": { "schema": { "$ref": "#/entities/LearningProgress" }, "description": "Private per-user Daily Quiz results, streaks, and saved questions." },
-    "/promotions/{promoId}": { "schema": { "$ref": "#/entities/Promotion" }, "description": "Publicly readable Super Admin promotions and paid sponsored ad placements." }
+    "/promotions/{promoId}": { "schema": { "$ref": "#/entities/Promotion" }, "description": "Publicly readable Super Admin promotions and paid sponsored ad placements." },
+    "/lostFoundPosts/{postId}": { "schema": { "$ref": "#/entities/LostFoundPost" }, "description": "Approval-gated community Lost & Found board." },
+    "/bloodDonors/{donorId}": { "schema": { "$ref": "#/entities/BloodDonor" }, "description": "Opt-in volunteer blood donor directory (approval-gated)." },
+    "/bookExchangePosts/{postId}": { "schema": { "$ref": "#/entities/BookExchangePost" }, "description": "Approval-gated old books and guides exchange board." }
   }
 }
