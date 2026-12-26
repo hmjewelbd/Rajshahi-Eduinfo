@@ -27,6 +27,20 @@ import {
   verifySessionToken,
   verifyTotpCode,
 } from './server/securityCore.ts';
+import {
+  getAdminAutoOverview,
+  getAutoExamAdminSubmissions,
+  getAutoExamPublicResults,
+  getPublicAutoSchedule,
+  overrideAutoExamForDate,
+  prepareAutoExamForDate,
+  publishAutoExamResultNow,
+  startAutoExamScheduler,
+  submitAutoExam,
+  updateAutoExamSettings,
+  type AutoExamQuestion,
+  type OnlineQuestionGeneratorFn,
+} from './server/autoExamScheduler.ts';
 
 dotenv.config();
 
@@ -3121,6 +3135,288 @@ app.post('/api/exam/generate-questions', questionGenMinuteLimiter, verifyCsrfOri
   }
 });
 
+// --- Daily 10:00 PM Automatic Live Exam Endpoints ---
+const generateAutoExamQuestionsOnline: OnlineQuestionGeneratorFn = async ({
+  classLevel,
+  subjects,
+  difficulty,
+  count,
+  avoidQuestions,
+}) => {
+  if (!process.env.GEMINI_API_KEY) {
+    return { grounded: false, questions: [] };
+  }
+
+  const diffDesc =
+    difficulty === 'hard'
+      ? 'কঠিন (Hard — বিশ্লেষণধর্মী, উচ্চতর দক্ষতা ও ভর্তি/বোর্ড স্ট্যান্ডার্ড)'
+      : 'মাঝারি কঠিন (Medium-Hard — বোর্ড ও প্রতিযোগিতামূলক পরীক্ষার মানসম্মত বিশ্লেষণী প্রশ্ন)';
+
+  const avoidBlock =
+    avoidQuestions.length > 0
+      ? `\n\nগত ৭ দিনে ব্যবহৃত এই প্রশ্নগুলোর একটিও যেন কোনোভাবেই পুনরাবৃত্তি না হয় (অর্থ বা কাঠামো মিললেও বাদ দিন):\n- ${avoidQuestions
+          .slice(0, 45)
+          .join('\n- ')}`
+      : '';
+
+  const promptText = `বাংলাদেশের NCTB পাঠ্যক্রম ও জাতীয় মান অনুযায়ী "${classLevel}" শ্রেণির জন্য একটি মিশ্র বিষয়ের 'দৈনিক অনলাইন মেধা যাচাই পরীক্ষা'-র ঠিক ${count}টি সম্পূর্ণ মৌলিক ও নির্ভুল বহুনির্বাচনি প্রশ্ন (MCQ) সংগ্রহ ও তৈরি করুন।
+
+অন্তর্ভুক্ত বিষয়সমূহ (সব বিষয় থেকে সুষমভাবে মিশ্র প্রশ্ন রাখুন):
+${subjects.join(', ')}
+
+কঠোর নিয়মাবলি:
+1. মোট প্রশ্ন সংখ্যা অবশ্যই ${count}টি (সব বিষয় মিলিয়ে সুষম বণ্টন)।
+2. কঠিনতার মান: ${diffDesc}।
+3. প্রশ্ন, ৪টি বিকল্প ও সংক্ষিপ্ত ব্যাখ্যা শুদ্ধ ও প্রাঞ্জল বাংলায় লিখুন (ইংরেজি বিষয়ের প্রশ্ন ইংরেজিতে এবং গণিত/বিজ্ঞানের ক্ষেত্রে পরিষ্কার ইউনিকোড চিহ্ন x², √, θ, H₂O ব্যবহার করুন)।
+4. options অ্যারেতে ঠিক ৪টি স্পষ্ট ও পরস্পর ভিন্ন বিকল্প দিন (সামনে ক/খ/গ/ঘ লিখবেন না)।
+5. correctIndex হবে 0, 1, 2 বা 3।
+6. explanation-এ ১–২ লাইনে সংক্ষিপ্ত সঠিক ব্যাখ্যা দিন।${avoidBlock}`;
+
+  const parseAutoRaw = (rawText: string, seed: number): AutoExamQuestion[] => {
+    let rawJson = (rawText || '').trim();
+    if (rawJson.startsWith('```')) {
+      rawJson = rawJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    }
+    const parsed = JSON.parse(rawJson || '{"questions":[]}') as {
+      questions?: Array<Record<string, unknown>>;
+    };
+    return (Array.isArray(parsed.questions) ? parsed.questions : [])
+      .map((q, idx) => {
+        const optsRaw = Array.isArray(q.options) ? q.options : [];
+        const opts = optsRaw
+          .map((o) => cleanText(o, '', 220).replace(/^[কখগঘABCDabcd][.)]\s*/, ''))
+          .filter(Boolean)
+          .slice(0, 4);
+        while (opts.length < 4) opts.push(`বিকল্প ${opts.length + 1}`);
+        const rawIdx = Number(q.correctIndex);
+        const correctIndex = (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx <= 3 ? rawIdx : 0) as
+          | 0
+          | 1
+          | 2
+          | 3;
+        return {
+          id: `auto-ai-${seed}-${idx + 1}`,
+          question: cleanText(q.question, '', 500),
+          options: [opts[0], opts[1], opts[2], opts[3]] as [string, string, string, string],
+          correctIndex,
+          explanation: cleanText(q.explanation, 'পাঠ্যবইয়ের সংশ্লিষ্ট অধ্যায় দেখুন।', 450),
+        };
+      })
+      .filter((q) => q.question.length >= 6);
+  };
+
+  let grounded = false;
+  let interaction;
+  try {
+    interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: promptText,
+      system_instruction:
+        'আপনি বাংলাদেশের একজন অভিজ্ঞ বোর্ড ও বিশ্ববিদ্যালয় ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। অনলাইন ও NCTB পাঠ্যক্রম অনুসরণ করে সম্পূর্ণ মৌলিক, নির্ভুল ও কঠিন/মাঝারি কঠিন মানের মিশ্র বিষয়ের MCQ JSON আকারে প্রদান করুন।',
+      tools: [{ type: 'google_search' }],
+      generation_config: { thinking_level: 'low' },
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: LIVE_EXAM_MCQ_SCHEMA,
+      },
+    });
+    grounded = true;
+  } catch {
+    interaction = await ai.interactions.create({
+      model: 'gemini-3.5-flash-lite',
+      input: promptText,
+      system_instruction:
+        'আপনি বাংলাদেশের একজন অভিজ্ঞ বোর্ড ও বিশ্ববিদ্যালয় ভর্তি পরীক্ষার প্রশ্নপ্রণেতা। মৌলিক, নির্ভুল ও কঠিন/মাঝারি কঠিন মানের মিশ্র বিষয়ের MCQ JSON আকারে প্রদান করুন।',
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: LIVE_EXAM_MCQ_SCHEMA,
+      },
+    });
+  }
+
+  return {
+    grounded,
+    questions: parseAutoRaw(interaction.output_text || '', Date.now()),
+  };
+};
+
+// Public schedule endpoint (never leaks answers before resultAtMs or questions before startAtMs)
+app.get('/api/exam/auto-schedule', (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      ...getPublicAutoSchedule(Date.now()),
+    });
+  } catch (err) {
+    console.error('auto-schedule error:', err);
+    return res.status(500).json({ ok: false, error: 'অটো পরীক্ষার তথ্য লোড করা যায়নি।' });
+  }
+});
+
+// Simple per-IP throttle for auto exam submissions
+const autoSubmitBuckets = new Map<string, { count: number; resetAt: number }>();
+app.post('/api/exam/auto-submit', verifyCsrfOrigin, (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const bucket = autoSubmitBuckets.get(ip);
+  if (bucket && now < bucket.resetAt && bucket.count >= 25) {
+    return res.status(429).json({ ok: false, error: 'অতিরিক্ত অনুরোধ। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন।' });
+  }
+  if (!bucket || now >= bucket.resetAt) {
+    autoSubmitBuckets.set(ip, { count: 1, resetAt: now + 10 * 60_000 });
+  } else {
+    bucket.count += 1;
+  }
+
+  const body = (req.body || {}) as {
+    examId?: unknown;
+    studentName?: unknown;
+    mobile?: unknown;
+    studentClass?: unknown;
+    answers?: unknown;
+    durationSec?: unknown;
+  };
+  const result = submitAutoExam({
+    examId: String(body.examId || ''),
+    studentName: String(body.studentName || ''),
+    mobile: String(body.mobile || ''),
+    studentClass: String(body.studentClass || ''),
+    answers: Array.isArray(body.answers) ? body.answers.map((n) => Number(n)) : [],
+    durationSec: Number(body.durationSec) || 1,
+  });
+
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ ok: false, error: result.error });
+  }
+  return res.json({ ok: true, submission: result.submission });
+});
+
+// Public auto-released ranked merit list (non-PII, automatically unlocked at resultAtMs)
+app.get('/api/exam/auto-results', (req, res) => {
+  const examId = cleanText(req.query.examId, '', 80);
+  if (!examId) {
+    return res.status(400).json({ ok: false, error: 'examId প্রয়োজন।' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  const data = getAutoExamPublicResults(examId, Date.now());
+  if (!data.ok) {
+    return res.status(data.status || 404).json({ ok: false, error: data.error });
+  }
+  return res.json(data);
+});
+
+// Super Admin: full overview including questions, answers & 30-min pre-exam notice status
+app.get('/api/exam/auto-admin', async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন এই তথ্য দেখতে পারবেন।' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: true, ...getAdminAutoOverview(Date.now()) });
+});
+
+// Super Admin: update global auto-exam settings (ON/OFF, times, duration, difficulty)
+app.post('/api/exam/auto-admin/settings', verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন সেটিংস পরিবর্তন করতে পারবেন।' });
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  const overview = updateAutoExamSettings({
+    enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+    startTime: typeof body.startTime === 'string' ? body.startTime : undefined,
+    endTime: typeof body.endTime === 'string' ? body.endTime : undefined,
+    resultTime: typeof body.resultTime === 'string' ? body.resultTime : undefined,
+    durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
+    questionCount: typeof body.questionCount === 'number' ? body.questionCount : undefined,
+    noticeMinutesBefore: typeof body.noticeMinutesBefore === 'number' ? body.noticeMinutesBefore : undefined,
+    defaultDifficulty:
+      body.defaultDifficulty === 'hard' || body.defaultDifficulty === 'medium_hard'
+        ? body.defaultDifficulty
+        : undefined,
+  });
+  return res.json({ ok: true, ...overview });
+});
+
+// Super Admin: edit or cancel/restore a specific date's auto exam
+app.post('/api/exam/auto-admin/override', verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন অটো পরীক্ষা পরিবর্তন বা বাতিল করতে পারবেন।' });
+  }
+  const body = (req.body || {}) as Record<string, unknown>;
+  const overview = overrideAutoExamForDate({
+    dateKey: typeof body.dateKey === 'string' ? body.dateKey : '',
+    adminEmail: admin.email || 'admin',
+    isCancelled: typeof body.isCancelled === 'boolean' ? body.isCancelled : undefined,
+    title: typeof body.title === 'string' ? body.title : undefined,
+    classLevel: typeof body.classLevel === 'string' ? body.classLevel : undefined,
+    subject: typeof body.subject === 'string' ? body.subject : undefined,
+    topic: typeof body.topic === 'string' ? body.topic : undefined,
+    startTime: typeof body.startTime === 'string' ? body.startTime : undefined,
+    endTime: typeof body.endTime === 'string' ? body.endTime : undefined,
+    resultTime: typeof body.resultTime === 'string' ? body.resultTime : undefined,
+    durationSec: typeof body.durationSec === 'number' ? body.durationSec : undefined,
+    difficulty: body.difficulty === 'hard' || body.difficulty === 'medium' ? body.difficulty : undefined,
+    questions: Array.isArray(body.questions) ? (body.questions as AutoExamQuestion[]) : undefined,
+  });
+  return res.json({ ok: true, ...overview });
+});
+
+// Super Admin: regenerate fresh questions (strictly avoiding last 7 days' questions)
+app.post('/api/exam/auto-admin/regenerate', questionGenMinuteLimiter, verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন প্রশ্ন পুনর্গঠন করতে পারবেন।' });
+  }
+  const body = (req.body || {}) as { dateKey?: unknown };
+  const dateKey =
+    typeof body.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dateKey)
+      ? body.dateKey
+      : getPublicAutoSchedule().todayDateKey;
+  await prepareAutoExamForDate(dateKey, { forceRegenerate: true });
+  return res.json({ ok: true, ...getAdminAutoOverview(Date.now()) });
+});
+
+// Super Admin: publish auto exam results immediately
+app.post('/api/exam/auto-admin/publish-now', verifyCsrfOrigin, async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন ফলাফল প্রকাশ করতে পারবেন।' });
+  }
+  const body = (req.body || {}) as { dateKey?: unknown };
+  const dateKey =
+    typeof body.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dateKey)
+      ? body.dateKey
+      : getPublicAutoSchedule().todayDateKey;
+  const overview = publishAutoExamResultNow(dateKey, admin.email || 'admin');
+  if (!overview) {
+    return res.status(404).json({ ok: false, error: 'নির্ধারিত তারিখের পরীক্ষা পাওয়া যায়নি।' });
+  }
+  return res.json({ ok: true, ...overview });
+});
+
+// Super Admin: view full submissions including mobile numbers
+app.get('/api/exam/auto-admin/submissions', async (req, res) => {
+  const admin = await requireSuperAdminCaller(req);
+  if (!admin) {
+    return res.status(403).json({ ok: false, error: 'শুধুমাত্র সুপার এডমিন অংশগ্রহণকারীদের তালিকা দেখতে পারবেন।' });
+  }
+  const examId = cleanText(req.query.examId, '', 80);
+  if (!examId) {
+    return res.status(400).json({ ok: false, error: 'examId প্রয়োজন।' });
+  }
+  return res.json({
+    ok: true,
+    submissions: getAutoExamAdminSubmissions(examId),
+  });
+});
+
 // Public safe security status summary (never leaks secrets or env values)
 app.get('/api/security/status', (_req, res) => {
   const sessionSecretConfigured = Boolean(process.env.SESSION_SECRET?.trim());
@@ -3452,6 +3748,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://localhost:${PORT}`);
+    startAutoExamScheduler(generateAutoExamQuestionsOnline);
   });
 }
 

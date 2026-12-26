@@ -1,6 +1,8 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalBackButton } from './components/ModalBackButton';
 import {
+  Ban,
+  Bell,
   BookOpen,
   Building,
   Building2,
@@ -19,6 +21,7 @@ import {
   Moon,
   Newspaper,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Star,
@@ -89,6 +92,9 @@ import {
   toBengaliDigits,
   type AdmissionOverrideDoc,
   type AppTab,
+  type AutoExamAdminOverview,
+  type AutoExamPublicPayload,
+  type AutoExamSettings,
   type BloodDonor,
   type BookExchangePost,
   type DoctorEditRequest,
@@ -788,6 +794,11 @@ export default function App() {
   const [bookPosts, setBookPosts] = useState<BookExchangePost[]>([]);
   const [doctorEditRequests, setDoctorEditRequests] = useState<DoctorEditRequest[]>([]);
   const [liveExamConfig, setLiveExamConfig] = useState<LiveExamConfig | null>(null);
+  const [autoExamSchedule, setAutoExamSchedule] = useState<AutoExamPublicPayload | null>(null);
+  const [autoExamAdminOverview, setAutoExamAdminOverview] = useState<AutoExamAdminOverview | null>(null);
+  const [autoNoticeBusy, setAutoNoticeBusy] = useState(false);
+  const [autoNoticeClockMs, setAutoNoticeClockMs] = useState<number>(() => Date.now());
+  const notifiedAutoDatesRef = useRef<Set<string>>(new Set());
   const [promotions, setPromotions] = useState<PromotionItem[]>([]);
   const [dismissedPromoIds, setDismissedPromoIds] = useState<Set<string>>(() =>
     loadDismissedPromoIds()
@@ -3054,6 +3065,183 @@ export default function App() {
         .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec || a.submittedAtMs - b.submittedAtMs);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'liveExamSubmissions');
+      return [];
+    }
+  }
+
+  // --- Daily 10:00 PM Auto-Exam API Sync & Super Admin Controls ---
+  const fetchAutoExamSchedule = useCallback(async () => {
+    try {
+      const res = await fetch('/api/exam/auto-schedule', { cache: 'no-store' });
+      const data = (await res.json().catch(() => null)) as (AutoExamPublicPayload & { ok?: boolean }) | null;
+      if (res.ok && data?.ok) {
+        setAutoExamSchedule(data);
+      }
+    } catch {
+      // silent retry on next poll
+    }
+  }, []);
+
+  const fetchAutoExamAdmin = useCallback(async () => {
+    if (!isAdmin || !user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/exam/auto-admin', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as (AutoExamAdminOverview & { ok?: boolean }) | null;
+      if (res.ok && data?.ok) {
+        setAutoExamAdminOverview(data);
+        // Optional opt-in browser notification during 30-min pre-exam window (only if user already granted permission)
+        if (
+          data.isPreExamNoticeWindow &&
+          data.todayExam &&
+          !data.todayExam.isCancelled &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted' &&
+          !notifiedAutoDatesRef.current.has(data.todayDateKey)
+        ) {
+          notifiedAutoDatesRef.current.add(data.todayDateKey);
+          try {
+            new Notification('দৈনিক অনলাইন মেধা যাচাই — ৩০ মিনিট পর শুরু!', {
+              body: `শ্রেণি: ${data.todayExam.classLevel} · সময়: রাত ১০:০০। চাইলে এখনই পরিবর্তন বা বাতিল করুন।`,
+            });
+          } catch {
+            // ignore notification errors in restricted iframes
+          }
+        }
+      }
+    } catch {
+      // silent retry on next poll
+    }
+  }, [isAdmin, user]);
+
+  useEffect(() => {
+    void fetchAutoExamSchedule();
+    const timer = window.setInterval(() => {
+      void fetchAutoExamSchedule();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [fetchAutoExamSchedule]);
+
+  useEffect(() => {
+    if (!isAdmin || !user) {
+      setAutoExamAdminOverview(null);
+      return;
+    }
+    void fetchAutoExamAdmin();
+    const timer = window.setInterval(() => {
+      void fetchAutoExamAdmin();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [isAdmin, user, fetchAutoExamAdmin]);
+
+  // Live 1-second ticker only when Super Admin 30-min pre-exam notice banner is active
+  useEffect(() => {
+    if (!isAdmin || !autoExamAdminOverview?.isPreExamNoticeWindow) return;
+    setAutoNoticeClockMs(Date.now());
+    const id = window.setInterval(() => setAutoNoticeClockMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [isAdmin, autoExamAdminOverview?.isPreExamNoticeWindow]);
+
+  async function handleUpdateAutoSettings(patch: Partial<AutoExamSettings>) {
+    if (!isAdmin || !user) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/exam/auto-admin/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(patch),
+    });
+    const data = (await res.json().catch(() => null)) as (AutoExamAdminOverview & { ok?: boolean; error?: string }) | null;
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'অটো পরীক্ষার সেটিংস সংরক্ষণ করা যায়নি।');
+    }
+    setAutoExamAdminOverview(data);
+    void fetchAutoExamSchedule();
+    showToast('অটো পরীক্ষার সেটিংস আপডেট হয়েছে!');
+  }
+
+  async function handleOverrideAutoExam(payload: {
+    dateKey: string;
+    isCancelled?: boolean;
+    title?: string;
+    classLevel?: string;
+    subject?: string;
+    topic?: string;
+    startTime?: string;
+    endTime?: string;
+    resultTime?: string;
+    durationSec?: number;
+    difficulty?: 'hard' | 'medium';
+    questions?: LiveExamQuestion[];
+  }) {
+    if (!isAdmin || !user) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/exam/auto-admin/override', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => null)) as (AutoExamAdminOverview & { ok?: boolean; error?: string }) | null;
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'অটো পরীক্ষা পরিবর্তন করা যায়নি।');
+    }
+    setAutoExamAdminOverview(data);
+    void fetchAutoExamSchedule();
+    if (typeof payload.isCancelled === 'boolean') {
+      showToast(payload.isCancelled ? 'আজকের অটো পরীক্ষা বাতিল করা হয়েছে।' : 'আজকের অটো পরীক্ষা পুনরায় চালু হয়েছে।');
+    } else {
+      showToast('অটো পরীক্ষার তথ্য আপডেট হয়েছে!');
+    }
+  }
+
+  async function handleRegenerateAutoExam(dateKey: string) {
+    if (!isAdmin || !user) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/exam/auto-admin/regenerate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ dateKey }),
+    });
+    const data = (await res.json().catch(() => null)) as (AutoExamAdminOverview & { ok?: boolean; error?: string }) | null;
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'নতুন প্রশ্ন তৈরি করা যায়নি।');
+    }
+    setAutoExamAdminOverview(data);
+    void fetchAutoExamSchedule();
+    showToast('নতুন মিশ্র প্রশ্নপত্র (৭ দিনের পুরোনো প্রশ্ন বাদে) তৈরি হয়েছে!');
+  }
+
+  async function handlePublishAutoExamNow(dateKey: string) {
+    if (!isAdmin || !user) return;
+    const token = await user.getIdToken();
+    const res = await fetch('/api/exam/auto-admin/publish-now', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ dateKey }),
+    });
+    const data = (await res.json().catch(() => null)) as (AutoExamAdminOverview & { ok?: boolean; error?: string }) | null;
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || 'ফলাফল প্রকাশ করা যায়নি।');
+    }
+    setAutoExamAdminOverview(data);
+    void fetchAutoExamSchedule();
+    showToast('অটো পরীক্ষার ফলাফল সবার জন্য উন্মুক্ত করা হয়েছে!');
+  }
+
+  async function handleFetchAutoSubmissions(examId: string): Promise<LiveExamSubmission[]> {
+    if (!isAdmin || !user) return [];
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/exam/auto-admin/submissions?examId=${encodeURIComponent(examId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; submissions?: LiveExamSubmission[] } | null;
+      return res.ok && data?.ok && Array.isArray(data.submissions) ? data.submissions : [];
+    } catch {
       return [];
     }
   }
@@ -5622,6 +5810,92 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-5 md:pt-8 space-y-6">
+        {isAdmin &&
+          autoExamAdminOverview?.isPreExamNoticeWindow &&
+          autoExamAdminOverview.todayExam &&
+          !autoExamAdminOverview.todayExam.isCancelled &&
+          (() => {
+            const ex = autoExamAdminOverview.todayExam;
+            const remSec = Math.max(0, Math.floor((ex.startAtMs - autoNoticeClockMs) / 1000));
+            const mm = Math.floor(remSec / 60);
+            const ss = remSec % 60;
+            return (
+              <div className="rounded-2xl border border-amber-300/80 dark:border-amber-700/60 bg-gradient-to-r from-amber-50 via-orange-50/80 to-teal-50/70 dark:from-amber-950/50 dark:via-[#1D1B14] dark:to-teal-950/40 px-4 py-3.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                        সুপার এডমিন প্রাক-পরীক্ষা নোটিশ
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-teal-800 dark:text-teal-300">
+                        শুরু হতে বাকি {toBengaliDigits(mm)} মি. {toBengaliDigits(String(ss).padStart(2, '0'))} সে.
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {ex.title} · {ex.classLevel}
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                      {ex.subject} · মান: {ex.difficultyLabel || 'মাঝারি কঠিন'} · প্রশ্ন: {toBengaliDigits(ex.questions.length || ex.totalMarks)}টি
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDailyQuizInitialTab('exam_admin');
+                      setShowDailyQuizModal(true);
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    এডিট / পরিবর্তন
+                  </button>
+                  <button
+                    type="button"
+                    disabled={autoNoticeBusy}
+                    onClick={async () => {
+                      setAutoNoticeBusy(true);
+                      try {
+                        await handleRegenerateAutoExam(autoExamAdminOverview.todayDateKey);
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'প্রশ্ন বদলানো যায়নি।');
+                      } finally {
+                        setAutoNoticeBusy(false);
+                      }
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#13201E] text-xs font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${autoNoticeBusy ? 'animate-spin' : ''}`} />
+                    প্রশ্ন বদলান
+                  </button>
+                  <button
+                    type="button"
+                    disabled={autoNoticeBusy}
+                    onClick={async () => {
+                      setAutoNoticeBusy(true);
+                      try {
+                        await handleOverrideAutoExam({
+                          dateKey: autoExamAdminOverview.todayDateKey,
+                          isCancelled: true,
+                        });
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'বাতিল করা যায়নি।');
+                      } finally {
+                        setAutoNoticeBusy(false);
+                      }
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-xs font-bold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    বাতিল করুন
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         {activeTab === 'directory' && (
           <div className="space-y-6">
             {/* Hero Feature Banner */}
@@ -6609,6 +6883,17 @@ export default function App() {
             isAdmin={isAdmin}
             liveExam={liveExamConfig}
             allExams={allExams}
+            autoExamSchedule={autoExamSchedule}
+            autoExamAdminOverview={autoExamAdminOverview}
+            onUpdateAutoSettings={handleUpdateAutoSettings}
+            onOverrideAutoExam={handleOverrideAutoExam}
+            onRegenerateAutoExam={handleRegenerateAutoExam}
+            onPublishAutoExamNow={handlePublishAutoExamNow}
+            onFetchAutoSubmissions={handleFetchAutoSubmissions}
+            onRefreshAutoExam={() => {
+              void fetchAutoExamSchedule();
+              if (isAdmin) void fetchAutoExamAdmin();
+            }}
             onSaveLiveExam={handleSaveLiveExam}
             onGenerateExamQuestions={handleGenerateExamQuestions}
             onPublishResultsNow={handlePublishResultsNow}

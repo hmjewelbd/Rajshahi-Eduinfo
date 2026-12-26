@@ -15,6 +15,8 @@ import {
 } from 'firebase/firestore';
 import {
   Award,
+  Ban,
+  Bell,
   Bookmark,
   BookmarkCheck,
   CalendarClock,
@@ -37,6 +39,7 @@ import {
   Lock,
   Phone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings,
@@ -69,6 +72,9 @@ import {
   EXAM_MEDIUM_LABELS,
   normalizeExamTitle,
   toBengaliDigits,
+  type AutoExamAdminOverview,
+  type AutoExamPublicPayload,
+  type AutoExamSettings,
   type ExamDifficulty,
   type ExamMedium,
   type LiveExamConfig,
@@ -91,6 +97,27 @@ interface DailyQuizModalProps {
   isAdmin?: boolean;
   liveExam?: LiveExamConfig | null;
   allExams?: LiveExamConfig[];
+  autoExamSchedule?: AutoExamPublicPayload | null;
+  autoExamAdminOverview?: AutoExamAdminOverview | null;
+  onUpdateAutoSettings?: (patch: Partial<AutoExamSettings>) => Promise<void>;
+  onOverrideAutoExam?: (payload: {
+    dateKey: string;
+    isCancelled?: boolean;
+    title?: string;
+    classLevel?: string;
+    subject?: string;
+    topic?: string;
+    startTime?: string;
+    endTime?: string;
+    resultTime?: string;
+    durationSec?: number;
+    difficulty?: 'hard' | 'medium';
+    questions?: LiveExamQuestion[];
+  }) => Promise<void>;
+  onRegenerateAutoExam?: (dateKey: string) => Promise<void>;
+  onPublishAutoExamNow?: (dateKey: string) => Promise<void>;
+  onFetchAutoSubmissions?: (examId: string) => Promise<LiveExamSubmission[]>;
+  onRefreshAutoExam?: () => void;
   onSaveLiveExam?: (config: LiveExamConfig) => Promise<LiveExamConfig | void>;
   onGenerateExamQuestions?: (input: {
     classLevel: string;
@@ -348,6 +375,14 @@ export function DailyQuizModal({
   isAdmin = false,
   liveExam,
   allExams = [],
+  autoExamSchedule = null,
+  autoExamAdminOverview = null,
+  onUpdateAutoSettings,
+  onOverrideAutoExam,
+  onRegenerateAutoExam,
+  onPublishAutoExamNow,
+  onFetchAutoSubmissions,
+  onRefreshAutoExam,
   onSaveLiveExam,
   onGenerateExamQuestions,
   onPublishResultsNow,
@@ -390,12 +425,36 @@ export function DailyQuizModal({
   const [expandedSavedId, setExpandedSavedId] = useState<string | null>(null);
 
   // -------------------- 2. LIVE ONLINE CLASS EXAM STATE --------------------
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoNotifState, setAutoNotifState] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+
   const archiveExams = useMemo(() => {
     const seen = new Set<string>();
     const combined: LiveExamConfig[] = [];
-    for (const ex of [...(allExams || []), ...(liveExam ? [liveExam] : [])]) {
+    const autoList: LiveExamConfig[] = [];
+    if (isAdmin && autoExamAdminOverview) {
+      if (autoExamAdminOverview.todayExam) autoList.push(autoExamAdminOverview.todayExam);
+      if (autoExamAdminOverview.tomorrowExam) autoList.push(autoExamAdminOverview.tomorrowExam);
+    } else if (autoExamSchedule?.currentAutoExam) {
+      autoList.push(autoExamSchedule.currentAutoExam);
+    }
+    if (autoExamSchedule?.completedAutoExams?.length) {
+      autoList.push(...autoExamSchedule.completedAutoExams);
+    }
+
+    for (const ex of [...(allExams || []), ...(liveExam ? [liveExam] : []), ...autoList]) {
       if (!ex?.id || seen.has(ex.id)) continue;
       if (!isAdmin && ex.isHidden) continue;
+      if (!isAdmin && ex.isAutoScheduled && ex.isCancelled) continue;
       seen.add(ex.id);
       combined.push({ ...ex, title: normalizeExamTitle(ex.title) });
     }
@@ -404,7 +463,7 @@ export function DailyQuizModal({
         String(b.examDate || '').localeCompare(String(a.examDate || '')) ||
         (b.startAtMs || 0) - (a.startAtMs || 0)
     );
-  }, [allExams, liveExam, isAdmin]);
+  }, [allExams, liveExam, autoExamSchedule, autoExamAdminOverview, isAdmin]);
 
   const archiveExamsByClass = useMemo(() => {
     const map = new Map<string, LiveExamConfig[]>();
@@ -433,17 +492,66 @@ export function DailyQuizModal({
     });
   }, [archiveExams]);
 
+  // Roll over automatically to the NEXT upcoming exam the exact moment an exam's result release finishes!
   const activeExam: LiveExamConfig = useMemo(() => {
-    const visible = archiveExams.filter((e) => !e.isHidden);
+    const visible = archiveExams.filter((e) => !e.isHidden && !e.isCancelled);
+    const enabled = visible.filter((e) => e.isEnabled);
+
+    const liveNow = enabled
+      .filter((e) => nowMs >= e.startAtMs && nowMs <= e.endAtMs)
+      .sort((a, b) => a.endAtMs - b.endAtMs)[0];
+
+    const awaitingResult = enabled
+      .filter((e) => !e.resultPublished && nowMs > e.endAtMs && nowMs < e.resultAtMs)
+      .sort((a, b) => a.resultAtMs - b.resultAtMs)[0];
+
+    const nextUpcoming = enabled
+      .filter((e) => nowMs < e.startAtMs)
+      .sort((a, b) => a.startAtMs - b.startAtMs)[0];
+
     const picked =
-      visible.find((e) => e.isEnabled) ||
+      liveNow ||
+      awaitingResult ||
+      nextUpcoming ||
       visible[0] ||
       liveExam ||
       buildDefaultLiveExamConfig();
     return { ...picked, title: normalizeExamTitle(picked.title) };
-  }, [archiveExams, liveExam]);
+  }, [archiveExams, liveExam, nowMs]);
 
   const examCycleKey = useMemo(() => normalizeExamCycleKey(activeExam), [activeExam]);
+
+  const [lastAutoSyncAt, setLastAutoSyncAt] = useState(0);
+  useEffect(() => {
+    if (!onRefreshAutoExam) return;
+    if (nowMs - lastAutoSyncAt < 8_000) return;
+    const autoCurrent = autoExamSchedule?.currentAutoExam;
+    const needsLiveQuestions =
+      activeExam.isAutoScheduled &&
+      activeExam.isEnabled &&
+      !activeExam.isCancelled &&
+      nowMs >= activeExam.startAtMs &&
+      nowMs <= activeExam.endAtMs &&
+      activeExam.questions.length === 0;
+    const crossedResultRelease =
+      Boolean(autoCurrent) &&
+      nowMs >= (autoCurrent?.resultAtMs || Infinity);
+    if (needsLiveQuestions || crossedResultRelease) {
+      setLastAutoSyncAt(nowMs);
+      onRefreshAutoExam();
+    }
+  }, [
+    activeExam.endAtMs,
+    activeExam.isAutoScheduled,
+    activeExam.isCancelled,
+    activeExam.isEnabled,
+    activeExam.questions.length,
+    activeExam.startAtMs,
+    autoExamSchedule?.currentAutoExam,
+    lastAutoSyncAt,
+    nowMs,
+    onRefreshAutoExam,
+  ]);
 
   const [selectedResultExamId, setSelectedResultExamId] = useState<string>(() => activeExam.id);
   useEffect(() => {
@@ -460,12 +568,6 @@ export function DailyQuizModal({
     return archiveExams.find((e) => e.id === selectedResultExamId) || activeExam;
   }, [archiveExams, selectedResultExamId, activeExam]);
   const targetExamCycleKey = useMemo(() => normalizeExamCycleKey(targetExam), [targetExam]);
-
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const [studentName, setStudentName] = useState<string>(() => {
     const prefill = readStudentPrefill(ownerKey);
@@ -520,6 +622,7 @@ export function DailyQuizModal({
 
   // -------------------- 3. PUBLIC RESULTS STATE (REAL-TIME WITHOUT LOGIN) --------------------
   const [publicResults, setPublicResults] = useState<LiveExamPublicResult[]>([]);
+  const [autoResultAnswerKey, setAutoResultAnswerKey] = useState<LiveExamQuestion[]>([]);
   const [loadingResults, setLoadingResults] = useState(false);
   const [resultsError, setResultsError] = useState('');
   const [showAnswerKeyInResults, setShowAnswerKeyInResults] = useState(false);
@@ -547,11 +650,31 @@ export function DailyQuizModal({
   const loadPublicResults = useCallback(async () => {
     if (!isTargetResultReleased) {
       setPublicResults([]);
+      setAutoResultAnswerKey([]);
       return;
     }
     setLoadingResults(true);
     setResultsError('');
     try {
+      if (targetExam.isAutoScheduled) {
+        const res = await fetch(`/api/exam/auto-results?examId=${encodeURIComponent(targetExam.id)}`, {
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          released?: boolean;
+          results?: LiveExamPublicResult[];
+          answerKey?: LiveExamQuestion[];
+          error?: string;
+        } | null;
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || 'ফলাফল লোড করা যায়নি।');
+        }
+        setPublicResults(Array.isArray(data.results) ? data.results : []);
+        setAutoResultAnswerKey(Array.isArray(data.answerKey) ? data.answerKey : []);
+        return;
+      }
+      setAutoResultAnswerKey([]);
       const snap = await getDocs(buildPublicResultsQuery());
       const list = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveExamPublicResult, 'id'>) }))
@@ -563,16 +686,23 @@ export function DailyQuizModal({
     } finally {
       setLoadingResults(false);
     }
-  }, [buildPublicResultsQuery, isTargetResultReleased]);
+  }, [buildPublicResultsQuery, isTargetResultReleased, targetExam.id, targetExam.isAutoScheduled]);
 
   useEffect(() => {
     if (activeTab !== 'results') return;
     if (!isTargetResultReleased) {
       setPublicResults([]);
+      setAutoResultAnswerKey([]);
       setLoadingResults(false);
       setResultsError('');
       return;
     }
+    if (targetExam.isAutoScheduled) {
+      void loadPublicResults();
+      const pollId = window.setInterval(() => void loadPublicResults(), 30_000);
+      return () => window.clearInterval(pollId);
+    }
+    setAutoResultAnswerKey([]);
     setPublicResults([]);
     setLoadingResults(true);
     setResultsError('');
@@ -598,7 +728,7 @@ export function DailyQuizModal({
       unsub();
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [activeTab, isTargetResultReleased, targetExam.id, buildPublicResultsQuery, resultsRetryTick]);
+  }, [activeTab, isTargetResultReleased, targetExam.id, targetExam.isAutoScheduled, loadPublicResults, buildPublicResultsQuery, resultsRetryTick]);
 
   // Independent dashboard KPIs for the currently selected archived/current exam
   const targetExamStats = useMemo(() => {
@@ -684,6 +814,52 @@ export function DailyQuizModal({
       const docId = `${examCycleKey}_${cleanMobile}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
 
       try {
+        if (activeExam.isAutoScheduled) {
+          const res = await fetch('/api/exam/auto-submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              examId: activeExam.id,
+              studentName: cleanName,
+              mobile: cleanMobile,
+              studentClass: cleanClass,
+              answers: finalAnswers,
+              durationSec: elapsedSec,
+            }),
+          });
+          const data = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: string;
+            submission?: { score: number; totalMarks: number; submittedAtMs: number };
+          } | null;
+          if (!res.ok || !data?.ok || !data.submission) {
+            throw new Error(data?.error || 'উত্তরপত্র জমা দেওয়া যায়নি।');
+          }
+          const receipt: LocalExamReceipt = {
+            ownerKey,
+            examCycleKey,
+            examTitle: activeExam.title,
+            studentName: cleanName,
+            mobileMasked: `${cleanMobile.slice(0, 3)}•••••${cleanMobile.slice(-3)}`,
+            studentClass: cleanClass,
+            score: data.submission.score,
+            totalMarks: data.submission.totalMarks,
+            durationSec: elapsedSec,
+            submittedAtMs: data.submission.submittedAtMs,
+            answers: finalAnswers,
+          };
+          saveLocalReceipt(ownerKey, examCycleKey, receipt);
+          setLocalReceipt(receipt);
+          setExamStarted(false);
+          onRefreshAutoExam?.();
+          onNotify(
+            isAutoSubmit
+              ? 'সময় শেষ! আপনার উত্তরপত্র স্বয়ংক্রিয়ভাবে জমা হয়েছে।'
+              : 'অভিনন্দন! আপনার পরীক্ষা সফলভাবে জমা হয়েছে।'
+          );
+          return;
+        }
+
         // Fetch live exam doc so releaseAt matches rule: incoming().releaseAt == get(...).data.resultAt
         const liveSnap = await getDoc(doc(db, 'liveExams', activeExam.id));
         if (!liveSnap.exists()) {
@@ -763,6 +939,7 @@ export function DailyQuizModal({
       activeExam.classLevel,
       activeExam.durationSec,
       activeExam.id,
+      activeExam.isAutoScheduled,
       activeExam.questions,
       activeExam.resultAtMs,
       activeExam.subject,
@@ -773,6 +950,8 @@ export function DailyQuizModal({
       examStarted,
       examStartedAtMs,
       onNotify,
+      onRefreshAutoExam,
+      ownerKey,
       studentClass,
       studentMobile,
       studentName,
@@ -1116,6 +1295,31 @@ export function DailyQuizModal({
 
   async function handleAdminSaveExamConfig(e: React.FormEvent) {
     e.preventDefault();
+    if (adminDraft.isAutoScheduled && onOverrideAutoExam) {
+      setSavingAdminExam(true);
+      try {
+        await onOverrideAutoExam({
+          dateKey: adminDraft.dateKey || adminDraft.examDate,
+          title: adminDraft.title,
+          classLevel: adminDraft.classLevel,
+          subject: adminDraft.subject,
+          topic: adminDraft.topic,
+          startTime: adminDraft.startTime,
+          endTime: adminDraft.endTime,
+          resultTime: adminDraft.resultTime,
+          durationSec: Math.max(60, Math.min(3600, Number(adminDraft.durationSec) || 300)),
+          difficulty: adminDraft.difficulty === 'medium' ? 'medium' : 'hard',
+          questions: adminDraft.questions,
+        });
+        unsavedExamAdminDraftCache = null;
+        setAdminDirty(false);
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'অটো পরীক্ষা আপডেট করা যায়নি।');
+      } finally {
+        setSavingAdminExam(false);
+      }
+      return;
+    }
     if (!onSaveLiveExam) return;
     const startAtMs = dhakaDateAndTimeToMs(adminDraft.examDate, adminDraft.startTime);
     const endAtMs = Math.max(startAtMs + 60_000, dhakaDateAndTimeToMs(adminDraft.examDate, adminDraft.endTime));
@@ -1149,15 +1353,19 @@ export function DailyQuizModal({
 
   const handleLoadAdminSubmissions = useCallback(
     async (explicitExamId?: string) => {
-      if (!onFetchExamSubmissions) return;
       const targetId = (explicitExamId || adminSubExamId || activeExam.id || '').trim();
       if (!targetId || targetId === 'new') {
         setAdminSubmissions([]);
         return;
       }
+      const isAuto = targetId.startsWith('auto_');
+      if (isAuto && !onFetchAutoSubmissions) return;
+      if (!isAuto && !onFetchExamSubmissions) return;
       setLoadingSubmissions(true);
       try {
-        const list = await onFetchExamSubmissions(targetId);
+        const list = isAuto
+          ? await onFetchAutoSubmissions!(targetId)
+          : await onFetchExamSubmissions!(targetId);
         setAdminSubmissions(list);
         setSubmissionsLoadedFor(targetId);
       } catch {
@@ -1166,7 +1374,7 @@ export function DailyQuizModal({
         setLoadingSubmissions(false);
       }
     },
-    [onFetchExamSubmissions, adminSubExamId, activeExam.id, onNotify]
+    [onFetchAutoSubmissions, onFetchExamSubmissions, adminSubExamId, activeExam.id, onNotify]
   );
 
   // Auto-load submissions when Super Admin opens exam_admin or switches exam
@@ -1706,13 +1914,20 @@ export function DailyQuizModal({
                   <div className="rounded-2xl bg-gradient-to-br from-[#0F3D5E] to-[#0B2A42] text-white p-4 sm:p-5 space-y-3 border border-cyan-500/30">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
-                          {isExamOpenWindow
-                            ? '● পরীক্ষা এখন চলছে'
-                            : isExamBeforeStart
-                            ? 'আসন্ন পরীক্ষা'
-                            : 'পরীক্ষার সময় শেষ'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                            {isExamOpenWindow
+                              ? '● পরীক্ষা এখন চলছে'
+                              : isExamBeforeStart
+                              ? 'আসন্ন পরীক্ষা'
+                              : 'পরীক্ষার সময় শেষ'}
+                          </span>
+                          {activeExam.isAutoScheduled && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 border border-cyan-300/30 text-[10px] font-bold">
+                              দৈনিক অটো সূচি · রাত ১০:০০
+                            </span>
+                          )}
+                        </div>
                         <h3 className="font-display text-lg sm:text-xl font-bold mt-1.5">
                           {activeExam.title}
                         </h3>
@@ -2132,14 +2347,18 @@ export function DailyQuizModal({
                       বাকি সময়: {formatCountdownBn(targetExam.resultAtMs - nowMs)}
                     </p>
                   )}
-                  {isAdmin && onPublishResultsNow && targetExam.isEnabled && (
+                  {isAdmin && targetExam.isEnabled && (targetExam.isAutoScheduled ? onPublishAutoExamNow : onPublishResultsNow) && (
                     <button
                       type="button"
                       disabled={publishingNow}
                       onClick={async () => {
                         setPublishingNow(true);
                         try {
-                          await onPublishResultsNow(targetExam);
+                          if (targetExam.isAutoScheduled && onPublishAutoExamNow) {
+                            await onPublishAutoExamNow(targetExam.dateKey || targetExam.examDate);
+                          } else if (onPublishResultsNow) {
+                            await onPublishResultsNow(targetExam);
+                          }
                         } finally {
                           setPublishingNow(false);
                         }
@@ -2264,38 +2483,45 @@ export function DailyQuizModal({
                   </div>
 
                   {/* Answer Key & Explanations (Strictly scoped to selected targetExam) */}
-                  {targetExam.questions.length > 0 && (
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowAnswerKeyInResults((v) => !v)}
-                        className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-[#243734] text-xs font-bold flex items-center justify-between"
-                      >
-                        <span>সঠিক উত্তর ও ব্যাখ্যাসমূহ ({toBengaliDigits(targetExam.questions.length)}টি প্রশ্ন)</span>
-                        <span>{showAnswerKeyInResults ? 'লুকান ▲' : 'দেখুন ▼'}</span>
-                      </button>
-                      {showAnswerKeyInResults && (
-                        <div className="space-y-2.5">
-                          {targetExam.questions.map((q, idx) => (
-                            <div
-                              key={q.id || idx}
-                              className="rounded-xl border border-slate-200 dark:border-[#243734] p-3 text-xs space-y-1.5"
-                            >
-                              <p className="font-bold text-slate-900 dark:text-white">
-                                {toBengaliDigits(idx + 1)}. {q.question}
-                              </p>
-                              <p className="text-emerald-700 dark:text-emerald-300 font-bold">
-                                সঠিক উত্তর: ({OPTION_LABELS[q.correctIndex]}) {q.options[q.correctIndex]}
-                              </p>
-                              {q.explanation && (
-                                <p className="text-slate-600 dark:text-slate-300">{q.explanation}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  {(() => {
+                    const keyQuestions =
+                      targetExam.isAutoScheduled && autoResultAnswerKey.length > 0
+                        ? autoResultAnswerKey
+                        : targetExam.questions;
+                    if (keyQuestions.length === 0) return null;
+                    return (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAnswerKeyInResults((v) => !v)}
+                          className="w-full min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-[#243734] text-xs font-bold flex items-center justify-between"
+                        >
+                          <span>সঠিক উত্তর ও ব্যাখ্যাসমূহ ({toBengaliDigits(keyQuestions.length)}টি প্রশ্ন)</span>
+                          <span>{showAnswerKeyInResults ? 'লুকান ▲' : 'দেখুন ▼'}</span>
+                        </button>
+                        {showAnswerKeyInResults && (
+                          <div className="space-y-2.5">
+                            {keyQuestions.map((q, idx) => (
+                              <div
+                                key={q.id || idx}
+                                className="rounded-xl border border-slate-200 dark:border-[#243734] p-3 text-xs space-y-1.5"
+                              >
+                                <p className="font-bold text-slate-900 dark:text-white">
+                                  {toBengaliDigits(idx + 1)}. {q.question}
+                                </p>
+                                <p className="text-emerald-700 dark:text-emerald-300 font-bold">
+                                  সঠিক উত্তর: ({OPTION_LABELS[q.correctIndex]}) {q.options[q.correctIndex]}
+                                </p>
+                                {q.explanation && (
+                                  <p className="text-slate-600 dark:text-slate-300">{q.explanation}</p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -2493,6 +2719,177 @@ export function DailyQuizModal({
           {/* ======================= TAB 5: SUPER ADMIN EXAM CONTROLLER ======================= */}
           {activeTab === 'exam_admin' && isAdmin && (
             <div className="space-y-5">
+              {/* Daily 10:00 PM Automatic Exam Control Card */}
+              {autoExamAdminOverview && (
+                <div className="rounded-2xl border border-cyan-300/80 dark:border-cyan-800/60 bg-gradient-to-br from-cyan-50/80 via-white to-teal-50/60 dark:from-cyan-950/35 dark:via-[#0F1817] dark:to-teal-950/25 p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-700 text-white text-[10px] font-bold">
+                          <Bell className="w-3 h-3" />
+                          অটো দৈনিক পরীক্ষা (রাত {toBengaliDigits(autoExamAdminOverview.settings.startTime)})
+                        </span>
+                        {autoExamAdminOverview.isPreExamNoticeWindow && !autoExamAdminOverview.todayExam.isCancelled && (
+                          <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                            ৩০ মি. প্রাক-নোটিশ সক্রিয়
+                          </span>
+                        )}
+                        {autoExamAdminOverview.todayExam.isCancelled && (
+                          <span className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-bold">
+                            আজ বাতিল করা হয়েছে
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        আজকের ({formatDhakaDateBn(autoExamAdminOverview.todayDateKey)}) নির্বাচিত শ্রেণি:{' '}
+                        <span className="text-teal-700 dark:text-teal-300">
+                          {autoExamAdminOverview.todayExam.classLevel}
+                        </span>{' '}
+                        · মান: {autoExamAdminOverview.todayExam.difficultyLabel || 'মাঝারি কঠিন'}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                        {autoExamAdminOverview.todayExam.subject} · প্রশ্ন:{' '}
+                        {toBengaliDigits(autoExamAdminOverview.todayExam.questions.length)}টি · ৭ দিনে পুনরাবৃত্তি ব্লক:{' '}
+                        {toBengaliDigits(autoExamAdminOverview.active7DayUniqueQuestionsCount)}টি প্রশ্ন
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                        {autoExamAdminOverview.settings.enabled ? 'অটো চালু' : 'অটো বন্ধ'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        disabled={autoBusy || !onUpdateAutoSettings}
+                        aria-checked={autoExamAdminOverview.settings.enabled}
+                        onClick={async () => {
+                          if (!onUpdateAutoSettings) return;
+                          setAutoBusy(true);
+                          try {
+                            await onUpdateAutoSettings({ enabled: !autoExamAdminOverview.settings.enabled });
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : 'পরিবর্তন ব্যর্থ হয়েছে।');
+                          } finally {
+                            setAutoBusy(false);
+                          }
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                          autoExamAdminOverview.settings.enabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white transition-transform ${
+                            autoExamAdminOverview.settings.enabled ? 'translate-x-5.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminDraft(autoExamAdminOverview.todayExam);
+                        setAdminDirty(true);
+                        setAdminSubExamId(autoExamAdminOverview.todayExam.id);
+                        onNotify('আজকের অটো পরীক্ষাটি নিচের এডিটরে লোড করা হয়েছে।');
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold"
+                    >
+                      আজকের পরীক্ষা এডিট করুন
+                    </button>
+                    <button
+                      type="button"
+                      disabled={autoBusy || !onRegenerateAutoExam}
+                      onClick={async () => {
+                        if (!onRegenerateAutoExam) return;
+                        setAutoBusy(true);
+                        try {
+                          await onRegenerateAutoExam(autoExamAdminOverview.todayDateKey);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'প্রশ্ন পুনর্গঠন ব্যর্থ হয়েছে।');
+                        } finally {
+                          setAutoBusy(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl border border-slate-300 dark:border-[#2B403C] bg-white dark:bg-[#13201E] text-[11px] font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${autoBusy ? 'animate-spin' : ''}`} />
+                      নতুন প্রশ্ন বানান (৭ দিন বাদে)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={autoBusy || !onOverrideAutoExam}
+                      onClick={async () => {
+                        if (!onOverrideAutoExam) return;
+                        setAutoBusy(true);
+                        try {
+                          await onOverrideAutoExam({
+                            dateKey: autoExamAdminOverview.todayDateKey,
+                            isCancelled: !autoExamAdminOverview.todayExam.isCancelled,
+                          });
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'আপডেট ব্যর্থ হয়েছে।');
+                        } finally {
+                          setAutoBusy(false);
+                        }
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 disabled:opacity-50 ${
+                        autoExamAdminOverview.todayExam.isCancelled
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      {autoExamAdminOverview.todayExam.isCancelled
+                        ? 'আজকের পরীক্ষা পুনরায় চালু করুন'
+                        : 'আজকের পরীক্ষা বাতিল করুন'}
+                    </button>
+                    {onPublishAutoExamNow && !autoExamAdminOverview.todayExam.resultPublished && (
+                      <button
+                        type="button"
+                        disabled={autoBusy}
+                        onClick={async () => {
+                          setAutoBusy(true);
+                          try {
+                            await onPublishAutoExamNow(autoExamAdminOverview.todayDateKey);
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : 'ফলাফল প্রকাশ ব্যর্থ হয়েছে।');
+                          } finally {
+                            setAutoBusy(false);
+                          }
+                        }}
+                        className="min-h-[34px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold disabled:opacity-50"
+                      >
+                        ফলাফল এখনই প্রকাশ
+                      </button>
+                    )}
+                    {autoNotifState !== 'unsupported' && autoNotifState !== 'granted' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const perm = await Notification.requestPermission();
+                            setAutoNotifState(perm);
+                            if (perm === 'granted') {
+                              onNotify('রাত ৯:৩০টার প্রাক-পরীক্ষা ব্রাউজার নোটিফিকেশন চালু হয়েছে!');
+                            }
+                          } catch {
+                            onNotify('এই ব্রাউজারে নোটিফিকেশন অনুমতি নেওয়া যায়নি।');
+                          }
+                        }}
+                        className="min-h-[34px] px-3 rounded-xl border border-amber-300 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 text-[11px] font-bold text-amber-800 dark:text-amber-200 inline-flex items-center gap-1"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        নোটিফিকেশন চালু
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Create New Exam vs Edit Existing Exam Switcher */}
               <div className="rounded-2xl border border-teal-200 dark:border-teal-800/60 bg-teal-50/70 dark:bg-teal-950/25 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
@@ -3044,14 +3441,18 @@ export function DailyQuizModal({
                     {savingAdminExam ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     {savingAdminExam ? 'সংরক্ষণ হচ্ছে...' : 'পরীক্ষা কনফিগারেশন সেভ ও প্রকাশ করুন'}
                   </button>
-                  {onPublishResultsNow && (
+                  {(adminDraft.isAutoScheduled ? onPublishAutoExamNow : onPublishResultsNow) && (
                     <button
                       type="button"
                       disabled={publishingNow}
                       onClick={async () => {
                         setPublishingNow(true);
                         try {
-                          await onPublishResultsNow(adminDraft);
+                          if (adminDraft.isAutoScheduled && onPublishAutoExamNow) {
+                            await onPublishAutoExamNow(adminDraft.dateKey || adminDraft.examDate);
+                          } else if (onPublishResultsNow) {
+                            await onPublishResultsNow(adminDraft);
+                          }
                         } finally {
                           setPublishingNow(false);
                         }

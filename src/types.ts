@@ -857,12 +857,66 @@ export interface LiveExamConfig {
   difficulty: ExamDifficulty;
   isEnabled: boolean;
   isHidden?: boolean;
+  isAutoScheduled?: boolean;
+  isCancelled?: boolean;
+  difficultyLabel?: string;
+  grounded?: boolean;
+  adminEdited?: boolean;
+  submissionCount?: number;
+  dateKey?: string;
   resultPublished: boolean;
   questionSource: 'online_ai' | 'manual';
   questions: LiveExamQuestion[];
   updatedBy?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface AutoExamSettings {
+  enabled: boolean;
+  startTime: string;
+  endTime: string;
+  resultTime: string;
+  durationSec: number;
+  questionCount: number;
+  noticeMinutesBefore: number;
+  defaultDifficulty: 'hard' | 'medium_hard';
+  updatedAtMs: number;
+}
+
+export interface AutoExamPublicPayload {
+  serverNowMs: number;
+  settings: AutoExamSettings;
+  todayDateKey: string;
+  currentAutoExam: LiveExamConfig | null;
+  todayExamMeta: {
+    id: string;
+    dateKey: string;
+    classLevel: string;
+    subject: string;
+    startAtMs: number;
+    endAtMs: number;
+    resultAtMs: number;
+    isCancelled: boolean;
+    isEnabled: boolean;
+    resultPublished: boolean;
+    questionCount: number;
+    submissionCount: number;
+  };
+  completedAutoExams: LiveExamConfig[];
+  isPreExamNoticeWindow: boolean;
+}
+
+export interface AutoExamAdminOverview {
+  serverNowMs: number;
+  settings: AutoExamSettings;
+  todayDateKey: string;
+  tomorrowDateKey: string;
+  isPreExamNoticeWindow: boolean;
+  msUntilNextStart: number;
+  active7DayUniqueQuestionsCount: number;
+  todayExam: LiveExamConfig;
+  tomorrowExam: LiveExamConfig;
 }
 
 export interface LiveExamSubmission {
