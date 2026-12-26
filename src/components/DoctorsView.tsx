@@ -30,11 +30,13 @@ import {
   DOCTOR_CATEGORY_LABELS,
   toBengaliDigits,
   type DoctorCategory,
+  type DoctorChamberInfo,
   type DoctorProfile,
   type Review,
 } from '../types';
 import {
   getDoctorCategoryTheme,
+  getDoctorInitials,
   matchesDoctorSearch,
   RAJSHAHI_DIAGNOSTIC_CENTERS,
 } from '../data/doctorsData';
@@ -70,28 +72,62 @@ interface Props {
   onNotify: (msg: string) => void;
 }
 
+function getDoctorChambers(doc: DoctorProfile): DoctorChamberInfo[] {
+  if (doc.chambers && doc.chambers.length > 0) {
+    return doc.chambers;
+  }
+  return [
+    {
+      chamber: doc.chamber,
+      roomNo: doc.roomNo,
+      location: doc.location,
+      area: doc.area,
+      visitingHours: doc.visitingHours,
+      visitingDays: doc.visitingDays,
+      serialPhone: doc.serialPhone,
+      whatsapp: doc.whatsapp,
+      mapUrl: doc.mapUrl,
+    },
+  ];
+}
+
 function DoctorAvatar({ doctor }: { doctor: DoctorProfile }) {
   const [imgErr, setImgErr] = useState(false);
   const theme = getDoctorCategoryTheme(doctor.specialtyCategory);
+  const initials = getDoctorInitials(doctor.name);
 
   if (doctor.photoUrl && !imgErr) {
     return (
-      <img
-        src={doctor.photoUrl}
-        alt={doctor.name}
-        referrerPolicy="no-referrer"
-        onError={() => setImgErr(true)}
-        className={`w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-2xl object-cover shrink-0 ring-2 ${theme.ring} shadow-sm bg-slate-100 dark:bg-[#192825]`}
-      />
+      <div className="relative shrink-0">
+        <img
+          src={doctor.photoUrl}
+          alt={doctor.name}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setImgErr(true)}
+          className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl object-cover object-top ring-2 ${theme.ring} shadow-sm bg-slate-100 dark:bg-[#192825]`}
+        />
+        <span
+          className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white dark:bg-[#131E1C] border border-emerald-500/50 flex items-center justify-center shadow-xs"
+          title="ছবি সংযুক্ত"
+        >
+          <Stethoscope className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-300" />
+        </span>
+      </div>
     );
   }
 
   return (
     <div
-      className={`relative w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-2xl bg-gradient-to-br ${theme.gradient} text-white flex items-center justify-center shrink-0 ring-2 ${theme.ring} shadow-sm select-none`}
+      className={`relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br ${theme.gradient} text-white flex items-center justify-center shrink-0 ring-2 ${theme.ring} shadow-sm select-none`}
       aria-hidden="true"
     >
-      <Stethoscope className="w-8 h-8 sm:w-9 sm:h-9 text-white drop-shadow-xs" />
+      <span className="font-display font-extrabold text-lg sm:text-xl tracking-tight drop-shadow-xs">
+        {initials}
+      </span>
+      <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#243734] flex items-center justify-center shadow-xs">
+        <Stethoscope className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-300" />
+      </span>
     </div>
   );
 }
@@ -157,7 +193,9 @@ export function DoctorsView({
   const chamberOptions = useMemo(() => {
     const set = new Set<string>();
     for (const d of doctors) {
-      if (d.chamber?.trim()) set.add(d.chamber.trim());
+      for (const ch of getDoctorChambers(d)) {
+        if (ch.chamber?.trim()) set.add(ch.chamber.trim());
+      }
     }
     return ['সকল চেম্বার', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'bn'))];
   }, [doctors]);
@@ -181,7 +219,12 @@ export function DoctorsView({
   const filteredDoctors = useMemo(() => {
     return doctors.filter((d) => {
       if (selectedCategory !== 'all' && d.specialtyCategory !== selectedCategory) return false;
-      if (selectedChamber !== 'সকল চেম্বার' && d.chamber.trim() !== selectedChamber) return false;
+      if (selectedChamber !== 'সকল চেম্বার') {
+        const matchesChamber = getDoctorChambers(d).some(
+          (ch) => ch.chamber.trim() === selectedChamber
+        );
+        if (!matchesChamber) return false;
+      }
       return matchesDoctorSearch(d, searchQuery);
     });
   }, [doctors, searchQuery, selectedCategory, selectedChamber]);
@@ -476,6 +519,8 @@ export function DoctorsView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredDoctors.map((docItem) => {
+            const chambersList = getDoctorChambers(docItem);
+            const hasMultiChamber = chambersList.length > 1;
             const theme = getDoctorCategoryTheme(docItem.specialtyCategory);
             const waUrl = buildWhatsAppUrl(
               docItem.whatsapp || docItem.serialPhone,
@@ -563,21 +608,72 @@ export function DoctorsView({
                         {docItem.workplace}
                       </span>
                     </p>
-                    <p className="flex items-start gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-slate-900 dark:text-slate-100">চেম্বার:</strong>{' '}
-                        {docItem.chamber}
-                        {docItem.roomNo ? ` (${docItem.roomNo})` : ''} · {docItem.location}
-                      </span>
-                    </p>
-                    <p className="flex items-start gap-2">
-                      <CalendarClock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-slate-900 dark:text-slate-100">সময়সূচি:</strong>{' '}
-                        {docItem.visitingHours} · {docItem.visitingDays}
-                      </span>
-                    </p>
+                    {hasMultiChamber ? (
+                      <div className="pt-1 border-t border-slate-200/70 dark:border-[#1E2E2B] space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
+                            <MapPin className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                            চেম্বার ও সময়সূচি
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/60 text-[10px] font-bold tabular-nums">
+                            {toBengaliDigits(chambersList.length)}টি চেম্বার
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {chambersList.map((ch, idx) => (
+                            <div
+                              key={`${docItem.id}-ch-${idx}`}
+                              className="rounded-xl bg-white/90 dark:bg-[#131E1C] border border-slate-200/80 dark:border-[#243734] px-2.5 py-2 text-[11px] leading-snug space-y-0.5"
+                            >
+                              <p className="font-bold text-slate-900 dark:text-slate-100">
+                                <span className="text-cyan-700 dark:text-cyan-300 tabular-nums mr-1">
+                                  {toBengaliDigits(idx + 1)}.
+                                </span>
+                                {ch.chamber}
+                                {ch.roomNo ? (
+                                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                                    {' '}({ch.roomNo})
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="text-slate-600 dark:text-slate-300">
+                                ঠিকানা: {ch.location}
+                              </p>
+                              <p className="text-indigo-700 dark:text-indigo-300 font-medium">
+                                সময়: {ch.visitingHours} · {ch.visitingDays}
+                              </p>
+                              <p className="tabular-nums text-cyan-700 dark:text-cyan-300 font-bold">
+                                সিরিয়াল:{' '}
+                                <a
+                                  href={`tel:${ch.serialPhone.replace(/[^\d+]/g, '')}`}
+                                  className="hover:underline"
+                                >
+                                  {ch.serialPhone}
+                                </a>
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="flex items-start gap-2">
+                          <MapPin className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                          <span>
+                            <strong className="text-slate-900 dark:text-slate-100">চেম্বার:</strong>{' '}
+                            {docItem.chamber}
+                            {docItem.roomNo ? ` (${docItem.roomNo})` : ''} · {docItem.location}
+                          </span>
+                        </p>
+                        <p className="flex items-start gap-2">
+                          <CalendarClock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                          <span>
+                            <strong className="text-slate-900 dark:text-slate-100">সময়সূচি:</strong>{' '}
+                            {docItem.visitingHours} · {docItem.visitingDays}
+                          </span>
+                        </p>
+                      </>
+                    )}
                     <p className="flex items-start gap-2">
                       <Wallet className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                       <span>
@@ -695,22 +791,99 @@ export function DoctorsView({
               </button>
             </div>
 
-            <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-[#0E1715] rounded-2xl p-4 border border-slate-200 dark:border-[#223330]">
+            <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-[#0E1715] rounded-2xl p-4 border border-slate-200 dark:border-[#223330]">
               <p><strong>বিশেষজ্ঞ বিষয়:</strong> {selectedDoctor.specialty}</p>
               <p><strong>অভিজ্ঞতা:</strong> {selectedDoctor.experience}</p>
               <p><strong>চাকুরিস্থল:</strong> {selectedDoctor.workplace}</p>
               <p>
-                <strong>চেম্বার:</strong> {selectedDoctor.chamber}
-                {selectedDoctor.roomNo ? ` (${selectedDoctor.roomNo})` : ''}
-              </p>
-              <p><strong>লোকেশন:</strong> {selectedDoctor.location} ({selectedDoctor.area})</p>
-              <p><strong>রোগী দেখার সময়:</strong> {selectedDoctor.visitingHours}</p>
-              <p><strong>সাপ্তাহিক সূচি:</strong> {selectedDoctor.visitingDays}</p>
-              <p>
                 <strong>ভিজিট ফি:</strong> {selectedDoctor.feeNew}
                 {selectedDoctor.feeFollowup ? ` (ফলো-আপ: ${selectedDoctor.feeFollowup})` : ''}
               </p>
-              <p className="tabular-nums"><strong>মোবাইল নং:</strong> {selectedDoctor.serialPhone}</p>
+
+              {/* Transparent All-Chamber Schedules */}
+              {(() => {
+                const detailChambers = getDoctorChambers(selectedDoctor);
+                return (
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#223330] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                        চেম্বার ও সময়সূচি
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200/80 dark:border-cyan-800/60 text-[10px] font-bold tabular-nums">
+                        মোট {toBengaliDigits(detailChambers.length)}টি চেম্বার
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {detailChambers.map((ch, idx) => {
+                        const chMap = buildMapsUrl(ch.chamber, ch.area, ch.mapUrl);
+                        const chWa = ch.whatsapp
+                          ? buildWhatsAppUrl(
+                              ch.whatsapp,
+                              `আসসালামু আলাইকুম, ${selectedDoctor.name} (${ch.chamber})-এর সিরিয়াল সম্পর্কে জানতে চাই।`
+                            )
+                          : null;
+                        return (
+                          <div
+                            key={`modal-ch-${idx}`}
+                            className="rounded-xl bg-white dark:bg-[#131E1C] border border-slate-200 dark:border-[#243734] p-3 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-bold text-slate-900 dark:text-white leading-snug">
+                                <span className="text-cyan-700 dark:text-cyan-300 tabular-nums mr-1">
+                                  চেম্বার {toBengaliDigits(idx + 1)}:
+                                </span>
+                                {ch.chamber}
+                                {ch.roomNo ? (
+                                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                                    {' '}({ch.roomNo})
+                                  </span>
+                                ) : null}
+                              </p>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                              <strong>লোকেশন:</strong> {ch.location} ({ch.area})
+                            </p>
+                            <p className="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium">
+                              <strong>সময়সূচি:</strong> {ch.visitingHours} · {ch.visitingDays}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <a
+                                href={`tel:${ch.serialPhone.replace(/[^\d+]/g, '')}`}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-cyan-700 hover:bg-cyan-800 text-white text-[11px] font-bold inline-flex items-center gap-1 tabular-nums"
+                              >
+                                <Phone className="w-3 h-3" />
+                                <span>{ch.serialPhone}</span>
+                              </a>
+                              {chWa && (
+                                <a
+                                  href={chWa}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                              <a
+                                href={chMap}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[32px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>ম্যাপ</span>
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {selectedDoctor.sourceNote && (
                 <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200 dark:border-[#223330]">
                   <strong>তথ্যসূত্র:</strong> {selectedDoctor.sourceNote}

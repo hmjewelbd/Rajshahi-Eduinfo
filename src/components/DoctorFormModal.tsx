@@ -233,6 +233,21 @@ export function DoctorFormModal({
 
     setSubmitting(true);
     try {
+      const updatedPrimaryChamber = {
+        chamber: chamber.trim(),
+        roomNo: roomNo.trim(),
+        location: location.trim(),
+        area: area.trim() || 'লক্ষ্মীপুর',
+        visitingHours: visitingHours.trim() || 'কল করে সময় নিশ্চিত করুন',
+        visitingDays: visitingDays.trim() || 'শনি – বৃহঃ',
+        serialPhone: serialPhone.trim(),
+        whatsapp: whatsapp.trim(),
+        mapUrl: mapUrl.trim(),
+      };
+      const preservedChambers =
+        initial?.chambers && initial.chambers.length > 0
+          ? [updatedPrimaryChamber, ...initial.chambers.slice(1)]
+          : undefined;
       await onSubmit(
         {
           name: name.trim(),
@@ -248,6 +263,7 @@ export function DoctorFormModal({
           area: area.trim() || 'লক্ষ্মীপুর',
           visitingHours: visitingHours.trim() || 'কল করে সময় নিশ্চিত করুন',
           visitingDays: visitingDays.trim() || 'শনি – বৃহঃ',
+          ...(preservedChambers ? { chambers: preservedChambers } : {}),
           feeNew: feeNew.trim() || 'চেম্বারে যোগাযোগ সাপেক্ষে',
           feeFollowup: feeFollowup.trim(),
           serialPhone: serialPhone.trim(),

@@ -696,16 +696,22 @@ export type DoctorCategory =
   | 'gynae'
   | 'pediatrics'
   | 'neurology'
+  | 'neurosurgery'
   | 'orthopedics'
   | 'gastro'
+  | 'nephrology'
+  | 'hematology'
   | 'skin'
   | 'ent'
   | 'eye'
   | 'diabetes'
   | 'surgery'
+  | 'plastic'
   | 'chest'
   | 'oncology'
   | 'urology'
+  | 'psychiatry'
+  | 'physical'
   | 'dental'
   | 'other';
 
@@ -716,19 +722,37 @@ export const DOCTOR_CATEGORY_LABELS: Record<'all' | DoctorCategory, string> = {
   gynae: 'গাইনি ও প্রসূতি',
   pediatrics: 'শিশু রোগ',
   neurology: 'নিউরোলজি ও স্নায়ু',
+  neurosurgery: 'নিউরোসার্জারি',
   orthopedics: 'অর্থোপেডিক্স ও হাড়',
   gastro: 'গ্যাস্ট্রো ও লিভার',
+  nephrology: 'কিডনি মেডিসিন (নেফ্রোলজি)',
+  hematology: 'রক্তরোগ (হেমাটোলজি)',
   skin: 'চর্ম ও এলার্জি',
   ent: 'নাক-কান-গলা',
   eye: 'চক্ষু বিশেষজ্ঞ',
   diabetes: 'ডায়াবেটিস ও হরমোন',
   surgery: 'সার্জারি',
+  plastic: 'বার্ন ও প্লাস্টিক সার্জারি',
   chest: 'বক্ষব্যাধি ও হাঁপানি',
   oncology: 'ক্যান্সার ও টিউমার',
   urology: 'ইউরোলজি ও কিডনি',
+  psychiatry: 'মানসিক রোগ (সাইকিয়াট্রি)',
+  physical: 'ফিজিক্যাল মেডিসিন',
   dental: 'ডেন্টাল',
   other: 'অন্যান্য বিশেষজ্ঞ',
 };
+
+export interface DoctorChamberInfo {
+  chamber: string;
+  roomNo?: string;
+  location: string;
+  area: string;
+  visitingHours: string;
+  visitingDays: string;
+  serialPhone: string;
+  whatsapp?: string;
+  mapUrl?: string;
+}
 
 export interface DoctorProfile {
   id: string;
@@ -745,6 +769,7 @@ export interface DoctorProfile {
   area: string;
   visitingHours: string;
   visitingDays: string;
+  chambers?: DoctorChamberInfo[];
   feeNew: string;
   feeFollowup?: string;
   serialPhone: string;
