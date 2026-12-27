@@ -1,6 +1,17 @@
 import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalBackButton } from './components/ModalBackButton';
 import { InvertedCursor } from './components/InvertedCursor';
+import { GlobalSmartSearchModal } from './components/GlobalSmartSearchModal';
+import {
+  buildGlobalSearchIndex,
+  type GlobalSearchItem,
+} from './utils/globalSearchEngine';
+import { ADMISSION_CIRCULARS } from './data/admissionData';
+import {
+  SAMPLE_FOOD_SPOTS,
+  SAMPLE_HOUSES,
+  SAMPLE_MESS_LISTINGS,
+} from './data/lifestyleData';
 import {
   Ban,
   Bell,
@@ -974,6 +985,7 @@ export default function App() {
   const [showQuickFab, setShowQuickFab] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showDailyQuizModal, setShowDailyQuizModal] = useState(false);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [dailyQuizInitialTab, setDailyQuizInitialTab] = useState<DailyQuizModalTab>('quiz');
   const [learningProgress, setLearningProgress] = useState<LearningProgressState>(() =>
     loadLocalLearningProgress()
@@ -2175,6 +2187,105 @@ export default function App() {
   const savedPapers = useMemo(
     () => [...localPapers, ...remotePapers],
     [localPapers, remotePapers]
+  );
+
+  // Pre-normalized Universal Instant Search index covering the entire app
+  const globalSearchIndex = useMemo(() => {
+    const autoExams: LiveExamConfig[] = [];
+    if (autoExamSchedule?.currentAutoExam) autoExams.push(autoExamSchedule.currentAutoExam);
+    if (autoExamSchedule?.completedAutoExams?.length) {
+      autoExams.push(...autoExamSchedule.completedAutoExams);
+    }
+    return buildGlobalSearchIndex({
+      institutions: isAdmin ? allManagedInstitutions : institutions,
+      doctors: isAdmin ? allManagedDoctors : publicDoctors,
+      messListings: SAMPLE_MESS_LISTINGS,
+      houseListings: SAMPLE_HOUSES,
+      foodSpots: SAMPLE_FOOD_SPOTS,
+      admissions: ADMISSION_CIRCULARS,
+      offers: allOffers,
+      news: allNews,
+      notes: allNotes,
+      papers: savedPapers,
+      exams: [...allExams, ...autoExams],
+      lostFoundPosts,
+      bloodDonors,
+      bookPosts,
+      isAdmin,
+    });
+  }, [
+    isAdmin,
+    allManagedInstitutions,
+    institutions,
+    allManagedDoctors,
+    publicDoctors,
+    allOffers,
+    allNews,
+    allNotes,
+    savedPapers,
+    allExams,
+    autoExamSchedule,
+    lostFoundPosts,
+    bloodDonors,
+    bookPosts,
+  ]);
+
+  // Global keyboard shortcut: Ctrl+K / Cmd+K (or '/' outside inputs) opens instant search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowGlobalSearch((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase() || '';
+        const isTyping =
+          tag === 'input' ||
+          tag === 'textarea' ||
+          tag === 'select' ||
+          Boolean(target?.isContentEditable);
+        if (!isTyping) {
+          e.preventDefault();
+          setShowGlobalSearch(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleSelectGlobalSearchItem = useCallback(
+    (item: GlobalSearchItem) => {
+      setShowGlobalSearch(false);
+      if (item.actionType === 'institution' && item.payload) {
+        const inst = item.payload as Institution;
+        setActiveTab('directory');
+        handleSelectInstitution(inst);
+        return;
+      }
+      if (item.actionType === 'offer' && item.payload) {
+        setActiveTab('offers');
+        setActiveOffer(item.payload as OfferItem);
+        return;
+      }
+      if (item.actionType === 'exam') {
+        setDailyQuizInitialTab('live_exam');
+        setShowDailyQuizModal(true);
+        return;
+      }
+      if (item.actionType === 'quiz') {
+        setDailyQuizInitialTab('quiz');
+        setShowDailyQuizModal(true);
+        return;
+      }
+      if (item.targetTab) {
+        setActiveTab(item.targetTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [handleSelectInstitution]
   );
 
   const reviewsByInst = useMemo(() => {
@@ -5757,6 +5868,24 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setShowGlobalSearch(true)}
+              aria-label="ইউনিভার্সাল স্মার্ট সার্চ"
+              title="পুরো অ্যাপে মুহূর্তেই খুঁজুন (Ctrl+K)"
+              className={`min-h-[34px] sm:min-h-[38px] px-2 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl shrink-0 transition-colors border ${
+                isAdmin
+                  ? 'border-amber-400/35 bg-white/10 text-amber-100 hover:bg-white/20'
+                  : 'border-slate-200 dark:border-[#243734] bg-slate-100/90 dark:bg-[#192825] text-slate-700 dark:text-slate-200 hover:bg-teal-50 dark:hover:bg-[#213531]'
+              }`}
+            >
+              <Search className="w-4 h-4 text-teal-700 dark:text-teal-300" />
+              <span className="hidden lg:inline text-[11px] font-semibold">খুঁজুন</span>
+              <span className="hidden xl:inline text-[9.5px] font-bold px-1 py-0.5 rounded bg-white/80 dark:bg-[#0E1715] text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-[#2B403C]">
+                Ctrl K
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setDarkMode((v) => !v)}
               aria-label={darkMode ? 'ডে মোড চালু করুন' : 'নাইট মোড চালু করুন'}
               className={`min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-xl shrink-0 transition-colors ${
@@ -7239,6 +7368,15 @@ export default function App() {
         >
           {toast}
         </div>
+      )}
+
+      {/* Universal Instant Smart Search (Spotlight / Ctrl+K) */}
+      {showGlobalSearch && (
+        <GlobalSmartSearchModal
+          index={globalSearchIndex}
+          onSelect={handleSelectGlobalSearchItem}
+          onClose={() => setShowGlobalSearch(false)}
+        />
       )}
 
       {/* Desktop-only transparent color-inverted optical cursor */}
